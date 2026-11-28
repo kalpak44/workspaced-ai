@@ -84,7 +84,6 @@ public class FirewallRequests {
       result = "error: " + e.getMessage();
     }
     harness.answerFirewallRequest(endpoint, result);
-    LOG.info("Answered the firewall request of workspace {}: {}", workspaceId, request);
   }
 
   private WorkspaceFirewall carryOut(UUID workspaceId, String request) {
