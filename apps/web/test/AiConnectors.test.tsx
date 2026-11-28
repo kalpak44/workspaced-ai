@@ -58,17 +58,28 @@ it("requires explicit acknowledgement for pasted keys and OAuth, with policy lin
   expect(screen.getByRole("button", { name: "Connect OpenRouter" })).toBeEnabled();
 });
 
-it("shows each selected key's usage and links to provider limit management", async () => {
+it("opens dedicated usage pages from the overview and returns to the list", async () => {
   api.connectors.push({ id: "connector-1", name: "Personal", provider: "openrouter" }, { id: "connector-2", name: "Work", provider: "openrouter" });
   const user = userEvent.setup();
-  render(<GeneralSettingsPage section="ai-connectors" />);
+  const { rerender } = render(<GeneralSettingsPage section="ai-connectors" />);
+  const personal = await screen.findByRole("link", { name: /^Personal/ });
+  expect(personal).toHaveAttribute("href", "/settings/ai-connectors/connector-1");
+  expect(screen.queryByRole("region", { name: "Workspaced token usage" })).not.toBeInTheDocument();
+  expect(api.fetchFn.mock.calls.some(([url]) => String(url).endsWith("/metrics"))).toBe(false);
+  await user.click(personal);
+  expect(location.pathname).toBe("/settings/ai-connectors/connector-1");
+  rerender(<GeneralSettingsPage section="ai-connectors" connectorId="connector-1" />);
   await screen.findByRole("region", { name: "Usage for Personal" });
   await screen.findAllByText("$2.50");
-  await user.click(screen.getByRole("button", { name: /^Work/ }));
+  expect(screen.queryByRole("form", { name: "Add AI connector" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("form", { name: "AI credit warnings" })).not.toBeInTheDocument();
+  rerender(<GeneralSettingsPage section="ai-connectors" connectorId="connector-2" />);
   await screen.findByRole("region", { name: "Usage for Work" });
   await screen.findByText("$7.00");
   expect(screen.queryByRole("region", { name: "Usage for Personal" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Manage limits in OpenRouter" })).toHaveAttribute("href", "https://openrouter.ai/settings/keys");
+  await user.click(screen.getByRole("link", { name: "All AI connectors" }));
+  expect(location.pathname).toBe("/settings/ai-connectors");
 });
 
 it("shows the profile separately from Secrets and keeps its restart action", async () => {
@@ -97,7 +108,7 @@ it("protects Trial and refuses to disconnect a connector still used by a workspa
   render(<GeneralSettingsPage section="ai-connectors" />);
   await screen.findByText("Default · Trial");
   const defaultRow = screen.getByLabelText("Default Trial connector");
-  expect(defaultRow.compareDocumentPosition(screen.getByRole("button", { name: /^Personal/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(defaultRow.compareDocumentPosition(screen.getByRole("link", { name: /^Personal/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Delete Trial" })).not.toBeInTheDocument();
   await screen.findByRole("progressbar", { name: "Trial AI budget remaining" });
   expect(screen.queryByRole("region", { name: "Usage for Trial" })).not.toBeInTheDocument();
@@ -168,10 +179,12 @@ it("reports rollback and blocked recovery without claiming the pending connector
 it("lets the owner inspect Trial token usage and keeps API-key disconnect provider-specific", async () => {
   api.connectors.push({ id: "trial", name: "Trial", provider: "openrouter", trial: true }, { id: "openai", name: "Local key", provider: "openai" });
   api.usage.push({ workspaceId: "w", workspaceName: "Trial workspace", connectorId: "trial", provider: "openrouter", model: "measured", steps: 1, input: 20, output: 3, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
-  render(<GeneralSettingsPage section="ai-connectors" />);
+  const { rerender } = render(<GeneralSettingsPage section="ai-connectors" connectorId="trial" />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Show Trial token usage" }));
   await screen.findByText("Trial workspace");
+  expect(screen.queryByRole("button", { name: "Delete Trial" })).not.toBeInTheDocument();
+  rerender(<GeneralSettingsPage section="ai-connectors" connectorId="openai" />);
+  await screen.findByRole("heading", { name: "Local key" });
   await user.click(screen.getByRole("button", { name: "Delete Local key" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("The API key will stay active with its provider.");
   expect(screen.queryByRole("link", { name: "Open OpenRouter key settings" })).not.toBeInTheDocument();
@@ -222,4 +235,26 @@ it("shows ChatGPT sign-in only for the selected profile connection method", asyn
   expect(screen.getByRole("button",{name:"Connect ChatGPT"})).toBeVisible();
   await user.click(screen.getByRole("radio",{name:/Saved API connector/}));
   expect(screen.queryByRole("button",{name:"Connect ChatGPT"})).not.toBeInTheDocument();
+});
+
+it("handles missing connectors without showing another connector's usage", async () => {
+  api.connectors.push({ id: "personal", name: "Personal", provider: "openrouter" });
+  render(<GeneralSettingsPage section="ai-connectors" connectorId="removed" />);
+  await screen.findByText("Connector not found");
+  expect(screen.queryByRole("region", { name: "Workspaced token usage" })).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "All AI connectors" })).toHaveAttribute("href", "/settings/ai-connectors");
+});
+
+it("shows ChatGPT connection details and removes it from its detail page", async () => {
+  api.connectors.push({ id: "chatgpt", name: "My ChatGPT", provider: "openai", authType: "chatgpt", workspaceId: api.rows[0].id });
+  render(<GeneralSettingsPage section="ai-connectors" connectorId="chatgpt" />);
+  await screen.findByRole("heading", { name: "My ChatGPT" });
+  expect(screen.getByText("ChatGPT sign-in")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Manage workspace connection" })).toHaveAttribute("href", `/workspaces/${api.rows[0].id}/settings/profile`);
+  expect(screen.queryByRole("region", { name: "Usage for My ChatGPT" })).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Delete My ChatGPT" }));
+  await user.click(screen.getByRole("button", { name: "Remove connector" }));
+  await waitFor(() => expect(api.connectors).toHaveLength(0));
+  expect(location.pathname).toBe("/settings/ai-connectors");
 });

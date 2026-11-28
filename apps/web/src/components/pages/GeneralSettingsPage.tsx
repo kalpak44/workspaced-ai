@@ -7,7 +7,6 @@ import { PageHeader, SectionNav, Toast } from "../molecules";
 import { MailPanel } from "../organisms";
 import { ContextLayout } from "../templates/ContextLayout";
 
-import { AiCreditWarningSettings } from "../organisms/AiCreditWarningSettings";
 import { AiConnectorsPanel } from "../organisms/AiConnectorsPanel";
 import { FunnelPanel } from "../organisms/FunnelPanel";
 import { ReferralsPanel } from "../organisms/ReferralsPanel";
@@ -23,7 +22,7 @@ const NOTES = {
 type Section = "profile" | "ai-connectors" | "referrals" | "mail" | "funnel";
 
 /** Account settings; the open section is in the URL, so a link can open Mail directly. */
-export function GeneralSettingsPage({ section: requested }: { readonly section?: string }) {
+export function GeneralSettingsPage({ section: requested, connectorId }: { readonly section?: string; readonly connectorId?: string }) {
   const section: Section = (requested === "mail" || requested === "ai-connectors" || requested === "referrals" || requested === "funnel") ? requested : "profile";
   // Replaced rather than pushed, so Back leaves settings instead of stepping through sections.
   const setSection = (id: Section) => navigate({ name: "general-settings", section: id }, { replace: true });
@@ -153,7 +152,7 @@ export function GeneralSettingsPage({ section: requested }: { readonly section?:
                 </SettingRow>
               </section>
             </div>
-            {section === "ai-connectors" && <><AiCreditWarningSettings /><AiConnectorsPanel /></>}
+            {section === "ai-connectors" && <AiConnectorsPanel key={connectorId ?? "overview"} connectorId={connectorId} />}
             {section === "referrals" && <ReferralsPanel />}
             {section === "mail" && isAdmin && <MailPanel />}
             {section === "funnel" && isAdmin && <FunnelPanel />}

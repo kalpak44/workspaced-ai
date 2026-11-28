@@ -1,7 +1,7 @@
 /** Every page the app has; the URL is the only place the current one is kept. */
 export type Route =
   | { readonly name: "home" }
-  | { readonly name: "general-settings"; readonly section?: string }
+  | { readonly name: "general-settings"; readonly section?: string; readonly connectorId?: string }
   | { readonly name: "billing" }
   | { readonly name: "notifications" }
   | { readonly name: "notification"; readonly notificationId: string }
@@ -18,6 +18,7 @@ export type Route =
 // route the page never meant to call.
 const ID = "([A-Za-z0-9_-]+)";
 const PATTERNS: ReadonlyArray<[RegExp, (ids: string[]) => Route]> = [
+  [new RegExp(`^/settings/ai-connectors/${ID}/?$`), ([id]) => ({ name: "general-settings", section: "ai-connectors", connectorId: id })],
   [/^\/settings\/?$/, () => ({ name: "general-settings" })],
   [/^\/settings\/([a-z-]+)\/?$/, ([s]) => ({ name: "general-settings", section: s })],
   [/^\/billing\/?$/, () => ({ name: "billing" })],
@@ -54,7 +55,7 @@ export function routePath(route: Route): string {
     case "home":
       return "/";
     case "general-settings":
-      return `/settings${route.section ? `/${route.section}` : ""}`;
+      return `/settings${route.section ? `/${route.section}` : ""}${route.section === "ai-connectors" && route.connectorId ? `/${route.connectorId}` : ""}`;
     case "billing":
       return "/billing";
     case "notifications":

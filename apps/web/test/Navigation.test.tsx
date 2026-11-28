@@ -105,3 +105,19 @@ describe("session search", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(3);
   });
 });
+
+it("opens connector details by URL and navigates back to the overview", async () => {
+  const api = installFakeApi();
+  api.connectors.push({ id: "personal", name: "Personal", provider: "openrouter" });
+  globalThis.history.replaceState(null, "", "/settings/ai-connectors/personal");
+  render(<App />);
+  await screen.findByRole("region", { name: "Usage for Personal" });
+  expect(screen.getByRole("button", { name: "AI connectors" })).toHaveAttribute("aria-current", "page");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("link", { name: "All AI connectors" }));
+  const connector = await screen.findByRole("link", { name: /^Personal/ });
+  expect(location.pathname).toBe("/settings/ai-connectors");
+  await user.click(connector);
+  await screen.findByRole("region", { name: "Usage for Personal" });
+  expect(location.pathname).toBe("/settings/ai-connectors/personal");
+});

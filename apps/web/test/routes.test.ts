@@ -9,6 +9,7 @@ describe("routes", () => {
     { name: "home" },
     { name: "general-settings" },
     { name: "general-settings", section: "mail" },
+    { name: "general-settings", section: "ai-connectors", connectorId: "connector-1" },
     { name: "billing" },
     { name: "notifications" },
     { name: "notification", notificationId: "n1" },
@@ -47,6 +48,8 @@ describe("routes", () => {
   it("tolerates a trailing slash and sends anything else home", () => {
     expect(parseRoute("/workspaces/w1/")).toEqual({ name: "workspace", workspaceId: "w1" });
     expect(parseRoute("/workspaces/../admin")).toEqual({ name: "home" });
+    expect(parseRoute("/settings/ai-connectors/connector-1/")).toEqual({ name: "general-settings", section: "ai-connectors", connectorId: "connector-1" });
+    expect(parseRoute("/settings/ai-connectors/%2e%2e")).toEqual({ name: "home" });
     expect(parseRoute("/nope")).toEqual({ name: "home" });
     expect(parseRoute("/knowledge")).toEqual({ name: "home" });
   });
