@@ -112,7 +112,7 @@ export function installFakeApi(
 ) {
   const rows = [...initial];
   const usage: import("../src/api/aiConnectorsApi").WorkspacedUsage[] = [];
-  const connectors: { id: string; name: string; provider: string; trial?: boolean }[] = [];
+  const connectors: import("../src/api/aiConnectorsApi").AiConnector[] = [];
   const connectorKeys = new Map<string, string>();
   const workspaceConnectors = new Map<string, string>();
   const chatGptSetups = new Set<string>();
