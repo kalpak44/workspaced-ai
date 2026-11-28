@@ -28,6 +28,14 @@ public interface VmManagerClient {
     return heartbeat(vmId, memory);
   }
 
+  default Heartbeat heartbeat(
+      UUID vmId,
+      VmMemory memory,
+      tools.jackson.databind.JsonNode supervisor,
+      tools.jackson.databind.JsonNode firewallReport) {
+    return heartbeat(vmId, memory, supervisor);
+  }
+
   /**
    * @return the VM manager's JSON body as it came, image and environment; it holds secret values,
    *     so it is never parsed, logged or kept

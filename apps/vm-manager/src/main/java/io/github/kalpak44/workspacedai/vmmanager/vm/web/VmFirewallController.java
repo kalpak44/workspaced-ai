@@ -4,7 +4,6 @@ import io.github.kalpak44.workspacedai.vmmanager.hetzner.FirewallRule;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmFirewallService;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.FirewallRuleDto;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmFirewallDto;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,7 +23,7 @@ public class VmFirewallController implements VmFirewallApi {
 
   @Override
   public ResponseEntity<VmFirewallDto> get(UUID id) {
-    return ResponseEntity.ok(toDto(service.rules(id)));
+    return ResponseEntity.ok(toDto(service.snapshot(id)));
   }
 
   @Override
@@ -33,13 +32,15 @@ public class VmFirewallController implements VmFirewallApi {
         body.rules().stream()
             .map(r -> new FirewallRule(r.protocol(), r.port(), r.sourceIps(), r.description()))
             .toList();
-    return ResponseEntity.ok(toDto(service.setRules(id, rules)));
+    service.setRules(id, rules);
+    return ResponseEntity.ok(toDto(service.snapshot(id)));
   }
 
-  private static VmFirewallDto toDto(List<FirewallRule> rules) {
+  private static VmFirewallDto toDto(VmFirewallService.Snapshot snapshot) {
     return new VmFirewallDto(
-        rules.stream()
+        snapshot.rules().stream()
             .map(r -> new FirewallRuleDto(r.protocol(), r.port(), r.sourceIps(), r.description()))
-            .toList());
+            .toList(),
+        snapshot.applicationStatus());
   }
 }

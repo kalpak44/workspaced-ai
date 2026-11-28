@@ -17,6 +17,7 @@ export interface WorkspaceFirewall {
   readonly address: string | null;
   readonly agentAllowed: boolean;
   readonly rules: readonly FirewallRule[];
+  readonly applicationStatus?: "applied" | "failed" | "pending" | "unknown" | "cloud";
 }
 
 export async function getFirewall(workspaceId: string): Promise<WorkspaceFirewall> {

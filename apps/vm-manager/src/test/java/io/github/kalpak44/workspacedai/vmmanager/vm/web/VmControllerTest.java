@@ -524,7 +524,7 @@ class VmControllerTest {
 
     var read = send("GET", "/" + vm.id() + "/firewall", null);
     assertThat(read.statusCode()).isEqualTo(200);
-    assertThat(read.body()).isEqualTo("{\"rules\":[]}");
+    assertThat(read.body()).isEqualTo("{\"rules\":[],\"applicationStatus\":\"cloud\"}");
   }
 
   @Test
@@ -543,7 +543,7 @@ class VmControllerTest {
         "{\"rules\":[{\"protocol\":\"tcp\",\"port\":\"8080\","
             + "\"sourceIps\":[\"0.0.0.0/0\",\"::/0\"],\"description\":null},"
             + "{\"protocol\":\"icmp\",\"port\":null,"
-            + "\"sourceIps\":[\"192.0.2.7/32\"],\"description\":null}]}";
+            + "\"sourceIps\":[\"192.0.2.7/32\"],\"description\":null}],\"applicationStatus\":\"cloud\"}";
     assertThat(set.body()).isEqualTo(expected);
     assertThat(send("GET", "/" + vm.id() + "/firewall", null).body()).isEqualTo(expected);
   }

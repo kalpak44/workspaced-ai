@@ -45,7 +45,11 @@ type Supervisor struct {
 	// MemInfo is read into every heartbeat; empty sends none.
 	MemInfo string
 	// FirewallFile receives the inbound rules each heartbeat carries; empty applies none.
-	FirewallFile string
+	FirewallFile     string
+	FirewallCommand  func(...string) ([]byte, error)
+	firewallReport   *FirewallReport
+	firewallSnapshot []byte
+	firewallApplied  string
 
 	Docker        Docker
 	HealthURL     string
@@ -284,6 +288,10 @@ func (s *Supervisor) heartbeat(ctx context.Context, c *Client, log *slog.Logger)
 // report is the heartbeat's body; nil sends none, which costs only the memory reading.
 func (s *Supervisor) report(log *slog.Logger) []byte {
 	report := map[string]any{}
+	if s.firewallReport != nil {
+		s.verifyFirewall(log)
+		report["firewallReport"] = s.firewallReport
+	}
 	if s.Version != "" {
 		status := s.updateStatus
 		status.Installed = s.Version

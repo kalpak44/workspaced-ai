@@ -129,7 +129,10 @@ public class VmController implements VmApi {
   @Override
   public ResponseEntity<HeartbeatAnswerDto> heartbeat(UUID id, HeartbeatDto body) {
     var vm = service.heartbeat(id);
-    if (body != null) supervisorFleet.report(id, body.supervisor());
+    if (body != null) {
+      supervisorFleet.report(id, body.supervisor());
+      firewalls.report(id, body.firewallReport());
+    }
     if (body != null && body.memory() != null) {
       metrics.report(id, body.memory().totalBytes(), body.memory().availableBytes());
     }

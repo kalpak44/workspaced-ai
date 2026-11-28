@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -111,4 +113,72 @@ func TestHeartbeatAppliesTheRulesItCarriesAndKeepsThemOnNull(t *testing.T) {
 
 func discardLog() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func TestFirewallConfirmsKernelApplicationAndRetriesUnchangedFiles(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "rules.nft")
+	fail := true
+	live := "table inet workspaced { chain input { policy drop; tcp dport 80 accept; } }"
+	loads := 0
+	s := &Supervisor{FirewallFile: file, FirewallCommand: func(args ...string) ([]byte, error) {
+		if args[0] == "-f" {
+			loads++
+			if fail {
+				return nil, errors.New("nft rejected the transaction")
+			}
+			return nil, nil
+		}
+		return []byte(live), nil
+	}}
+	rules := []FirewallRule{{Protocol: "tcp", Port: "80", SourceIPs: []string{"0.0.0.0/0"}}}
+	s.applyFirewall(rules, discardLog())
+	if s.firewallReport.State != "failed" {
+		t.Fatal("reported success before nft accepted the rules")
+	}
+	fail = false
+	s.applyFirewall(rules, discardLog())
+	if loads != 2 || s.firewallReport.State != "applied" {
+		t.Fatal("did not retry an unchanged saved file")
+	}
+	s.applyFirewall(rules, discardLog())
+	if loads != 2 {
+		t.Fatal("reloaded confirmed unchanged rules")
+	}
+	var body struct{ FirewallReport FirewallReport }
+	if err := json.Unmarshal(s.report(discardLog()), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.FirewallReport.State != "applied" {
+		t.Fatal("confirmation missing from heartbeat")
+	}
+	live = "table inet workspaced { chain input { policy accept; } }"
+	_ = s.report(discardLog())
+	if s.firewallReport.State != "failed" {
+		t.Fatal("kernel drift was reported as applied")
+	}
+	s.applyFirewall(rules, discardLog())
+	if loads != 3 {
+		t.Fatal("did not reapply rules after drift")
+	}
+}
+
+func TestFirewallDoesNotTrustSavedFileAfterSupervisorRestart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "rules.nft")
+	rules := []FirewallRule{}
+	rendered, _ := RenderFirewall(rules)
+	if err := os.WriteFile(file, []byte(rendered), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loads := 0
+	s := &Supervisor{FirewallFile: file, FirewallCommand: func(args ...string) ([]byte, error) {
+		if args[0] == "-f" {
+			loads++
+			return nil, nil
+		}
+		return []byte("table inet workspaced { chain input { policy drop; } }"), nil
+	}}
+	s.applyFirewall(rules, discardLog())
+	if loads != 1 || s.firewallReport.State != "applied" {
+		t.Fatal("trusted an unconfirmed file")
+	}
 }

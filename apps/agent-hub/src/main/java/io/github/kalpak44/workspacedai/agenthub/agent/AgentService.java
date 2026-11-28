@@ -69,12 +69,15 @@ public class AgentService {
     var vmId = authenticate(request);
     store.touch(vmId, clock.instant());
     JsonNode supervisor = null;
+    JsonNode firewallReport = null;
     try {
-      supervisor = json.readTree(request.body()).path("supervisor");
+      var body = json.readTree(request.body());
+      supervisor = body.path("supervisor");
+      firewallReport = body.path("firewallReport");
     } catch (RuntimeException ignored) {
       /* A legacy heartbeat may have no body. */
     }
-    return vmManager.heartbeat(vmId, memory(request.body()), supervisor);
+    return vmManager.heartbeat(vmId, memory(request.body()), supervisor, firewallReport);
   }
 
   // A malformed reading must not fail the heartbeat, or the VM would read it as the hub being

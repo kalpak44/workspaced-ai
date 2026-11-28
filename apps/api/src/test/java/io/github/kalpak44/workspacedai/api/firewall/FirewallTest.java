@@ -175,7 +175,10 @@ class FirewallTest {
     assertThat(send("PUT", workspace, "/agent", "{\"allowed\":true}").statusCode()).isEqualTo(204);
     requests.run();
 
-    assertThat(OPENCODE.files.get(RESULT)).isEqualTo(ADDRESS + "\ntcp 8080 from \n");
+    assertThat(OPENCODE.files.get(RESULT))
+        .isEqualTo(
+            ADDRESS
+                + "\ntcp 8080 from \nRules saved; awaiting VM confirmation. This does not confirm public reachability\n");
     assertThat(OPENCODE.files).doesNotContainKey(REQUEST);
     assertThat(rules.get(workspace))
         .containsExactly(new FirewallRule("tcp", "8080", List.of(), "Opened by the agent"));
@@ -183,6 +186,23 @@ class FirewallTest {
     var shown = JSON.readTree(send("GET", workspace, "", null).body());
     assertThat(shown.get("agentAllowed").asBoolean()).isTrue();
     assertThat(shown.get("rules")).hasSize(1);
+  }
+
+  @Test
+  void carriesVmApplicationStatusToTheUserAndTheAgent() throws Exception {
+    for (var state : List.of("pending", "applied", "failed", "cloud", "unknown")) {
+      org.mockito.Mockito.doReturn(
+              new io.github.kalpak44.workspacedai.api.compute.VmFirewall(ADDRESS, List.of(), state))
+          .when(vmManager)
+          .firewallFor(workspace);
+      var shown = JSON.readTree(send("GET", workspace, "", null).body());
+      assertThat(shown.path("applicationStatus").asString()).isEqualTo(state);
+      OPENCODE.files.put(REQUEST, "list");
+      requests.run();
+      var answer = OPENCODE.files.get(RESULT);
+      if (state.equals("failed")) assertThat(answer).contains("error: VM could not confirm");
+      if (state.equals("applied")) assertThat(answer).contains("VM confirmed");
+    }
   }
 
   @Test
@@ -209,7 +229,10 @@ class FirewallTest {
 
     OPENCODE.files.put(REQUEST, "list");
     requests.run();
-    assertThat(OPENCODE.files.get(RESULT)).isEqualTo(ADDRESS + "\ntcp 3000 from \n");
+    assertThat(OPENCODE.files.get(RESULT))
+        .isEqualTo(
+            ADDRESS
+                + "\ntcp 3000 from \nRules saved; awaiting VM confirmation. This does not confirm public reachability\n");
   }
 
   @Test

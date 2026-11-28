@@ -46,7 +46,18 @@ public class HttpVmManagerClient implements VmManagerClient {
   @Override
   public Heartbeat heartbeat(
       UUID vmId, VmMemory memory, tools.jackson.databind.JsonNode supervisor) {
+    return heartbeat(vmId, memory, supervisor, null);
+  }
+
+  @Override
+  public Heartbeat heartbeat(
+      UUID vmId,
+      VmMemory memory,
+      tools.jackson.databind.JsonNode supervisor,
+      tools.jackson.databind.JsonNode firewallReport) {
     var values = new java.util.HashMap<String, Object>();
+    if (firewallReport != null && firewallReport.isObject())
+      values.put("firewallReport", firewallReport);
     if (memory != null) values.put("memory", memory);
     if (supervisor != null && supervisor.isObject()) values.put("supervisor", supervisor);
     var report = values.isEmpty() ? null : json.writeValueAsString(values);

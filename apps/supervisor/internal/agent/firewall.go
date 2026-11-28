@@ -2,14 +2,17 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // FirewallRule is one inbound rule as the hub hands it over. Its description is never written
@@ -101,10 +104,33 @@ func sources(given []string) (v4, v6 []string, err error) {
 	return v4, v6, nil
 }
 
-// applyFirewall writes the rules where the image's path unit picks them up and reloads the
-// table. Only when that directory exists: an image without it filters nothing itself and sits
-// behind a firewall of its own, so a file there would apply nowhere. An unchanged file is not
-// rewritten, so a heartbeat does not reload the table every time.
+type FirewallReport struct {
+	State string         `json:"state"`
+	Rules []FirewallRule `json:"rules"`
+}
+
+func (s *Supervisor) firewallCommand(args ...string) ([]byte, error) {
+	if s.FirewallCommand != nil {
+		return s.FirewallCommand(args...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "/usr/sbin/nft", args...).Output()
+}
+
+func (s *Supervisor) verifyFirewall(log *slog.Logger) {
+	if s.firewallReport.State != "applied" {
+		return
+	}
+	live, err := s.firewallCommand("-s", "list", "table", "inet", "workspaced")
+	if err != nil || !bytes.Equal(live, s.firewallSnapshot) {
+		s.firewallReport.State = "failed"
+		log.Warn("firewall no longer matches the confirmed table")
+	}
+}
+
+// The saved file is not evidence of kernel application: reload it after a failure or
+// supervisor restart, even when its contents have not changed.
 func (s *Supervisor) applyFirewall(rules []FirewallRule, log *slog.Logger) {
 	if s.FirewallFile == "" {
 		return
@@ -114,11 +140,18 @@ func (s *Supervisor) applyFirewall(rules []FirewallRule, log *slog.Logger) {
 		return
 	}
 	text, err := RenderFirewall(rules)
+	previous := s.firewallReport
+	s.firewallReport = &FirewallReport{State: "failed", Rules: rules}
 	if err != nil {
 		log.Error("firewall rules refused, keeping the ones applied", "error", err.Error())
 		return
 	}
 	if current, err := os.ReadFile(s.FirewallFile); err == nil && bytes.Equal(current, []byte(text)) {
+		if previous != nil && previous.State == "applied" && s.firewallApplied == text {
+			s.firewallReport.State = "applied"
+			return
+		}
+		s.loadFirewall(text, log)
 		return
 	}
 	tmp, err := os.CreateTemp(dir, ".rules-*")
@@ -139,6 +172,22 @@ func (s *Supervisor) applyFirewall(rules []FirewallRule, log *slog.Logger) {
 		return
 	}
 	log.Info("firewall rules written", "rules", len(rules))
+	s.loadFirewall(text, log)
+}
+
+func (s *Supervisor) loadFirewall(text string, log *slog.Logger) {
+	if _, err := s.firewallCommand("-f", "/etc/nftables.conf"); err != nil {
+		log.Error("firewall rules not applied", "error", err.Error())
+		return
+	}
+	live, err := s.firewallCommand("-s", "list", "table", "inet", "workspaced")
+	if err != nil || len(live) == 0 {
+		log.Error("firewall table could not be confirmed")
+		return
+	}
+	s.firewallSnapshot = live
+	s.firewallApplied = text
+	s.firewallReport.State = "applied"
 }
 
 func firstErr(errs ...error) error {

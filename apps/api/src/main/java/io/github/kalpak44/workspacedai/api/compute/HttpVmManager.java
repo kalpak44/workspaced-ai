@@ -266,7 +266,10 @@ public class HttpVmManager implements VmManager {
     var response = send(get("/vms/" + vm.path("id").asString() + "/firewall"));
     expect(response, 200);
     var address = vm.path("ipv4");
-    return new VmFirewall(address.isString() ? address.asString() : null, rules(response));
+    return new VmFirewall(
+        address.isString() ? address.asString() : null,
+        rules(response),
+        read(response).path("applicationStatus").asString("unknown"));
   }
 
   @Override

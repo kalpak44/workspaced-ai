@@ -192,6 +192,35 @@ class VmFirewallServiceTest {
     assertThat(hetzner.deletedFirewalls).isEmpty();
   }
 
+  @Test
+  void confirmsOnlyMatchingFreshReportsAndExpiresThem() {
+    var id = vm().id();
+    var rules = service.setRules(id, List.of(rule("tcp", "443", List.of())));
+    assertThat(service.applicationStatus(id)).isEqualTo("unknown");
+    service.report(id, new FirewallReport("applied", rules));
+    assertThat(service.applicationStatus(id)).isEqualTo("applied");
+    service.setRules(id, List.of(rule("tcp", "80", List.of())));
+    assertThat(service.applicationStatus(id)).isEqualTo("pending");
+    var current = service.rules(id);
+    service.report(id, new FirewallReport("failed", current));
+    assertThat(service.applicationStatus(id)).isEqualTo("failed");
+    service.report(id, new FirewallReport("applied", current));
+    clock.advance(Duration.ofSeconds(91));
+    assertThat(service.applicationStatus(id)).isEqualTo("unknown");
+    service.report(id, new FirewallReport("applied", current));
+    service.report(id, null);
+    assertThat(service.applicationStatus(id)).isEqualTo("unknown");
+  }
+
+  @Test
+  void ignoresMalformedFirewallReports() {
+    var id = vm().id();
+    service.report(id, new FirewallReport("applied", List.of(rule("invalid", "80", List.of()))));
+    assertThat(service.applicationStatus(id)).isEqualTo("unknown");
+    service.report(id, new FirewallReport("applied", java.util.Arrays.asList((FirewallRule) null)));
+    assertThat(service.applicationStatus(id)).isEqualTo("unknown");
+  }
+
   private Vm vm() {
     return vms.save(
         new Vm(

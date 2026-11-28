@@ -1,7 +1,7 @@
 #!/bin/sh
 # Which ports of this workspace's VM the internet may reach. The app carries each request out,
 # and only when the user lets the agent change the firewall.
-#   firewall list                            the VM's address and every open port
+#   firewall list                            the VM's address, saved rules and application status
 #   firewall open <port>[/tcp|udp] [source]  let anyone, or only that address or network, in
 #   firewall open icmp [source]              answer ping
 #   firewall close <port>[/tcp|udp]          shut it again
@@ -54,7 +54,7 @@ for _ in $(seq 1 60); do
     result=$(cat "$dir/result")
     rm -f "$dir/result"
     echo "$result"
-    case "$result" in error*) exit 1 ;; esac
+    if printf '%s\n' "$result" | grep -q '^error:'; then exit 1; fi
     exit 0
   fi
   sleep 1

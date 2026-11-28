@@ -15,4 +15,10 @@ public record WorkspaceFirewall(
     @Schema(description = "Whether the workspace's agent may open and close ports itself")
         boolean agentAllowed,
     @Schema(description = "Every inbound rule; a packet no rule allows is dropped")
-        List<FirewallRule> rules) {}
+        List<FirewallRule> rules,
+    @Schema(description = "Last firewall application: applied, failed, pending, unknown, or cloud")
+        String applicationStatus) {
+  public WorkspaceFirewall(String address, boolean agentAllowed, List<FirewallRule> rules) {
+    this(address, agentAllowed, rules, "unknown");
+  }
+}
