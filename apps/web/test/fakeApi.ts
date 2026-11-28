@@ -5,7 +5,7 @@ import type { DailySpend, TopUp, WorkspaceSpend } from "../src/api/billingApi";
 import type { Collaborator } from "../src/api/collaboratorsApi";
 import type { DnsRecord, WorkspaceDomain } from "../src/api/domainsApi";
 import type { ApiNotification } from "../src/api/notificationsApi";
-import type { FirewallRule } from "../src/api/firewallApi";
+import type { FirewallRule, WorkspaceFirewall } from "../src/api/firewallApi";
 import type { Recipe, RecipeInput } from "../src/api/recipesApi";
 import type { Secret } from "../src/api/secretsApi";
 import type { TaskContent } from "../src/api/tasksApi";
@@ -136,7 +136,7 @@ export function installFakeApi(
   const variables = new Map<string, Variable[]>();
   const sessionTtl = new Map<string, { sessionTtlEnabled: boolean; sessionTtlHours: number }>();
   // Each workspace's firewall; a port of "0" is refused the way the VM manager refuses one.
-  const firewalls = new Map<string, { address: string | null; agentAllowed: boolean; rules: FirewallRule[] }>();
+  const firewalls = new Map<string, { address: string | null; agentAllowed: boolean; rules: FirewallRule[]; applicationStatus?: WorkspaceFirewall["applicationStatus"] }>();
   // Each workspace's domains. The zone is the last two labels; connected.example stands in for a
   // DNS provider that applies the template itself.
   const domains = new Map<string, WorkspaceDomain[]>();

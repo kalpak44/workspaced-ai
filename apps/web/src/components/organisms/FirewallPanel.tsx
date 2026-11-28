@@ -10,7 +10,10 @@ interface Props { readonly workspaceId: string }
 const ANYONE = ["0.0.0.0/0", "::/0"];
 
 function sources(rule: FirewallRule): string {
-  if (rule.sourceIps.length === 0 || rule.sourceIps.every((s) => ANYONE.includes(s))) return "Anyone";
+  const addresses = rule.sourceIps.map((s) => s === "0:0:0:0:0:0:0:0/0" ? "::/0" : s);
+  if (addresses.length === 0 || ANYONE.every((s) => addresses.includes(s))) return "Anyone";
+  if (addresses.length === 1 && addresses[0] === "0.0.0.0/0") return "Anyone over IPv4";
+  if (addresses.length === 1 && addresses[0] === "::/0") return "Anyone over IPv6";
   return rule.sourceIps.join(", ");
 }
 
@@ -20,6 +23,8 @@ function sources(rule: FirewallRule): string {
  */
 export function FirewallPanel({ workspaceId }: Props) {
   const { firewall, loading, saving, error, saveRules, saveAgentAllowed, retry } = useFirewall(workspaceId);
+  const disabled = saving || !!error;
+  const status = firewall?.applicationStatus;
   const [protocol, setProtocol] = useState<FirewallProtocol>("tcp");
   const [port, setPort] = useState("");
   const [source, setSource] = useState("");
@@ -45,16 +50,16 @@ export function FirewallPanel({ workspaceId }: Props) {
       description: description.trim() || null,
     };
     const failure = await saveRules([...firewall.rules, rule]);
-    report(failure, "Rule added.");
+    report(failure, "Rule saved.");
     if (!failure) { reportTourAction({ type: "port-opened", workspaceId, name: rule.port ?? "", value: rule.protocol }); setPort(""); setSource(""); setDescription(""); }
   };
 
   const remove = async (index: number) => {
     if (!firewall) return;
-    report(await saveRules(firewall.rules.filter((_, i) => i !== index)), "Rule removed.");
+    report(await saveRules(firewall.rules.filter((_, i) => i !== index)), "Rule removal saved.");
   };
 
-  return <SettingsSection title="Firewall" description="Open ports on the workspace's VM. Nothing reaches it until a rule lets it in.">
+  return <SettingsSection title="Firewall" description="Configure which inbound traffic the workspace's VM allows. A rule does not start a service or confirm public reachability.">
     {loading ? <Spinner label="Loading the firewall" className="size-5 text-zinc-400" /> : !firewall ? <div className="space-y-3">
       <p role="alert" className="text-sm text-rose-600">{error}</p>
       <Button label="Retry" variant="secondary" onClick={retry} />
@@ -66,15 +71,24 @@ export function FirewallPanel({ workspaceId }: Props) {
           onClick={() => { void navigator.clipboard?.writeText(firewall.address ?? ""); setNotice("Address copied."); }} />}
       </div>
 
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      <p role={status === "failed" ? "alert" : undefined} className="text-sm text-zinc-500">
+        {status === "applied" ? "VM confirmed these rules are applied."
+          : status === "failed" ? "The VM could not confirm these rules are applied. It will retry automatically."
+          : status === "cloud" ? "Rules read from the cloud firewall."
+          : status === "pending" ? "Rules saved. Waiting for the VM to apply them."
+          : "Awaiting VM confirmation. These are the saved rules."}
+      </p>
+
       {firewall.rules.length === 0
-        ? <p className="text-sm text-zinc-500">No ports are open.</p>
+        ? <p className="text-sm text-zinc-500">No inbound rules configured.</p>
         : <ul aria-label="Firewall rules" className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
           {firewall.rules.map((rule, index) => {
             const name = `${rule.protocol.toUpperCase()}${rule.port ? ` ${rule.port}` : ""}`;
             return <li key={`${rule.protocol}-${rule.port}-${index}`} className="flex items-center gap-3 px-4 py-2 text-sm">
               <span className="font-mono">{name}</span>
               <span className="min-w-0 flex-1 truncate text-zinc-500">{sources(rule)}{rule.description ? ` · ${rule.description}` : ""}</span>
-              <IconButton label={`Remove ${name}`} icon={Trash2} disabled={saving} onClick={() => void remove(index)} />
+              <IconButton label={`Remove ${name}`} icon={Trash2} disabled={disabled} onClick={() => void remove(index)} />
             </li>;
           })}
         </ul>}
@@ -82,7 +96,7 @@ export function FirewallPanel({ workspaceId }: Props) {
       <form aria-label="Open a port" onSubmit={add} className="grid gap-3 rounded-md bg-zinc-50 p-4 sm:grid-cols-[auto_1fr] dark:bg-zinc-900/60">
         <div className="flex flex-col gap-1.5 text-sm">
           <label htmlFor="firewall-protocol" className="font-medium text-zinc-700 dark:text-zinc-300">Protocol</label>
-          <Select id="firewall-protocol" value={protocol} disabled={saving}
+          <Select id="firewall-protocol" value={protocol} disabled={disabled}
             onChange={(e) => setProtocol(e.currentTarget.value as FirewallProtocol)}>
             <option value="tcp">TCP</option>
             <option value="udp">UDP</option>
@@ -90,13 +104,13 @@ export function FirewallPanel({ workspaceId }: Props) {
           </Select>
         </div>
         <TextField id="firewall-port" label="Port" placeholder={protocol === "icmp" ? "No port for ICMP" : "8080 or 8000-8100"}
-          value={protocol === "icmp" ? "" : port} disabled={saving || protocol === "icmp"} required={protocol !== "icmp"}
+          value={protocol === "icmp" ? "" : port} disabled={disabled || protocol === "icmp"} required={protocol !== "icmp"}
           onChange={(e) => setPort(e.currentTarget.value)} />
         <TextField id="firewall-source" label="From" placeholder="Anyone" hint="Addresses or networks, comma-separated"
-          value={source} disabled={saving} onChange={(e) => setSource(e.currentTarget.value)} />
+          value={source} disabled={disabled} onChange={(e) => setSource(e.currentTarget.value)} />
         <TextField id="firewall-description" label="Note" placeholder="Optional" maxLength={255}
-          value={description} disabled={saving} onChange={(e) => setDescription(e.currentTarget.value)} />
-        <div className="sm:col-span-2"><Button tourId="open-port" label="Open port" icon={Plus} type="submit" busy={saving} /></div>
+          value={description} disabled={disabled} onChange={(e) => setDescription(e.currentTarget.value)} />
+        <div className="sm:col-span-2"><Button tourId="open-port" label="Open port" icon={Plus} type="submit" busy={saving} disabled={disabled} /></div>
       </form>
 
       <form aria-label="Agent firewall permission" className="space-y-3 rounded-md bg-zinc-50 p-4 dark:bg-zinc-900/60" onSubmit={async (event) => {
@@ -106,10 +120,10 @@ export function FirewallPanel({ workspaceId }: Props) {
         if (!failure) setAllowed(null);
       }}>
         <label className="flex items-start gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-          <input type="checkbox" checked={allowed} disabled={saving} onChange={(event) => { setAllowed(event.target.checked); setNotice(""); setProblem(""); }} className="mt-0.5 size-4 accent-zinc-900 dark:accent-zinc-100" />
+          <input type="checkbox" checked={allowed} disabled={disabled} onChange={(event) => { setAllowed(event.target.checked); setNotice(""); setProblem(""); }} className="mt-0.5 size-4 accent-zinc-900 dark:accent-zinc-100" />
           <span>Let the agent open and close ports<span className="block text-xs text-zinc-500">It asks you in the chat before it opens one.</span></span>
         </label>
-        <Button label="Save agent permission" type="submit" busy={saving} disabled={allowed === firewall.agentAllowed} />
+        <Button label="Save agent permission" type="submit" busy={saving} disabled={disabled || allowed === firewall.agentAllowed} />
       </form>
       <p className="text-xs text-zinc-500">Anyone a rule lets in can reach whatever listens on that port.</p>
     </>}

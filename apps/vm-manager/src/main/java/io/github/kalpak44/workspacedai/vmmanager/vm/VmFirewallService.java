@@ -70,6 +70,59 @@ public class VmFirewallService {
   // Read by every heartbeat; this instance is the only writer, so it never goes stale.
   private final Map<UUID, List<FirewallRule>> hostRules = new ConcurrentHashMap<>();
 
+  private record Confirmation(FirewallReport report, java.time.Instant time) {}
+
+  private final Map<UUID, Confirmation> confirmations = new ConcurrentHashMap<>();
+
+  public void report(UUID vmId, FirewallReport report) {
+    if (report == null
+        || report.rules() == null
+        || !("applied".equals(report.state()) || "failed".equals(report.state()))) {
+      confirmations.remove(vmId);
+      return;
+    }
+    try {
+      confirmations.put(
+          vmId,
+          new Confirmation(
+              new FirewallReport(report.state(), validate(report.rules())), clock.instant()));
+    } catch (IllegalArgumentException | FirewallRuleRefusedException | NullPointerException e) {
+      confirmations.remove(vmId);
+    }
+  }
+
+  public String applicationStatus(UUID vmId) {
+    requireVm(vmId);
+    if (own(vmId).isPresent()) return "cloud";
+    return hostApplicationStatus(vmId, storedRules(vmId));
+  }
+
+  public record Snapshot(List<FirewallRule> rules, String applicationStatus) {}
+
+  public Snapshot snapshot(UUID vmId) {
+    requireVm(vmId);
+    var cloud = own(vmId);
+    if (cloud.isPresent()) return new Snapshot(cloud.get().rules(), "cloud");
+    var rules = storedRules(vmId);
+    return new Snapshot(rules, hostApplicationStatus(vmId, rules));
+  }
+
+  private String hostApplicationStatus(UUID vmId, List<FirewallRule> rules) {
+    var confirmation = confirmations.get(vmId);
+    if (confirmation == null || confirmation.time().plusSeconds(90).isBefore(clock.instant())) {
+      return "unknown";
+    }
+    // Descriptions do not change packet filtering.
+    var wanted = validate(rules).stream().map(VmFirewallService::withoutDescription).toList();
+    var reported =
+        confirmation.report().rules().stream().map(VmFirewallService::withoutDescription).toList();
+    return wanted.equals(reported) ? confirmation.report().state() : "pending";
+  }
+
+  private static FirewallRule withoutDescription(FirewallRule rule) {
+    return new FirewallRule(rule.protocol(), rule.port(), rule.sourceIps(), null);
+  }
+
   public VmFirewallService(
       VmRepository vms,
       HetznerClient hetzner,
@@ -180,6 +233,7 @@ public class VmFirewallService {
   /** Drops what is kept of a deleted VM's rules; its Vault entry goes with its secrets. */
   void forget(UUID vmId) {
     hostRules.remove(vmId);
+    confirmations.remove(vmId);
   }
 
   private void requireVm(UUID vmId) {

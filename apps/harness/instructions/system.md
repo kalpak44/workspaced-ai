@@ -102,7 +102,8 @@ Every way of installing below puts what it installs in `$HOME`, so it survives r
 ## Public access
 
 - This workspace runs on a VM of its own with a public IPv4 address, `$WORKSPACE_IP`. Nothing on it is reachable from
-  the internet until a firewall rule lets a port in. `firewall list` prints the address and every open port.
+  the internet until a firewall rule lets a port in. `firewall list` prints the address, saved inbound rules and application status.
+  Saved rules may still be awaiting VM confirmation; they do not prove that a service is listening or publicly reachable.
 - Only containers are reachable, never a process in this container or a service in `~/.config/workspaced/services`. To
   make something public, run it with `docker run -d --restart unless-stopped -p <port>:<container port> …` (or `ports:`
   in a compose file), then `firewall open <port>`. A port published as `127.0.0.1:<port>:<container port>` stays private

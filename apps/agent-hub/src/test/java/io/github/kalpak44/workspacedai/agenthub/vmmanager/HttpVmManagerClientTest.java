@@ -86,6 +86,16 @@ class HttpVmManagerClientTest {
   }
 
   @Test
+  void forwardsFirewallConfirmationAlongsideSupervisorAndMemory() {
+    var json = JsonMapper.builder().build();
+    var report = json.readTree("{\"state\":\"applied\",\"rules\":[]}");
+    client(fake.url()).heartbeat(vm, new VmMemory(4096, 1024), null, report);
+    var body = json.readTree(fake.bodies.getFirst());
+    assertThat(body.path("firewallReport")).isEqualTo(report);
+    assertThat(body.path("memory").path("totalBytes").asLong()).isEqualTo(4096);
+  }
+
+  @Test
   void passesTheHarnessOnAsItCame() {
     assertThat(new String(client(fake.url()).harness(vm), StandardCharsets.UTF_8))
         .isEqualTo(FakeVmManager.HARNESS);

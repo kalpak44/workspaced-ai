@@ -7,8 +7,15 @@ import jakarta.validation.Valid;
 public record HeartbeatDto(
     @Schema(description = "Its memory now; absent from a VM that reads none") @Valid
         MemoryReportDto memory,
-    io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorReport supervisor) {
+    io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorReport supervisor,
+    io.github.kalpak44.workspacedai.vmmanager.vm.FirewallReport firewallReport) {
+  public HeartbeatDto(
+      MemoryReportDto memory,
+      io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorReport supervisor) {
+    this(memory, supervisor, null);
+  }
+
   public HeartbeatDto(MemoryReportDto memory) {
-    this(memory, null);
+    this(memory, null, null);
   }
 }

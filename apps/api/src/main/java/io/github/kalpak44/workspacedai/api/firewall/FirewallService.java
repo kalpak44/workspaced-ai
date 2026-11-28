@@ -36,19 +36,19 @@ public class FirewallService {
     var workspace = workspace(workspaceId);
     var firewall = firewall(workspaceId);
     return new WorkspaceFirewall(
-        firewall.address(), workspace.isFirewallAgentAllowed(), firewall.rules());
+        firewall.address(),
+        workspace.isFirewallAgentAllowed(),
+        firewall.rules(),
+        firewall.applicationStatus());
   }
 
   public WorkspaceFirewall set(UUID workspaceId, List<FirewallRule> rules) {
-    var workspace = workspace(workspaceId);
+    workspace(workspaceId);
     return locks.call(
         lock(workspaceId),
         () -> {
-          var address = firewall(workspaceId).address();
-          return new WorkspaceFirewall(
-              address,
-              workspace.isFirewallAgentAllowed(),
-              vmManager.setFirewall(workspaceId, rules));
+          vmManager.setFirewall(workspaceId, rules);
+          return get(workspaceId);
         });
   }
 
@@ -77,17 +77,15 @@ public class FirewallService {
   }
 
   private WorkspaceFirewall edit(UUID workspaceId, Consumer<List<FirewallRule>> change) {
-    var workspace = workspace(workspaceId);
+    workspace(workspaceId);
     return locks.call(
         lock(workspaceId),
         () -> {
           var current = firewall(workspaceId);
           var rules = new ArrayList<>(current.rules());
           change.accept(rules);
-          return new WorkspaceFirewall(
-              current.address(),
-              workspace.isFirewallAgentAllowed(),
-              vmManager.setFirewall(workspaceId, rules));
+          vmManager.setFirewall(workspaceId, rules);
+          return get(workspaceId);
         });
   }
 

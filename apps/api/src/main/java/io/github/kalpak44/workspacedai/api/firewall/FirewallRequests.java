@@ -120,11 +120,21 @@ public class FirewallRequests {
     return source == null ? List.of() : List.of(source);
   }
 
+  private static String status(WorkspaceFirewall firewall) {
+    return switch (firewall.applicationStatus()) {
+      case "applied" -> "VM confirmed these rules are applied; reachability is not tested";
+      case "failed" ->
+          "error: VM could not confirm these rules are applied; retry or check Firewall settings";
+      case "cloud" -> "Cloud firewall rules; reachability is not tested";
+      default -> "Rules saved; awaiting VM confirmation. This does not confirm public reachability";
+    };
+  }
+
   /** The address first, then one rule a line, which the tool prints as it is. */
   static String describe(WorkspaceFirewall firewall) {
     var address = firewall.address() == null ? "no address yet" : firewall.address();
     if (firewall.rules().isEmpty()) {
-      return address + "\nnothing is open";
+      return address + "\nno inbound rules configured\n" + status(firewall);
     }
     return address
         + "\n"
@@ -135,6 +145,8 @@ public class FirewallRequests {
                         + (r.port() == null ? "" : " " + r.port())
                         + " from "
                         + String.join(" ", r.sourceIps()))
-            .collect(Collectors.joining("\n"));
+            .collect(Collectors.joining("\n"))
+        + "\n"
+        + status(firewall);
   }
 }

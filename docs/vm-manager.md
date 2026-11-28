@@ -44,7 +44,14 @@ that drops everything before the network comes up; the supervisor writes the rul
 `/var/lib/workspaced/firewall.d/rules.nft`, and a path unit reloads the table, all of it or none. The rules are kept in
 Vault at `secret/workspaced-ai/vms/<vm id>/firewall`. Such VMs sit behind a shared Cloud Firewall, labelled
 `role=shared`, that lets every inbound packet through and closes outbound SMTP; a new one is made once each holds 100
-servers, so Hetzner's 50 firewalls per account no longer cap the VMs. A null `firewall` in the heartbeat, which the VM
+servers, so Hetzner's 50 firewalls per account no longer cap the VMs. The supervisor applies changes with nftables and reads back the kernel table. Its signed heartbeat
+carries a `firewallReport` with the rules and `applied` or `failed`; it checks for table drift before
+reporting and retries failures. The firewall API returns `applicationStatus`: `applied`, `failed`,
+`pending` when the report describes different rules, `unknown` without a report from the last 90
+seconds, or `cloud` for rules read from a dedicated Cloud Firewall. These states do not test whether
+a service is listening or publicly reachable.
+
+A null `firewall` in the heartbeat, which the VM
 manager answers when Vault cannot be read, leaves the VM's rules as they are; an empty list closes it.
 
 A VM from an older snapshot has a Cloud Firewall of its own instead, `vm-<vm id>`, labelled with its VM and workspace

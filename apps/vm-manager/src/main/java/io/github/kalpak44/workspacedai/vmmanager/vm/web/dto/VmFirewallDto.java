@@ -9,4 +9,10 @@ import java.util.List;
 @Schema(
     name = "VmFirewall",
     description = "Every inbound rule of a VM's firewall; a packet no rule allows is dropped")
-public record VmFirewallDto(@NotNull @Size(max = 50) List<@Valid @NotNull FirewallRuleDto> rules) {}
+public record VmFirewallDto(
+    @NotNull @Size(max = 50) List<@Valid @NotNull FirewallRuleDto> rules,
+    String applicationStatus) {
+  public VmFirewallDto(List<FirewallRuleDto> rules) {
+    this(rules, "unknown");
+  }
+}

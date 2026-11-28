@@ -467,10 +467,17 @@ workspace restarts.
 
 ## Workspace firewall
 
-What the internet may reach on a workspace's VM. The rules are kept only by the VM manager, on the VM's own Hetzner
-firewall, so the API proxies them under a per-workspace lock rather than storing a copy. A new VM has none, so nothing
+What the internet may reach on a workspace's VM. The VM manager keeps rules in Vault for host nftables,
+or reads them from a dedicated Hetzner firewall for older VMs. The API proxies changes under a
+per-workspace lock rather than storing a copy. A new VM has none, so nothing
 reaches it; whatever the workspace publishes on an opened port answers at the VM's address, over plain HTTP unless the
 workspace sets up TLS itself. `409` is a workspace whose VM does not exist yet.
+
+Responses include `applicationStatus`: `applied` after the VM confirms its kernel table, `failed`
+when application or verification fails, `pending` when the VM last reported different rules,
+`unknown` without a confirmation from the last 90 seconds, or `cloud` for a dedicated cloud firewall.
+Saved rules do not confirm listening services or public reachability. The settings panel refreshes
+while visible and when it regains focus, so assistant changes appear without reopening it.
 
 | Method | Path                                     | Body                                                                | Answers                                          |
 |--------|------------------------------------------|---------------------------------------------------------------------|--------------------------------------------------|
