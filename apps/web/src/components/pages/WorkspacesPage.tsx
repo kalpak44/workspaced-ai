@@ -153,7 +153,7 @@ export function WorkspacesPage() {
   let tabTitle: string;
   if (route.name === "general-settings") {
     tabTitle = "General settings";
-    page = <Suspense fallback={<EmptyState busy title="Loading settings…" hint="Preparing your preferences" />}><GeneralSettingsPage section={route.section} /></Suspense>;
+    page = <Suspense fallback={<EmptyState busy title="Loading settings…" hint="Preparing your preferences" />}><GeneralSettingsPage section={route.section} connectorId={route.connectorId} /></Suspense>;
   } else if (route.name === "billing") {
     tabTitle = "Billing";
     page = <Suspense fallback={<EmptyState busy title="Loading billing…" hint="Fetching your balance and invoices" />}><BillingPage onKept={(kept) => { patch(kept.id, kept); navigate({ name: "workspace", workspaceId: kept.id }); }} /></Suspense>;
