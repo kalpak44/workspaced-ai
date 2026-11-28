@@ -143,6 +143,19 @@ suppresses behind-version alerts, while failures and stalled restarts remain obs
    release and its two checksums, unpause for the affected IDs and restart them. A broken
    supervisor that cannot receive configuration requires the independent host channel.
 
+## Host firewall policy upgrades
+
+When the supervisor applies host firewall rules, it also upgrades the known legacy policy in
+`/etc/nftables.conf`. Established inbound connections must match the current port and source
+rules; only replies to VM-initiated connections retain the automatic established-traffic allowance.
+It validates the candidate configuration with `nft -c`, preserves file permissions, and replaces
+it atomically before loading the table. Unrecognized policies are left for operator review and
+reported as failed. `SUPERVISOR_FIREWALL_CONFIG` overrides the configuration path for testing.
+
+Existing VMs receive this change through a supervisor release rollout. Rebuilding the Packer image
+only changes newly created VMs. Removing a rule blocks further packets after application; it does
+not erase content the browser has already downloaded or send a TCP reset to every affected client.
+
 ## Verification
 
 Local tests exercise checksum failure, TLS downloads, rejected and truncated downloads,

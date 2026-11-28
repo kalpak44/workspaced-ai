@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -120,7 +121,7 @@ func TestFirewallConfirmsKernelApplicationAndRetriesUnchangedFiles(t *testing.T)
 	fail := true
 	live := "table inet workspaced { chain input { policy drop; tcp dport 80 accept; } }"
 	loads := 0
-	s := &Supervisor{FirewallFile: file, FirewallCommand: func(args ...string) ([]byte, error) {
+	s := &Supervisor{FirewallFile: file, FirewallConfig: testFirewallConfig(t), FirewallCommand: func(args ...string) ([]byte, error) {
 		if args[0] == "-f" {
 			loads++
 			if fail {
@@ -170,7 +171,7 @@ func TestFirewallDoesNotTrustSavedFileAfterSupervisorRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	loads := 0
-	s := &Supervisor{FirewallFile: file, FirewallCommand: func(args ...string) ([]byte, error) {
+	s := &Supervisor{FirewallFile: file, FirewallConfig: testFirewallConfig(t), FirewallCommand: func(args ...string) ([]byte, error) {
 		if args[0] == "-f" {
 			loads++
 			return nil, nil
@@ -180,5 +181,78 @@ func TestFirewallDoesNotTrustSavedFileAfterSupervisorRestart(t *testing.T) {
 	s.applyFirewall(rules, discardLog())
 	if loads != 1 || s.firewallReport.State != "applied" {
 		t.Fatal("trusted an unconfirmed file")
+	}
+}
+
+func testFirewallConfig(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "nftables.conf")
+	if err := os.WriteFile(path, []byte("ct state established,related ct direction reply accept\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestFirewallUpgradesExistingConnectionPolicyOnlyAfterValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nftables.conf")
+	legacy := []byte("table inet workspaced {\n  chain input {\n    ct state established,related accept\n    iif lo accept\n  }\n}\n")
+	if err := os.WriteFile(path, legacy, 0640); err != nil {
+		t.Fatal(err)
+	}
+	refuse := true
+	checks := 0
+	s := &Supervisor{FirewallCommand: func(args ...string) ([]byte, error) {
+		if args[0] != "-c" || args[1] != "-f" {
+			t.Fatalf("unexpected command: %v", args)
+		}
+		candidate, err := os.ReadFile(args[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(candidate), "ct direction reply accept") {
+			t.Fatal("candidate still permits established inbound traffic")
+		}
+		checks++
+		if refuse {
+			return nil, errors.New("invalid table")
+		}
+		return nil, nil
+	}}
+	if err := s.upgradeFirewall(path); err == nil {
+		t.Fatal("accepted failed validation")
+	}
+	current, _ := os.ReadFile(path)
+	if !bytes.Equal(current, legacy) {
+		t.Fatal("changed the boot policy after validation failed")
+	}
+	refuse = false
+	if err := s.upgradeFirewall(path); err != nil {
+		t.Fatal(err)
+	}
+	current, _ = os.ReadFile(path)
+	if strings.Contains(string(current), "ct state established,related accept") {
+		t.Fatal("kept inbound bypass")
+	}
+	info, _ := os.Stat(path)
+	if info.Mode().Perm() != 0640 {
+		t.Fatal("changed config permissions")
+	}
+	if err := s.upgradeFirewall(path); err != nil {
+		t.Fatal(err)
+	}
+	if checks != 2 {
+		t.Fatal("revalidated an unchanged policy")
+	}
+}
+
+func TestFirewallRefusesUnrecognizedOrAmbiguousConnectionPolicy(t *testing.T) {
+	for _, config := range []string{
+		"ct state established accept\n",
+		"ct state established,related accept\nct state established,related accept\n",
+		"ct state established,related accept\nct state established,related ct direction reply accept\n",
+	} {
+		if _, err := restrictEstablished([]byte(config)); err == nil {
+			t.Fatalf("accepted ambiguous policy: %s", config)
+		}
 	}
 }

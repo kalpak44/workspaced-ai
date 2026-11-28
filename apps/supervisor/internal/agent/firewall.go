@@ -176,7 +176,15 @@ func (s *Supervisor) applyFirewall(rules []FirewallRule, log *slog.Logger) {
 }
 
 func (s *Supervisor) loadFirewall(text string, log *slog.Logger) {
-	if _, err := s.firewallCommand("-f", "/etc/nftables.conf"); err != nil {
+	config := s.FirewallConfig
+	if config == "" {
+		config = "/etc/nftables.conf"
+	}
+	if err := s.upgradeFirewall(config); err != nil {
+		log.Error("firewall connection policy not upgraded", "error", err.Error())
+		return
+	}
+	if _, err := s.firewallCommand("-f", config); err != nil {
 		log.Error("firewall rules not applied", "error", err.Error())
 		return
 	}
@@ -188,6 +196,54 @@ func (s *Supervisor) loadFirewall(text string, log *slog.Logger) {
 	s.firewallSnapshot = live
 	s.firewallApplied = text
 	s.firewallReport.State = "applied"
+}
+
+var legacyEstablished = regexp.MustCompile(`(?m)^([ \t]*)ct state established,related accept[ \t]*$`)
+var strictEstablished = regexp.MustCompile(`(?m)^[ \t]*ct state established,related ct direction reply accept[ \t]*$`)
+
+// Only the image's known bypass is migrated; an unfamiliar policy needs operator review.
+func restrictEstablished(config []byte) ([]byte, error) {
+	legacy := len(legacyEstablished.FindAll(config, -1))
+	strict := len(strictEstablished.FindAll(config, -1))
+	if legacy == 0 && strict == 1 {
+		return config, nil
+	}
+	if legacy != 1 || strict != 0 {
+		return nil, fmt.Errorf("unrecognized established-connection policy")
+	}
+	return legacyEstablished.ReplaceAll(config,
+		[]byte("${1}ct state established,related ct direction reply accept")), nil
+}
+
+func (s *Supervisor) upgradeFirewall(path string) error {
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	next, err := restrictEstablished(current)
+	if err != nil || bytes.Equal(current, next) {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".workspaced-firewall-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(next)
+	modeErr := tmp.Chmod(info.Mode().Perm())
+	closeErr := tmp.Close()
+	if err := firstErr(writeErr, modeErr, closeErr); err != nil {
+		return err
+	}
+	// Validate the whole table before replacing the file used on the next boot.
+	if _, err := s.firewallCommand("-c", "-f", tmp.Name()); err != nil {
+		return fmt.Errorf("firewall connection policy refused: %w", err)
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func firstErr(errs ...error) error {

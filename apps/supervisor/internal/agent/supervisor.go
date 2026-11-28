@@ -45,6 +45,7 @@ type Supervisor struct {
 	// MemInfo is read into every heartbeat; empty sends none.
 	MemInfo string
 	// FirewallFile receives the inbound rules each heartbeat carries; empty applies none.
+	FirewallConfig   string
 	FirewallFile     string
 	FirewallCommand  func(...string) ([]byte, error)
 	firewallReport   *FirewallReport
