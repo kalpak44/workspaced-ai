@@ -51,6 +51,14 @@ reporting and retries failures. The firewall API returns `applicationStatus`: `a
 seconds, or `cloud` for rules read from a dedicated Cloud Firewall. These states do not test whether
 a service is listening or publicly reachable.
 
+On host-filtered VMs, existing inbound connections must still match the current rules. Removing
+or restricting a rule blocks further packets from newly excluded clients once the VM applies it,
+even on a browser's existing keep-alive connection. Replies to connections the VM initiated remain
+allowed. The supervisor upgrades the image's previous established-connection bypass after
+validating the replacement configuration with nftables; an unfamiliar configuration or failed
+validation is reported as a failure. Dedicated cloud firewalls retain the provider's connection
+tracking behavior.
+
 A null `firewall` in the heartbeat, which the VM
 manager answers when Vault cannot be read, leaves the VM's rules as they are; an empty list closes it.
 
