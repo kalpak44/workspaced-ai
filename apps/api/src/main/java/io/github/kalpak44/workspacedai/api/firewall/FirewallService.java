@@ -7,10 +7,13 @@ import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,6 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class FirewallService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(FirewallService.class);
 
   private final WorkspaceRepository workspaces;
   private final VmManager vmManager;
@@ -44,12 +49,7 @@ public class FirewallService {
 
   public WorkspaceFirewall set(UUID workspaceId, List<FirewallRule> rules) {
     workspace(workspaceId);
-    return locks.call(
-        lock(workspaceId),
-        () -> {
-          vmManager.setFirewall(workspaceId, rules);
-          return get(workspaceId);
-        });
+    return locks.call(lock(workspaceId), () -> save(workspaceId, firewall(workspaceId), rules));
   }
 
   public void setAgentAllowed(UUID workspaceId, boolean allowed) {
@@ -84,9 +84,17 @@ public class FirewallService {
           var current = firewall(workspaceId);
           var rules = new ArrayList<>(current.rules());
           change.accept(rules);
-          vmManager.setFirewall(workspaceId, rules);
-          return get(workspaceId);
+          return save(workspaceId, current, rules);
         });
+  }
+
+  private WorkspaceFirewall save(UUID workspaceId, VmFirewall before, List<FirewallRule> rules) {
+    vmManager.setFirewall(workspaceId, rules);
+    var after = get(workspaceId);
+    if (!new HashSet<>(before.rules()).equals(new HashSet<>(after.rules()))) {
+      LOG.info("Changed firewall rules of workspace {}", workspaceId);
+    }
+    return after;
   }
 
   private static boolean same(FirewallRule a, FirewallRule b) {
