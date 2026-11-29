@@ -110,6 +110,7 @@ class BillingTest {
     var sent = STRIPE.checkouts.getLast();
     assertThat(sent)
         .containsEntry("mode", "payment")
+        .containsEntry("adaptive_pricing[enabled]", "false")
         .containsEntry("line_items[0][price_data][unit_amount]", "2500")
         .containsEntry("line_items[0][price_data][currency]", "eur")
         .containsEntry("invoice_creation[enabled]", "true")
@@ -127,6 +128,21 @@ class BillingTest {
     assertThat(topUp.get("status").asString()).isEqualTo("PENDING");
     assertThat(topUp.get("invoiceAvailable").asBoolean()).isFalse();
     assertThat(read(get("/billing")).get("balanceCents").asLong()).isZero();
+  }
+
+  @Test
+  void fiveEuroTopUpChargesSixEurosIncludingVatWithoutCurrencyConversion() throws Exception {
+    var id = read(startTopUp(500)).get("id").asString();
+    assertThat(STRIPE.checkouts.getLast()).containsEntry("adaptive_pricing[enabled]", "false");
+    var session = stripe.checkout(STRIPE.lastSessionId());
+    assertThat(session.amountSubtotal()).isEqualTo(500);
+    assertThat(session.amountTotal()).isEqualTo(600);
+    assertThat(session.currency()).isEqualTo("eur");
+
+    STRIPE.pay(STRIPE.lastSessionId());
+    assertThat(read(post("/billing/top-ups/" + id + "/refresh")).get("status").asString())
+        .isEqualTo("PAID");
+    assertThat(read(get("/billing")).get("balanceCents").asLong()).isEqualTo(500);
   }
 
   @Test

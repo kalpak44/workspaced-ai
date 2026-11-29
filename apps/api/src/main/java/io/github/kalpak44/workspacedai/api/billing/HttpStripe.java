@@ -54,6 +54,8 @@ public class HttpStripe implements Stripe {
       String customerId, UUID topUpId, long amountCents, URI successUrl, URI cancelUrl) {
     var form = new LinkedHashMap<String, String>();
     form.put("mode", "payment");
+    // Keep the quoted currency and total; localized prices add Stripe conversion fees.
+    form.put("adaptive_pricing[enabled]", "false");
     form.put("customer", customerId);
     form.put("client_reference_id", topUpId.toString());
     form.put("metadata[top_up_id]", topUpId.toString());
