@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.harness;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayOutputStream;
@@ -45,13 +46,30 @@ class OpenCodeLiveTest {
                     "metadata",
                     Map.of("accountID", "test-account")));
     try {
-      harness.activateOpenAiConnection(endpoint, oauth, "ChatGPT smoke test", value, true);
-      harness.activateOpenAiConnection(
-          endpoint, oauth, "ChatGPT smoke test", "stale snapshot must not be parsed", true);
-      harness.activateOpenAiConnection(
-          endpoint, apiKey, "API key smoke test", "test-key-never-sent-to-provider", false);
-      harness.activateOpenAiConnection(
-          endpoint, oauth, "ChatGPT smoke test", "stale snapshot must not be parsed", true);
+      assertThatCode(
+              () -> {
+                harness.activateOpenAiConnection(
+                    endpoint, oauth, "ChatGPT smoke test", value, true);
+                harness.activateOpenAiConnection(
+                    endpoint,
+                    oauth,
+                    "ChatGPT smoke test",
+                    "stale snapshot must not be parsed",
+                    true);
+                harness.activateOpenAiConnection(
+                    endpoint,
+                    apiKey,
+                    "API key smoke test",
+                    "test-key-never-sent-to-provider",
+                    false);
+                harness.activateOpenAiConnection(
+                    endpoint,
+                    oauth,
+                    "ChatGPT smoke test",
+                    "stale snapshot must not be parsed",
+                    true);
+              })
+          .doesNotThrowAnyException();
     } finally {
       harness.removeOpenAiConnection(endpoint, oauth);
       harness.removeOpenAiConnection(endpoint, apiKey);

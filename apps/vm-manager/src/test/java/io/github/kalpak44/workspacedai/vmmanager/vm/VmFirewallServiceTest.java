@@ -75,8 +75,8 @@ class VmFirewallServiceTest {
 
   @Test
   void putsVmsBehindASharedFirewallThatLetsEverythingInUntilItIsFull() {
-    var first = service.shared();
-    assertThat(service.shared()).isEqualTo(first);
+    var first = service.sharedFirewallId();
+    assertThat(service.sharedFirewallId()).isEqualTo(first);
     assertThat(hetzner.firewalls.get(first).rules()).isEqualTo(VmFirewallService.OPEN);
 
     var full = hetzner.firewalls.get(first);
@@ -90,7 +90,7 @@ class VmFirewallServiceTest {
             full.rules(),
             VmFirewallService.SHARED_SERVERS));
 
-    assertThat(service.shared()).isNotEqualTo(first);
+    assertThat(service.sharedFirewallId()).isNotEqualTo(first);
   }
 
   @Test
