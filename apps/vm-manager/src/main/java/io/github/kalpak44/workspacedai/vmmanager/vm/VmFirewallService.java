@@ -152,7 +152,7 @@ public class VmFirewallService {
    * A shared firewall with room for one more server, made when every one is full. One whose rules
    * never landed is passed over, or its VMs could never be reached whatever their rules say.
    */
-  long shared() {
+  long sharedFirewallId() {
     var pool =
         hetzner.firewalls(
             HetznerVmInventory.MANAGED_BY

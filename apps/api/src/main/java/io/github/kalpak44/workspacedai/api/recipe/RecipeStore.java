@@ -48,17 +48,17 @@ public class RecipeStore {
   private final EntityManager entities;
   private final RecipeRepository recipes;
   private final RecipeRatingRepository ratings;
-  private final RecipeUseRepository uses;
+  private final RecipeUseRepository recipeUses;
 
   public RecipeStore(
       EntityManager entities,
       RecipeRepository recipes,
       RecipeRatingRepository ratings,
-      RecipeUseRepository uses) {
+      RecipeUseRepository recipeUses) {
     this.entities = entities;
     this.recipes = recipes;
     this.ratings = ratings;
-    this.uses = uses;
+    this.recipeUses = recipeUses;
   }
 
   public List<Recipe> list(Filter filter, Order order, int limit, int offset) {
@@ -153,8 +153,8 @@ public class RecipeStore {
   public void recordUse(UUID recipeId, UUID workspace, UUID user) {
     var recipe = recipes.findLockedById(recipeId).orElseThrow();
     var key = new RecipeUseEntity.Key(recipeId, workspace);
-    if (!uses.existsById(key)) {
-      uses.save(new RecipeUseEntity(recipe, workspace, user));
+    if (!recipeUses.existsById(key)) {
+      recipeUses.save(new RecipeUseEntity(recipe, workspace, user));
     }
   }
 

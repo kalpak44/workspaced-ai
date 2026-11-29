@@ -145,7 +145,7 @@ public class VmService {
       var image = hetzner.bootImage();
       long firewall;
       if (image.hostFirewall()) {
-        firewall = firewalls.shared();
+        firewall = firewalls.sharedFirewallId();
       } else {
         ownFirewall = firewalls.create(id, workspaceId);
         firewall = ownFirewall;
