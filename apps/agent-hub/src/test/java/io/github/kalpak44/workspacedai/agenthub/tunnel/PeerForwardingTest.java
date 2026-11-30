@@ -55,6 +55,7 @@ class PeerForwardingTest {
   private static final byte TEXT = 0x01;
   // The peers this instance sees; the test points them at the second instance.
   private static final List<URI> PEERS = new CopyOnWriteArrayList<>();
+  private static final AtomicInteger PEER_LOOKUPS = new AtomicInteger();
   private static ConfigurableApplicationContext peer;
 
   @LocalServerPort int port;
@@ -176,9 +177,10 @@ class PeerForwardingTest {
   void findsAWorkerThatConnectsToThePeerWhileTheCallWaits() throws Exception {
     var vm = UUID.randomUUID();
     var agent = enrolled(vm);
+    var lookups = PEER_LOOKUPS.get();
     var answer =
         http.sendAsync(api(harness(vm, "/api/info")).GET().build(), BodyHandlers.ofString());
-    Thread.sleep(300);
+    Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> PEER_LOOKUPS.get() > lookups);
 
     var worker = peerWorker(vm, agent);
     worker.nextJson();
@@ -336,7 +338,10 @@ class PeerForwardingTest {
     @Bean
     @Primary
     PeerDirectory testPeerDirectory() {
-      return () -> List.copyOf(PEERS);
+      return () -> {
+        PEER_LOOKUPS.incrementAndGet();
+        return List.copyOf(PEERS);
+      };
     }
   }
 }

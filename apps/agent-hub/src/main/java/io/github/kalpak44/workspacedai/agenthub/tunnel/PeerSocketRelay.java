@@ -16,6 +16,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
@@ -42,7 +43,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
   // Each is only touched by the peer socket's own callbacks, one at a time.
   private final StringBuilder text = new StringBuilder();
   private final ByteArrayOutputStream binary = new ByteArrayOutputStream();
-  private volatile WebSocket peer;
+  private final AtomicReference<WebSocket> peer = new AtomicReference<>();
 
   private PeerSocketRelay() {}
 
@@ -65,7 +66,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
     }
     var opening = builder.buildAsync(uri, relay);
     try {
-      relay.peer = opening.get(OPEN_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+      relay.peer.set(opening.get(OPEN_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS));
       return Optional.of(relay);
     } catch (ExecutionException e) {
       if (e.getCause() instanceof WebSocketHandshakeException refused) {
@@ -103,7 +104,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
 
   /** The subprotocol the harness chose, empty for none. */
   String protocol() {
-    return peer.getSubprotocol();
+    return peer().getSubprotocol();
   }
 
   // --- From the peer -----------------------------------------------------------------------
@@ -119,7 +120,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
       text.setLength(0);
       api.close(CloseStatus.TOO_BIG_TO_PROCESS);
       socket.abort();
-      return null;
+      return CompletableFuture.completedFuture(null);
     }
     text.append(data);
     if (last) {
@@ -127,7 +128,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
       text.setLength(0);
     }
     socket.request(1);
-    return null;
+    return CompletableFuture.completedFuture(null);
   }
 
   @Override
@@ -136,7 +137,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
       binary.reset();
       api.close(CloseStatus.TOO_BIG_TO_PROCESS);
       socket.abort();
-      return null;
+      return CompletableFuture.completedFuture(null);
     }
     var bytes = new byte[data.remaining()];
     data.get(bytes);
@@ -146,7 +147,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
       binary.reset();
     }
     socket.request(1);
-    return null;
+    return CompletableFuture.completedFuture(null);
   }
 
   @Override
@@ -169,19 +170,19 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
 
   @Override
   public void abandon() {
-    peer.abort();
+    peer().abort();
   }
 
   @Override
   public void fromApi(TextMessage part) {
-    send(() -> peer.sendText(part.getPayload(), part.isLast()));
+    send(() -> peer().sendText(part.getPayload(), part.isLast()));
   }
 
   @Override
   public void fromApi(BinaryMessage part) {
     var bytes = new byte[part.getPayloadLength()];
     part.getPayload().get(bytes);
-    send(() -> peer.sendBinary(ByteBuffer.wrap(bytes), part.isLast()));
+    send(() -> peer().sendBinary(ByteBuffer.wrap(bytes), part.isLast()));
   }
 
   /** Passes the close on, then lets the peer socket go without waiting for its reply. */
@@ -192,12 +193,12 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
     var code = close.getCode() == 1000 || close.getCode() >= 3000 ? close.getCode() : 1000;
     sending.lock();
     try {
-      peer.sendClose(code, close.getReason()).orTimeout(5, TimeUnit.SECONDS).join();
+      peer().sendClose(code, close.getReason()).orTimeout(5, TimeUnit.SECONDS).join();
     } catch (CompletionException | IllegalStateException _) {
       // Already gone, which ends it all the same.
     } finally {
       sending.unlock();
-      peer.abort();
+      peer().abort();
     }
   }
 
@@ -208,7 +209,7 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
       message.get().orTimeout(SEND_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).join();
     } catch (CompletionException | IllegalStateException _) {
       api.close(CloseStatus.SERVER_ERROR.withReason("the harness connection closed"));
-      peer.abort();
+      peer().abort();
     } finally {
       sending.unlock();
     }
@@ -216,5 +217,9 @@ final class PeerSocketRelay implements Relay, WebSocket.Listener {
 
   private static String nonNull(String reason) {
     return reason == null ? "" : reason;
+  }
+
+  private WebSocket peer() {
+    return peer.get();
   }
 }
