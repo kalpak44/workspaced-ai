@@ -30,10 +30,6 @@ public class VmService {
   // What Hetzner answers a create with when it has no capacity for the type.
   private static final int RESOURCE_UNAVAILABLE = 412;
 
-  // Creates for one workspace queue on its lock; creates for others run alongside, so one slow
-  // create does not hold every other past the API's timeout.
-  private final Object[] creating = new Object[64];
-
   private final VmRepository vms;
   private final VmOptionService options;
   private final HetznerClient hetzner;
@@ -43,6 +39,7 @@ public class VmService {
   private final VmFirewallService firewalls;
   private final NoLoginSshKey noLoginKey;
   private final AgentHub agentHub;
+  private final WorkspaceLock creating;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
@@ -56,6 +53,7 @@ public class VmService {
       VmFirewallService firewalls,
       NoLoginSshKey noLoginKey,
       AgentHub agentHub,
+      WorkspaceLock creating,
       ApplicationEventPublisher events,
       Clock clock) {
     this.vms = vms;
@@ -67,11 +65,9 @@ public class VmService {
     this.firewalls = firewalls;
     this.noLoginKey = noLoginKey;
     this.agentHub = agentHub;
+    this.creating = creating;
     this.events = events;
     this.clock = clock;
-    for (var i = 0; i < creating.length; i++) {
-      creating[i] = new Object();
-    }
   }
 
   /** Oldest first; only that workspace's when one is given. */
@@ -103,9 +99,11 @@ public class VmService {
       String serverType,
       String openRouterApiKey,
       Map<String, String> environment) {
-    synchronized (creating[Math.floorMod(workspaceId.hashCode(), creating.length)]) {
-      return createLocked(workspaceId, userId, serverType, openRouterApiKey, environment);
-    }
+    // Creates for other workspaces run alongside, so one slow create does not hold every other
+    // past the API's timeout.
+    return creating.call(
+        workspaceId,
+        () -> createLocked(workspaceId, userId, serverType, openRouterApiKey, environment));
   }
 
   private Created createLocked(
@@ -200,7 +198,6 @@ public class VmService {
     var vm = get(id);
     hetzner.deleteServer(vm.serverId());
     secrets.deleteAll(id);
-    firewalls.forget(id);
     agentHub.revoke(id);
     if (!vms.deleteById(id)) {
       throw new VmNotFoundException(id);

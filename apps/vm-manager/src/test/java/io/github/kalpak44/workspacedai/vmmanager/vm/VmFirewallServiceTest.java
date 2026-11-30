@@ -24,10 +24,17 @@ class VmFirewallServiceTest {
   final FakeHetznerClient hetzner = new FakeHetznerClient();
   final VmRepository vms = new InMemoryVmRepository();
   final InMemorySecretStore secrets = new InMemorySecretStore();
+  final InMemoryVmReportRepository reports = new InMemoryVmReportRepository();
   boolean inventoryLoaded = true;
   final VmFirewallService service =
       new VmFirewallService(
-          vms, hetzner, () -> inventoryLoaded, clock, secrets, JsonMapper.builder().build());
+          vms,
+          hetzner,
+          () -> inventoryLoaded,
+          clock,
+          secrets,
+          reports,
+          JsonMapper.builder().build());
 
   @Test
   void setsTheRulesOfTheVmsOwnFirewallOnly() {
@@ -60,11 +67,11 @@ class VmFirewallServiceTest {
     assertThat(service.rules(vm)).isEqualTo(set);
     assertThat(service.hostRules(vm)).contains(set);
     assertThat(hetzner.rulesSet).isEmpty();
-    // Read back from Vault, as after a restart.
-    var restarted =
+    // Read back from Vault, as on another instance.
+    var other =
         new VmFirewallService(
-            vms, hetzner, () -> true, clock, secrets, JsonMapper.builder().build());
-    assertThat(restarted.hostRules(vm)).contains(set);
+            vms, hetzner, () -> true, clock, secrets, reports, JsonMapper.builder().build());
+    assertThat(other.hostRules(vm)).contains(set);
   }
 
   @Test

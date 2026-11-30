@@ -14,10 +14,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -66,27 +66,24 @@ public class VmFirewallService {
   private final Clock clock;
   private final SecretStore store;
   private final JsonMapper json;
+  private final VmReportRepository reports;
   private final AtomicBoolean rewritten = new AtomicBoolean();
-  // Read by every heartbeat; this instance is the only writer, so it never goes stale.
-  private final Map<UUID, List<FirewallRule>> hostRules = new ConcurrentHashMap<>();
-
-  private final Map<UUID, VmFirewallServiceConfirmation> confirmations = new ConcurrentHashMap<>();
 
   public void report(UUID vmId, FirewallReport report) {
     if (report == null
         || report.rules() == null
         || !("applied".equals(report.state()) || "failed".equals(report.state()))) {
-      confirmations.remove(vmId);
+      reports.clearFirewall(vmId);
       return;
     }
+    FirewallReport valid;
     try {
-      confirmations.put(
-          vmId,
-          new VmFirewallServiceConfirmation(
-              new FirewallReport(report.state(), validate(report.rules())), clock.instant()));
+      valid = new FirewallReport(report.state(), validate(report.rules()));
     } catch (IllegalArgumentException | FirewallRuleRefusedException | NullPointerException _) {
-      confirmations.remove(vmId);
+      reports.clearFirewall(vmId);
+      return;
     }
+    reports.saveFirewall(vmId, valid, clock.instant());
   }
 
   public String applicationStatus(UUID vmId) {
@@ -104,7 +101,7 @@ public class VmFirewallService {
   }
 
   private String hostApplicationStatus(UUID vmId, List<FirewallRule> rules) {
-    var confirmation = confirmations.get(vmId);
+    var confirmation = reports.firewall(vmId).orElse(null);
     if (confirmation == null || confirmation.time().plusSeconds(90).isBefore(clock.instant())) {
       return "unknown";
     }
@@ -125,12 +122,14 @@ public class VmFirewallService {
       VmInventory inventory,
       Clock clock,
       SecretStore store,
+      VmReportRepository reports,
       JsonMapper json) {
     this.vms = vms;
     this.hetzner = hetzner;
     this.inventory = inventory;
     this.clock = clock;
     this.store = store;
+    this.reports = reports;
     this.json = json;
   }
 
@@ -190,7 +189,6 @@ public class VmFirewallService {
     } else {
       var text = json.writeValueAsString(valid);
       store.update(vmId, Entry.FIREWALL, _ -> Map.of(RULES, text));
-      hostRules.put(vmId, valid);
     }
     return valid;
   }
@@ -209,27 +207,18 @@ public class VmFirewallService {
     }
   }
 
+  // Read from Vault each time rather than cached: a change made on another instance would
+  // otherwise never reach the heartbeats this one answers.
   private List<FirewallRule> storedRules(UUID vmId) {
-    return hostRules.computeIfAbsent(
-        vmId,
-        id -> {
-          var text = store.read(id, Entry.FIREWALL).get(RULES);
-          if (text == null) {
-            return List.of();
-          }
-          try {
-            return List.of(json.readValue(text, FirewallRule[].class));
-          } catch (JacksonException e) {
-            throw new IllegalStateException(
-                "the firewall rules of VM " + id + " are unreadable", e);
-          }
-        });
-  }
-
-  /** Drops what is kept of a deleted VM's rules; its Vault entry goes with its secrets. */
-  void forget(UUID vmId) {
-    hostRules.remove(vmId);
-    confirmations.remove(vmId);
+    var text = store.read(vmId, Entry.FIREWALL).get(RULES);
+    if (text == null) {
+      return List.of();
+    }
+    try {
+      return List.of(json.readValue(text, FirewallRule[].class));
+    } catch (JacksonException e) {
+      throw new IllegalStateException("the firewall rules of VM " + vmId + " are unreadable", e);
+    }
   }
 
   private void requireVm(UUID vmId) {
@@ -255,6 +244,7 @@ public class VmFirewallService {
 
   /** Only once the inventory is loaded, or every firewall would look like its VM is gone. */
   @Scheduled(fixedDelay = 10, initialDelay = 10, timeUnit = TimeUnit.MINUTES)
+  @SchedulerLock(name = "vm-firewall-orphans", lockAtLeastFor = "PT9M")
   void deleteOrphans() {
     if (!inventory.isLoaded()) {
       return;

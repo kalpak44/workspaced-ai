@@ -2,6 +2,7 @@ package io.github.kalpak44.workspacedai.vmmanager.vm.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.kalpak44.workspacedai.vmmanager.TestDatabase;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FakeHetzner;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmCostDto;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmOptionDto;
@@ -17,12 +18,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@Import(TestDatabase.class)
 class VmOptionControllerTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().findAndAddModules().build();

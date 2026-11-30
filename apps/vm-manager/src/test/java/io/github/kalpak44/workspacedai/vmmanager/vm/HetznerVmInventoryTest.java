@@ -2,10 +2,13 @@ package io.github.kalpak44.workspacedai.vmmanager.vm;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.kalpak44.workspacedai.vmmanager.MutableClock;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FakeHetznerClient;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerException;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.Server;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -14,7 +17,9 @@ class HetznerVmInventoryTest {
 
   final FakeHetznerClient hetzner = new FakeHetznerClient();
   final VmRepository vms = new InMemoryVmRepository();
-  final HetznerVmInventory inventory = new HetznerVmInventory(hetzner, vms);
+  final List<Object> published = new ArrayList<>();
+  final MutableClock clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
+  final HetznerVmInventory inventory = new HetznerVmInventory(hetzner, vms, published::add, clock);
 
   final UUID vmId = UUID.randomUUID();
   final UUID workspaceId = UUID.randomUUID();
@@ -149,5 +154,57 @@ class HetznerVmInventoryTest {
     inventory.refresh();
 
     assertThat(vms.findAll()).extracting(Vm::id).containsExactly(vmId);
+  }
+
+  Vm known(long serverId, Instant createdAt, Instant lastSeenAt) {
+    return vms.save(
+        new Vm(
+            UUID.randomUUID(),
+            workspaceId,
+            userId,
+            "cx23",
+            serverId,
+            VmStatus.READY,
+            null,
+            null,
+            createdAt,
+            lastSeenAt));
+  }
+
+  @Test
+  void dropsAVmWhoseServerIsGoneOnceItHasStoppedReporting() {
+    var gone = known(7, created, clock.instant().minus(HetznerVmInventory.SILENT_FOR));
+    var kept = known(8, created, null);
+    hetzner.servers.put(8L, server(8, labels(kept.id().toString(), workspaceId.toString())));
+
+    inventory.load();
+
+    assertThat(vms.findAll()).extracting(Vm::id).containsExactly(kept.id());
+    assertThat(published).containsExactly(new VmEvent.Deleted(gone.id()));
+  }
+
+  @Test
+  void keepsAVmStillReportingOrNewerThanTheListing() {
+    var reporting = known(7, created, clock.instant());
+    var newer = known(8, clock.instant().plusSeconds(1), null);
+    hetzner.servers.put(9L, server(9, labels(vmId.toString(), workspaceId.toString())));
+
+    inventory.load();
+
+    assertThat(vms.findAll())
+        .extracting(Vm::id)
+        .contains(reporting.id(), newer.id(), vmId)
+        .hasSize(3);
+    assertThat(published).isEmpty();
+  }
+
+  @Test
+  void keepsEveryVmWhenHetznerListsNoServersAtAll() {
+    var vm = known(7, created, null);
+
+    inventory.load();
+
+    assertThat(vms.findAll()).containsExactly(vm);
+    assertThat(published).isEmpty();
   }
 }

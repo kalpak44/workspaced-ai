@@ -11,6 +11,28 @@ spring:
     virtual:
       enabled: true
 
+  # The API's database and user, in a schema of its own: its tables and its Flyway history
+  # sit apart from the API's, so neither migration track can touch the other's.
+  datasource:
+    url: jdbc:postgresql://${WORKSPACED_DB_HOST:localhost}:${WORKSPACED_DB_PORT:5432}/${WORKSPACED_DB_NAME:workspaced}
+    username: ${WORKSPACED_DB_USERNAME:workspaced}
+    password: ${WORKSPACED_DB_PASSWORD:}
+    hikari:
+      pool-name: vm-manager-pool
+      schema: vm_manager
+  flyway:
+    schemas: vm_manager
+    default-schema: vm_manager
+  # Flyway owns the schema; a mapping that drifts from it fails at startup instead of being
+  # "fixed" by Hibernate.
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: vm_manager
+
   # Errors answer as RFC 9457 problem details (application/problem+json), the shape
   # VmApi documents for every 4xx.
   mvc:
