@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -100,12 +101,16 @@ func (h *fakeHub) verify(r *http.Request) error {
 	if err != nil || time.Now().Unix()-ts > 60 || ts-time.Now().Unix() > 60 {
 		return fmt.Errorf("timestamp %q", r.Header.Get("X-Agent-Timestamp"))
 	}
-	sig, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Agent-Signature"))
+	nonce, encoded, ok := strings.Cut(r.Header.Get("X-Agent-Signature-V2"), ":")
+	if !ok || len(nonce) < 26 {
+		return fmt.Errorf("missing signed nonce")
+	}
+	sig, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		return fmt.Errorf("signature encoding: %v", err)
 	}
 	sum := sha256.Sum256(nil)
-	msg := "GET\n" + r.URL.EscapedPath() + "\n" + r.Header.Get("X-Agent-Timestamp") + "\n" + hex.EncodeToString(sum[:])
+	msg := "GET\n" + r.URL.EscapedPath() + "\n" + r.Header.Get("X-Agent-Timestamp") + "\n" + hex.EncodeToString(sum[:]) + "\n" + nonce
 	if !ed25519.Verify(h.pub, []byte(msg), sig) {
 		return fmt.Errorf("signature does not verify for %s", r.URL.EscapedPath())
 	}
@@ -218,7 +223,9 @@ func startPool(t *testing.T, idle, maxWorkers int) (hub *fakeHub, release chan s
 			ts := strconv.FormatInt(time.Now().Unix(), 10)
 			sum := sha256.Sum256(nil)
 			sig := ed25519.Sign(key, []byte(method+"\n"+path+"\n"+ts+"\n"+hex.EncodeToString(sum[:])))
-			return http.Header{"X-Agent-Vm": {testVM}, "X-Agent-Timestamp": {ts},
+			nonce := rand.Text()
+			v2 := ed25519.Sign(key, []byte("GET\n"+path+"\n"+ts+"\n"+hex.EncodeToString(sum[:])+"\n"+nonce))
+			return http.Header{"X-Agent-Signature-V2": {nonce + ":" + base64.StdEncoding.EncodeToString(v2)}, "X-Agent-Vm": {testVM}, "X-Agent-Timestamp": {ts},
 				"X-Agent-Signature": {base64.StdEncoding.EncodeToString(sig)}}
 		},
 		UserAgent: testUA, Proxy: proxy, Log: l.logger(),
