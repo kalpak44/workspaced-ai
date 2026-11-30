@@ -21,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.locks.LockSupport;
 import net.javacrumbs.shedlock.core.LockConfiguration;
@@ -106,7 +107,7 @@ class SettingsControllerTest {
     assertThat(JSON.readValue(send("GET", "/session-ttl", null).body(), SessionTtlSettings.class))
         .isEqualTo(new SessionTtlSettings(true, 24));
     for (var invalid :
-        java.util.List.of(
+        List.of(
             "{}",
             "{\"sessionTtlEnabled\":null,\"sessionTtlHours\":24}",
             "{\"sessionTtlEnabled\":true,\"sessionTtlHours\":0}",
@@ -357,7 +358,7 @@ class SettingsControllerTest {
     var request =
         HttpRequest.newBuilder(
                 URI.create("http://localhost:" + port + "/api/v1/workspaces/" + workspace + path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

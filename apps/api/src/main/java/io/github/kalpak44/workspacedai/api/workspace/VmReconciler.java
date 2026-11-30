@@ -129,7 +129,7 @@ public class VmReconciler {
       return;
     }
     var owner = workspace.getOwnerId();
-    var admin = users.findById(owner).map(user -> user.getRole() == Role.ADMIN).orElse(false);
+    boolean admin = users.findById(owner).map(user -> user.getRole() == Role.ADMIN).orElse(false);
     if (admin || billing.isCharged(id)) {
       return;
     }

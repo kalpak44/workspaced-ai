@@ -27,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -170,7 +171,7 @@ class TunnelRoutesTest {
     while (closed == null && Instant.now().isBefore(deadline)) {
       try {
         worker.send("data: more\n\n".getBytes(StandardCharsets.UTF_8));
-      } catch (CompletionException e) {
+      } catch (CompletionException _) {
         // The hub closed it while this was being sent.
       }
       closed = worker.closedWithin(Duration.ofMillis(50));
@@ -407,10 +408,7 @@ class TunnelRoutesTest {
   private TestSocket worker(UUID vm, TestAgent agent) throws Exception {
     var before = registry.idle(vm);
     var worker = TestSocket.connect(http, tunnel(), signed(vm, agent)).get(5, TimeUnit.SECONDS);
-    var deadline = Instant.now().plusSeconds(5);
-    while (registry.idle(vm) == before && Instant.now().isBefore(deadline)) {
-      Thread.sleep(10);
-    }
+    Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> registry.idle(vm) == before + 1);
     assertThat(registry.idle(vm)).isEqualTo(before + 1);
     return worker;
   }

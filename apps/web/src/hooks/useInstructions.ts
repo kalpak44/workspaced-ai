@@ -27,9 +27,9 @@ export function useInstructions(workspaceId: string) {
     setError(null);
     listInstructions(workspaceId).then(
       (list) => current === generation.current && setFiles(list),
-      (failure: unknown) => {
+      (error_: unknown) => {
         if (current !== generation.current) return;
-        if (failure instanceof ApiError && failure.status === 503) setStopped(true);
+        if (error_ instanceof ApiError && error_.status === 503) setStopped(true);
         else setError("Could not load the instructions.");
       },
     );

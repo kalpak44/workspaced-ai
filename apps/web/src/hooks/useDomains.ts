@@ -8,10 +8,10 @@ export type { DnsRecord, WorkspaceDomain } from "../api/domainsApi";
 const POLL_MS = 15_000;
 
 /** Why an attach was refused, in the user's terms; a 400 carries the reason itself. */
-function reason(failure: unknown): string {
-  if (failure instanceof ApiError && failure.status === 400 && failure.detail) return failure.detail;
-  if (failure instanceof ApiError && failure.status === 409) return "The workspace has no VM yet. Try again once it has started.";
-  if (failure instanceof ApiError && failure.status === 503 && failure.detail) return failure.detail;
+function reason(error_: unknown): string {
+  if (error_ instanceof ApiError && error_.status === 400 && error_.detail) return error_.detail;
+  if (error_ instanceof ApiError && error_.status === 409) return "The workspace has no VM yet. Try again once it has started.";
+  if (error_ instanceof ApiError && error_.status === 503 && error_.detail) return error_.detail;
   return "Could not add the domain. Please try again.";
 }
 
@@ -58,8 +58,8 @@ export function useDomains(workspaceId: string) {
       const added = await attachDomain(workspaceId, name);
       setDomains((list) => [...(list ?? []).filter((d) => d.id !== added.id), added]);
       return null;
-    } catch (failure) {
-      return reason(failure);
+    } catch (error_) {
+      return reason(error_);
     } finally {
       setBusy(false);
     }
@@ -72,9 +72,9 @@ export function useDomains(workspaceId: string) {
       const records = await detachDomain(workspaceId, id);
       setDomains((list) => list?.filter((d) => d.id !== id) ?? null);
       return records;
-    } catch (failure) {
+    } catch (error_) {
       // Already gone, e.g. removed in another tab: the list just catches up.
-      if (failure instanceof ApiError && failure.status === 404) {
+      if (error_ instanceof ApiError && error_.status === 404) {
         setDomains((list) => list?.filter((d) => d.id !== id) ?? null);
         return [];
       }

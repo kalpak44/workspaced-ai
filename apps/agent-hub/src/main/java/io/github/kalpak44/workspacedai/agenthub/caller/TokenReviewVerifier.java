@@ -9,13 +9,13 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.cert.CertificateFactory;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -34,19 +34,17 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class TokenReviewVerifier implements CallerVerifier {
 
-  private static final Logger log = LoggerFactory.getLogger(TokenReviewVerifier.class);
-  private static final Duration TIMEOUT = Duration.ofSeconds(5);
+  static final Logger log = LoggerFactory.getLogger(TokenReviewVerifier.class);
+  static final Duration TIMEOUT = Duration.ofSeconds(5);
   // Each caller pod holds one token at a time, so this is only reached by junk.
-  private static final int MAX_CACHED = 1000;
-
-  private record Accepted(String username, Instant until) {}
+  static final int MAX_CACHED = 1000;
 
   private final CallerProperties properties;
   private final URI reviews;
   private final HttpClient http;
   private final JsonMapper json;
   private final Clock clock;
-  private final Map<String, Accepted> cache = new ConcurrentHashMap<>();
+  private final Map<String, TokenReviewVerifierAccepted> cache = new ConcurrentHashMap<>();
 
   TokenReviewVerifier(CallerProperties properties, URI apiServer, JsonMapper json, Clock clock)
       throws IOException, GeneralSecurityException {
@@ -83,7 +81,8 @@ final class TokenReviewVerifier implements CallerVerifier {
       if (cache.size() >= MAX_CACHED) {
         cache.clear();
       }
-      cache.put(key, new Accepted(username.get(), now.plus(properties.cacheFor())));
+      cache.put(
+          key, new TokenReviewVerifierAccepted(username.get(), now.plus(properties.cacheFor())));
     }
     return username;
   }
@@ -131,8 +130,7 @@ final class TokenReviewVerifier implements CallerVerifier {
     return Files.readString(properties.serviceAccountDir().resolve("token")).strip();
   }
 
-  private static SSLContext trusting(java.nio.file.Path caFile)
-      throws IOException, GeneralSecurityException {
+  static SSLContext trusting(Path caFile) throws IOException, GeneralSecurityException {
     var store = KeyStore.getInstance(KeyStore.getDefaultType());
     store.load(null, null);
     try (InputStream in = Files.newInputStream(caFile)) {
@@ -148,7 +146,7 @@ final class TokenReviewVerifier implements CallerVerifier {
     return context;
   }
 
-  private static String sha256(String token) {
+  static String sha256(String token) {
     try {
       return HexFormat.of()
           .formatHex(

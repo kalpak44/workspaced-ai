@@ -149,10 +149,10 @@ class DomainConnectTest {
     assertThat(connect().discover("example.com", "workspace")).isEmpty();
 
     txt = List.of(host + "/dc");
-    var guarded =
+    var httpGuarded =
         new DomainConnect(
             dns(), properties(), JsonMapper.builder().build(), PublicAddresses::require, "http");
-    assertThat(guarded.discover("example.com", "workspace")).isEmpty();
+    assertThat(httpGuarded.discover("example.com", "workspace")).isEmpty();
     assertThat(asked).isEmpty();
   }
 

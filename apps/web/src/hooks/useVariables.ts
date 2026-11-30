@@ -22,9 +22,9 @@ export function useVariables(workspaceId: string) {
     setError(null);
     listVariables(workspaceId).then(
       (list) => current === generation.current && setVariables(list),
-      (failure: unknown) => {
+      (error_: unknown) => {
         if (current !== generation.current) return;
-        if (failure instanceof ApiError && failure.status === 503) setStopped(true);
+        if (error_ instanceof ApiError && error_.status === 503) setStopped(true);
         else setError("Could not load the variables.");
       },
     );

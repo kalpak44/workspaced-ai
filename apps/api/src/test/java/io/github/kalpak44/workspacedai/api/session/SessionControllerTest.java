@@ -2,14 +2,20 @@ package io.github.kalpak44.workspacedai.api.session;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
+import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
+import io.github.kalpak44.workspacedai.api.auth.AiUsage;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.harness.FakeOpenCode;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
+import io.github.kalpak44.workspacedai.api.harness.ModelCatalogue;
+import io.github.kalpak44.workspacedai.api.harness.ModelCatalogues;
+import io.github.kalpak44.workspacedai.api.harness.ModelOption;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.provider.ModelProvider;
 import io.github.kalpak44.workspacedai.api.recipe.RecipeRequest;
@@ -30,12 +36,17 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -44,6 +55,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -65,13 +77,12 @@ class SessionControllerTest {
   @Autowired EntityManager entityManager;
   @Autowired TransactionTemplate transaction;
   @Autowired UserRepository users;
-  @Autowired io.github.kalpak44.workspacedai.api.ClusterLocks routingLocks;
+  @Autowired ClusterLocks routingLocks;
   @Autowired RecipeService recipes;
-  @Autowired io.github.kalpak44.workspacedai.api.auth.AiUsage usage;
+  @Autowired AiUsage usage;
   @MockitoBean ApiKeyCheck keyCheck;
 
-  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-  io.github.kalpak44.workspacedai.api.harness.ModelCatalogues catalogues;
+  @MockitoSpyBean ModelCatalogues catalogues;
 
   private final HttpClient http = HttpClient.newHttpClient();
   private UUID workspace;
@@ -126,14 +137,12 @@ class SessionControllerTest {
           row.activateProvider(null, "openai");
           row.setModel("gpt-5.6-sol");
         });
-    org.mockito.Mockito.doReturn(
-            new io.github.kalpak44.workspacedai.api.harness.ModelCatalogue(
+    doReturn(
+            new ModelCatalogue(
                 "workspaced-chatgpt",
-                List.of(
-                    new io.github.kalpak44.workspacedai.api.harness.ModelOption(
-                        "gpt-6-luna", "GPT-6-Luna", 200000L, 0.0, 0.0))))
+                List.of(new ModelOption("gpt-6-luna", "GPT-6-Luna", 200000L, 0.0, 0.0))))
         .when(catalogues)
-        .of(any(), org.mockito.ArgumentMatchers.eq("openai"));
+        .of(any(), ArgumentMatchers.eq("openai"));
     assertThat(send("POST", "/" + session.id() + "/messages", "{\"text\":\"Hello\"}").statusCode())
         .isEqualTo(202);
     assertThat(OPENCODE.requests)
@@ -149,26 +158,26 @@ class SessionControllerTest {
   @Test
   void formReplyWaitsForTheProviderRoutingLeaseAndThenUsesTheActiveModel() throws Exception {
     var session = create();
-    var entered = new java.util.concurrent.CountDownLatch(1);
-    var release = new java.util.concurrent.CountDownLatch(1);
-    try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    try (var executor = Executors.newSingleThreadExecutor()) {
       var holder =
           executor.submit(
               () ->
                   routingLocks.call(
                       "provider-routing-" + workspace,
-                      java.time.Duration.ofMinutes(10),
+                      Duration.ofMinutes(10),
                       () -> {
                         entered.countDown();
                         try {
-                          release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                          release.await(10, TimeUnit.SECONDS);
                         } catch (InterruptedException e) {
                           Thread.currentThread().interrupt();
                           throw new IllegalStateException(e);
                         }
                         return null;
                       }));
-      assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
       try {
         assertThat(
                 send(
@@ -182,7 +191,7 @@ class SessionControllerTest {
       } finally {
         release.countDown();
       }
-      holder.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      holder.get(5, TimeUnit.SECONDS);
     }
     assertThat(
             send("POST", "/" + session.id() + "/forms/frm_age/reply", "{\"answer\":{\"age\":35}}")
@@ -333,7 +342,7 @@ class SessionControllerTest {
               send(
                       "PUT",
                       "/" + session.id() + "/agent",
-                      JSON.writeValueAsString(java.util.Map.of("agent", agent)))
+                      JSON.writeValueAsString(Map.of("agent", agent)))
                   .statusCode())
           .isEqualTo(400);
     }
@@ -495,8 +504,9 @@ class SessionControllerTest {
             send("PUT", "/" + session.id() + "/messages/msg_u", "{\"text\":\"Revised\"}")
                 .statusCode())
         .isEqualTo(503);
-    assertThat(OPENCODE.requests).noneSatisfy(r -> assertThat(r.path()).endsWith("/revert/commit"));
-    assertThat(OPENCODE.requests).noneSatisfy(r -> assertThat(r.path()).endsWith("/prompt"));
+    assertThat(OPENCODE.requests)
+        .noneSatisfy(r -> assertThat(r.path()).endsWith("/revert/commit"))
+        .noneSatisfy(r -> assertThat(r.path()).endsWith("/prompt"));
   }
 
   @Test
@@ -504,12 +514,12 @@ class SessionControllerTest {
   void restoresRunningStateOnEverySubscriptionWithoutANewStartEvent() throws Exception {
     var session = create();
     OPENCODE.sessionBusyAt = 10L;
-    OPENCODE.holdStream = new java.util.concurrent.CountDownLatch(1);
+    OPENCODE.holdStream = new CountDownLatch(1);
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         var request =
             HttpRequest.newBuilder(url("/" + session.id() + "/events"))
-                .header("Authorization", TestUsers.bearer(port))
+                .header("Authorization", TestUsers.adminBearer())
                 .header("Accept", "text/event-stream")
                 .build();
         var response = http.send(request, BodyHandlers.ofLines());
@@ -535,7 +545,7 @@ class SessionControllerTest {
     var session = create();
     var request =
         HttpRequest.newBuilder(url("/" + session.id() + "/events"))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Accept", "text/event-stream")
             .build();
     var response = http.send(request, BodyHandlers.ofLines());
@@ -616,7 +626,7 @@ class SessionControllerTest {
     var body = json == null ? BodyPublishers.noBody() : BodyPublishers.ofString(json);
     var request =
         HttpRequest.newBuilder(url(path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

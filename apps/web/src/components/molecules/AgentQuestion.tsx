@@ -7,11 +7,18 @@ import { Button } from "../atoms";
 
 const inputClass = "w-full rounded-lg border border-zinc-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-zinc-500 dark:border-zinc-700";
 
-function Field({ field, value, onChange }: {
+interface FieldProps {
   readonly field: FormField;
   readonly value: FormValue | undefined;
   readonly onChange: (value: FormValue | undefined) => void;
-}) {
+}
+interface ControlProps extends FieldProps {
+  readonly id: string;
+  readonly label: string;
+  readonly descriptionId?: string;
+}
+
+function Field({ field, value, onChange }: FieldProps) {
   const id = useId();
   const label = field.title ?? field.key;
   const descriptionId = field.description ? `${id}-description` : undefined;
@@ -26,21 +33,7 @@ function Field({ field, value, onChange }: {
       <option value="">Choose an answer</option><option value="true">Yes</option><option value="false">No</option>
     </select>;
   } else if (field.type === "multiselect") {
-    const selected = Array.isArray(value) ? value as readonly string[] : [];
-    const options = field.options ?? [];
-    const custom = selected.filter((item) => !options.some((option) => option.value === item));
-    control = <div id={id} role="group" aria-label={label} aria-describedby={descriptionId} className="flex flex-col gap-2">
-      {options.map((option) => <label key={option.value} className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={selected.includes(option.value)} className="mt-1 accent-zinc-700"
-          onChange={(e) => onChange(e.target.checked ? [...selected, option.value] : selected.filter((item) => item !== option.value))} />
-        <span>{option.label}{option.description && <span className="block text-xs text-zinc-500">{option.description}</span>}</span>
-      </label>)}
-      {field.custom && <textarea aria-label={`${label}: other answers`} placeholder="Other answers, one per line"
-        value={custom.join("\n")} className={inputClass} onChange={(e) => onChange([
-          ...selected.filter((item) => options.some((option) => option.value === item)),
-          ...e.target.value.split("\n").filter(Boolean),
-        ])} />}
-    </div>;
+    control = <MultiSelectControl field={field} value={value} onChange={onChange} id={id} label={label} descriptionId={descriptionId} />;
   } else if (field.options?.length && !field.custom) {
     control = <select id={id} aria-describedby={descriptionId} required={field.required} value={typeof value === "string" ? value : ""}
       onChange={(e) => onChange(e.target.value || undefined)} className={inputClass}>
@@ -48,17 +41,7 @@ function Field({ field, value, onChange }: {
       {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}{option.description ? ` — ${option.description}` : ""}</option>)}
     </select>;
   } else {
-    const numeric = field.type === "number" || field.type === "integer";
-    const type = numeric ? "number" : field.format === "uri" ? "url" : field.format === "date-time" ? "datetime-local" : field.format ?? "text";
-    control = <>
-      <input id={id} type={type} required={field.required} aria-describedby={descriptionId}
-        value={typeof value === "string" || typeof value === "number" ? value : ""}
-        min={field.minimum} max={field.maximum} step={field.type === "integer" ? 1 : "any"}
-        minLength={field.minLength} maxLength={field.maxLength} pattern={field.pattern}
-        placeholder={field.placeholder ?? "Your answer…"} list={field.options?.length ? `${id}-options` : undefined}
-        onChange={(e) => onChange(e.target.value === "" ? undefined : numeric ? Number(e.target.value) : e.target.value)} className={inputClass} />
-      {field.options?.length && <datalist id={`${id}-options`}>{field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</datalist>}
-    </>;
+    control = <TextControl field={field} value={value} onChange={onChange} id={id} descriptionId={descriptionId} />;
   }
   return <div className="flex flex-col gap-1.5">
     <label htmlFor={id} className="text-sm font-medium">{label}{field.required && <span className="ml-1 text-zinc-400">*</span>}</label>
@@ -75,9 +58,11 @@ export function AgentQuestion({ form, onAnswer }: {
   const headingId = useId();
   const tour = useTourProgress();
   const predefined = tour && (tour.step === TOUR_STEP.BUILD || tour.step === TOUR_STEP.CONFIRM_PUBLIC) ? publicTourAnswer([form]) : null;
-  const [draft, setDraft] = useState<Record<string, FormValue>>(() => ({ ...Object.fromEntries(
-    form.fields.filter((field) => field.default !== undefined).map((field) => [field.key, field.default!]),
-  ), ...predefined?.answer }));
+  const [draft, setDraft] = useState<Record<string, FormValue>>(() => ({
+    ...Object.fromEntries(
+      form.fields.filter((field) => field.default !== undefined).map((field) => [field.key, field.default!]),
+    ), ...predefined?.answer
+  }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const active = form.fields.filter((field) => field.when?.every((condition) =>
@@ -110,7 +95,7 @@ export function AgentQuestion({ form, onAnswer }: {
     </div>
     <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4">
       {active.filter((field) => !field.hidden).map((field) => <Field key={field.key} field={field} value={draft[field.key]}
-        onChange={(value) => setDraft((current) => { const next = { ...current }; if (value === undefined) delete next[field.key]; else next[field.key] = value; return next; })} />)}
+        onChange={(value) => setDraft((current) => { const next = { ...current }; if (value === undefined) { delete next[field.key]; } else { next[field.key] = value; } return next; })} />)}
     </fieldset>
     {error && <p role="alert" className="mt-3 text-xs text-rose-600">{error}</p>}
     <div className="mt-4 flex justify-end gap-2">
@@ -118,4 +103,59 @@ export function AgentQuestion({ form, onAnswer }: {
       <Button label="Submit answer" type="submit" busy={saving} />
     </div>
   </form>;
+}
+
+function MultiSelectControl({ field, value, onChange, id, label, descriptionId }: ControlProps) {
+  const selected = Array.isArray(value) ? value as readonly string[] : [];
+  const options = field.options ?? [];
+  const custom = selected.filter((item) => !options.some((option) => option.value === item));
+  return <fieldset id={id} aria-label={label} aria-describedby={descriptionId} className="flex flex-col gap-2">
+    {options.map((option) => <label key={option.value} className="flex items-start gap-2 text-sm">
+      <input type="checkbox" checked={selected.includes(option.value)} className="mt-1 accent-zinc-700"
+        onChange={(e) => onChange(e.target.checked ? [...selected, option.value] : selected.filter((item) => item !== option.value))} />
+      <span>{option.label}{option.description && <span className="block text-xs text-zinc-500">{option.description}</span>}</span>
+    </label>)}
+    {field.custom && <textarea aria-label={`${label}: other answers`} placeholder="Other answers, one per line"
+      value={custom.join("\n")} className={inputClass} onChange={(e) => onChange([
+        ...selected.filter((item) => options.some((option) => option.value === item)),
+        ...e.target.value.split("\n").filter(Boolean),
+      ])} />}
+  </fieldset>;
+
+}
+
+function TextControl({ field, value, onChange, id, descriptionId }: Omit<ControlProps, "label">) {
+  const numeric = field.type === "number" || field.type === "integer";
+  let type;
+  if (numeric) {
+    type = "number";
+  } else if (field.format === "uri") {
+    type = "url";
+  } else if (field.format === "date-time") {
+    type = "datetime-local";
+  } else {
+    type = field.format ?? "text";
+  }
+
+  return <>
+    <input id={id} type={type} required={field.required} aria-describedby={descriptionId}
+      value={typeof value === "string" || typeof value === "number" ? value : ""}
+      min={field.minimum} max={field.maximum} step={field.type === "integer" ? 1 : "any"}
+      minLength={field.minLength} maxLength={field.maxLength} pattern={field.pattern}
+      placeholder={field.placeholder ?? "Your answer…"} list={field.options?.length ? `${id}-options` : undefined}
+      onChange={(e) => {
+        const readAnswer = () => {
+          if (e.target.value === "") {
+            return undefined;
+          }
+          if (numeric) {
+            return Number(e.target.value);
+          }
+          return e.target.value;
+        };
+        return onChange(readAnswer());
+      }} className={inputClass} />
+    {field.options?.length && <datalist id={`${id}-options`}>{field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</datalist>}
+  </>;
+
 }

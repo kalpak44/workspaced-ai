@@ -60,10 +60,10 @@ public class HttpOpenRouterMetrics implements OpenRouterMetrics {
           flag(data, "is_free_tier"),
           count(free, "limit"),
           count(free, "remaining"));
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       throw new ProviderUnreachableException(ModelProvider.OPENROUTER, null);
-    } catch (IOException | IllegalArgumentException | JacksonException e) {
+    } catch (IOException | IllegalArgumentException | JacksonException _) {
       // Never propagate the provider response or request: either may contain credentials.
       throw new ProviderUnreachableException(ModelProvider.OPENROUTER, null);
     }

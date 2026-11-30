@@ -102,12 +102,7 @@ class WorkspaceDeletions implements SmartLifecycle {
             return;
           }
         }
-        var notifications = current.unwrap(PGConnection.class).getNotifications(POLL_MILLIS);
-        if (notifications != null) {
-          for (var notification : notifications) {
-            deliver(notification.getParameter());
-          }
-        }
+        deliver(current);
       } catch (SQLException e) {
         if (!running) {
           return;
@@ -148,6 +143,15 @@ class WorkspaceDeletions implements SmartLifecycle {
         current.close();
       } catch (SQLException _) {
         // Already unusable; a new one is opened if still running.
+      }
+    }
+  }
+
+  private void deliver(Connection current) throws SQLException {
+    var notifications = current.unwrap(PGConnection.class).getNotifications(POLL_MILLIS);
+    if (notifications != null) {
+      for (var notification : notifications) {
+        deliver(notification.getParameter());
       }
     }
   }

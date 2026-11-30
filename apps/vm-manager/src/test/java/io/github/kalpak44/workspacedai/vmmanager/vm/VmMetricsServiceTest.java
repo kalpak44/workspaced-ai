@@ -64,7 +64,9 @@ class VmMetricsServiceTest {
             }
 
             @Override
-            public void revoke(UUID vmId) {}
+            public void revoke(UUID vmId) {
+              // This metrics fixture has no enrolled agent to revoke.
+            }
           },
           _ -> {},
           clock);
@@ -167,7 +169,8 @@ class VmMetricsServiceTest {
     assertThatThrownBy(() -> MetricsRange.of("1y"))
         .isInstanceOf(MetricsRangeNotOfferedException.class)
         .hasMessageContaining("live, 1h, 24h, 7d, 30d");
-    assertThatThrownBy(() -> service.metrics(UUID.randomUUID(), MetricsRange.LIVE))
+    var unknownId = UUID.randomUUID();
+    assertThatThrownBy(() -> service.metrics(unknownId, MetricsRange.LIVE))
         .isInstanceOf(VmNotFoundException.class);
   }
 }

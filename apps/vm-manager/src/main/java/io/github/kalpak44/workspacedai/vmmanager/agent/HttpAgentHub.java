@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.agent;
 
+import static io.github.kalpak44.workspacedai.vmmanager.util.UrlPaths.withoutTrailingSlashes;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -85,7 +87,7 @@ public class HttpAgentHub implements AgentHub {
   }
 
   private HttpResponse<String> send(String method, String path, String body) {
-    var base = properties.url().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(properties.url().toString());
     var request =
         HttpRequest.newBuilder(URI.create(base + path))
             .header("Accept", "application/json")

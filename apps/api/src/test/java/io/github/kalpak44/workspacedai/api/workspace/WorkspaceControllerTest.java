@@ -222,7 +222,7 @@ class WorkspaceControllerTest {
   void listsTheSupportedModelProviders() throws Exception {
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/model-providers"))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .build();
     var providers = JSON.readTree(http.send(request, BodyHandlers.ofString()).body());
     assertThat(providers).hasSize(1);
@@ -398,7 +398,7 @@ class WorkspaceControllerTest {
     var body = json == null ? BodyPublishers.noBody() : BodyPublishers.ofString(json);
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/workspaces" + path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

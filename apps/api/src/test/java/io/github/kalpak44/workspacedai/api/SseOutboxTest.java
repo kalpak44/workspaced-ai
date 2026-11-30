@@ -3,12 +3,14 @@ package io.github.kalpak44.workspacedai.api;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -89,15 +91,20 @@ class SseOutboxTest {
   }
 
   @Test
-  void sendsNothingOnceClosed() throws Exception {
+  void sendsNothingOnceClosed() {
     var browser = new Browser();
     browser.reading.countDown();
     var outbox = new SseOutbox(browser, "test");
     outbox.close();
     outbox.offer(SseEmitter.event().comment("late"));
     outbox.complete();
-    Thread.sleep(200);
-    assertThat(browser.received).isEmpty();
-    assertThat(browser.ended).isNotDone();
+    Awaitility.await()
+        .during(Duration.ofMillis(200))
+        .atMost(Duration.ofSeconds(1))
+        .untilAsserted(
+            () -> {
+              assertThat(browser.received).isEmpty();
+              assertThat(browser.ended).isNotDone();
+            });
   }
 }

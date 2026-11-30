@@ -7,10 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
@@ -111,8 +113,7 @@ class OpenCodeLiveTest {
     var first = harness.createTerminal(endpoint, Harness.PROJECT_ROOT, "Terminal lifecycle first");
     var second =
         harness.createTerminal(endpoint, Harness.PROJECT_ROOT, "Terminal lifecycle second");
-    try {
-      var output = new ByteArrayOutputStream();
+    try (var output = new ByteArrayOutputStream()) {
       try (var connection =
           harness.connectTerminal(endpoint, Harness.PROJECT_ROOT, first.id(), output, () -> {})) {
         connection.resize(100, 30);
@@ -150,14 +151,16 @@ class OpenCodeLiveTest {
         assertThat(harness.terminals(endpoint, Harness.PROJECT_ROOT))
             .anyMatch(terminal -> terminal.id().equals(first.id()));
         connection.input("exit 7\n".getBytes(StandardCharsets.UTF_8));
-        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while ("running"
-                .equals(
-                    harness
-                        .terminalInfo(endpoint, Harness.PROJECT_ROOT, first.id())
-                        .orElseThrow()
-                        .status())
-            && System.nanoTime() < deadline) Thread.sleep(20);
+        Awaitility.await()
+            .atMost(Duration.ofSeconds(10))
+            .until(
+                () ->
+                    !"running"
+                        .equals(
+                            harness
+                                .terminalInfo(endpoint, Harness.PROJECT_ROOT, first.id())
+                                .orElseThrow()
+                                .status()));
         assertThat(
                 harness
                     .terminalInfo(endpoint, Harness.PROJECT_ROOT, first.id())
@@ -171,21 +174,19 @@ class OpenCodeLiveTest {
     }
   }
 
-  private static void awaitOutput(ByteArrayOutputStream output, String expected) throws Exception {
-    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-    while (System.nanoTime() < deadline) {
-      synchronized (output) {
-        if (output.toString(StandardCharsets.UTF_8).contains(expected)) return;
-      }
-      Thread.sleep(20);
-    }
-    synchronized (output) {
-      assertThat(output.toString(StandardCharsets.UTF_8)).contains(expected);
-    }
+  private static void awaitOutput(ByteArrayOutputStream output, String expected) {
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () -> {
+              synchronized (output) {
+                assertThat(output.toString(StandardCharsets.UTF_8)).contains(expected);
+              }
+            });
   }
 
   @Test
-  void addsAndRemovesGlobalMcpServersThroughOpenCode() throws Exception {
+  void addsAndRemovesGlobalMcpServersThroughOpenCode() {
     var harness = new OpenCodeHarness(JsonMapper.builder().build());
     var endpoint =
         new HarnessEndpoint(
@@ -197,11 +198,9 @@ class OpenCodeLiveTest {
     harness.configureMcp(endpoint, Map.of("contract-check", config));
     try {
       // Rebuilt projects list their servers once they have started them.
-      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-      while (!harness.mcpStatus(endpoint).containsKey("contract-check")
-          && System.nanoTime() < deadline) {
-        Thread.sleep(500);
-      }
+      Awaitility.await()
+          .atMost(Duration.ofSeconds(30))
+          .until(() -> harness.mcpStatus(endpoint).containsKey("contract-check"));
       assertThat(harness.mcpStatus(endpoint)).containsKey("contract-check");
     } finally {
       harness.removeMcp(endpoint, "contract-check");
@@ -247,22 +246,17 @@ class OpenCodeLiveTest {
             System.getProperty("opencode.live.password"));
     harness.validate(endpoint, Harness.PROJECT_ROOT);
     var heartbeat = new CountDownLatch(1);
-    try (var stream = harness.stream(endpoint, event -> heartbeat.countDown(), () -> {})) {
+    try (var _ = harness.stream(endpoint, event -> heartbeat.countDown(), () -> {})) {
       assertThat(heartbeat.await(5, TimeUnit.SECONDS)).isTrue();
     }
     var session = harness.createSession(endpoint, Harness.PROJECT_ROOT, "Contract smoke test");
-    try {
+    try (var output = new ByteArrayOutputStream()) {
       assertThat(harness.sessions(endpoint)).anyMatch(s -> s.id().equals(session));
       assertThat(harness.messages(endpoint, Harness.PROJECT_ROOT, session)).isEmpty();
-      var output = new ByteArrayOutputStream();
       try (var terminal = harness.terminal(endpoint, Harness.PROJECT_ROOT, output, () -> {})) {
         terminal.resize(100, 30);
         terminal.input("printf 'LIVE_%s\\n' 'PTY_OK'\n".getBytes(StandardCharsets.UTF_8));
-        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (!output.toString(StandardCharsets.UTF_8).contains("LIVE_PTY_OK")
-            && System.nanoTime() < deadline) {
-          Thread.sleep(20);
-        }
+        awaitOutput(output, "LIVE_PTY_OK");
         assertThat(output.toString(StandardCharsets.UTF_8)).contains("LIVE_PTY_OK");
       }
     } finally {

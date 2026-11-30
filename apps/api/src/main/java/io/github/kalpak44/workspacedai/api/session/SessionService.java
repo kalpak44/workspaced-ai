@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.session;
 
+import io.github.kalpak44.workspacedai.api.auth.AiUsage;
+import io.github.kalpak44.workspacedai.api.auth.WorkspaceAiCredits;
 import io.github.kalpak44.workspacedai.api.harness.AgentForm;
 import io.github.kalpak44.workspacedai.api.harness.ChatMessage;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
@@ -32,14 +34,14 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class SessionService {
 
-  private final io.github.kalpak44.workspacedai.api.auth.AiUsage usage;
+  private final AiUsage usage;
   private final WorkspaceRepository workspaces;
   private final WorkspaceSessionRepository sessions;
   private final WorkspaceRuntime runtime;
   private final Harness harness;
   private final TransactionTemplate transactions;
   private final ModelCatalogues catalogues;
-  private final io.github.kalpak44.workspacedai.api.auth.WorkspaceAiCredits credits;
+  private final WorkspaceAiCredits credits;
 
   public SessionService(
       WorkspaceRepository workspaces,
@@ -48,8 +50,8 @@ public class SessionService {
       Harness harness,
       TransactionTemplate transactions,
       ModelCatalogues catalogues,
-      io.github.kalpak44.workspacedai.api.auth.WorkspaceAiCredits credits,
-      io.github.kalpak44.workspacedai.api.auth.AiUsage usage) {
+      WorkspaceAiCredits credits,
+      AiUsage usage) {
     this.usage = usage;
     this.workspaces = workspaces;
     this.sessions = sessions;
@@ -114,7 +116,7 @@ public class SessionService {
     requireWorkspace(workspaceId);
     var endpoint = endpoint(workspaceId);
     var id = UUID.randomUUID();
-    var path = Harness.SESSIONS_ROOT + "/" + id;
+    var path = String.join("/", Harness.SESSIONS_ROOT, id.toString());
     harness.createDirectory(endpoint, path);
     String harnessId = null;
     try {
@@ -141,7 +143,7 @@ public class SessionService {
     var session = awaitSession(workspaceId, sessionId);
     try {
       usage.collect(session);
-    } catch (HarnessUnavailableException ignored) {
+    } catch (HarnessUnavailableException _) {
       /* No fabricated measurements. */
     }
     runtime
@@ -291,18 +293,15 @@ public class SessionService {
   }
 
   /** What a stream needs to follow one session; resolved up front, so a 404 is still a 404. */
-  public Target target(UUID workspaceId, UUID sessionId) {
+  public SessionServiceTarget target(UUID workspaceId, UUID sessionId) {
     var session = session(workspaceId, sessionId);
-    return new Target(
+    return new SessionServiceTarget(
         workspaceId,
         session.getId(),
         endpoint(workspaceId),
         session.getPath(),
         session.getHarnessSessionId());
   }
-
-  record Target(
-      UUID workspaceId, UUID id, HarnessEndpoint endpoint, String path, String harnessSessionId) {}
 
   private HarnessEndpoint endpoint(UUID workspaceId) {
     return runtime

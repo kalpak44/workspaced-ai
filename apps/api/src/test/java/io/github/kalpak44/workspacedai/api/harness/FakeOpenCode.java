@@ -9,9 +9,11 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -26,10 +28,9 @@ public class FakeOpenCode implements AutoCloseable {
   public final List<Request> requests = new CopyOnWriteArrayList<>();
   // The agent hub's caller token on each request, "null" when none was sent.
   public final List<String> callerTokens = new CopyOnWriteArrayList<>();
-  public final Map<String, ObjectNode> terminals = new java.util.concurrent.ConcurrentHashMap<>();
+  public final Map<String, ObjectNode> terminals = new ConcurrentHashMap<>();
   public volatile boolean rejectTerminals;
-  private final java.util.concurrent.atomic.AtomicInteger nextTerminal =
-      new java.util.concurrent.atomic.AtomicInteger();
+  private final AtomicInteger nextTerminal = new AtomicInteger();
 
   /** Servers added at runtime, as the API did before it kept them in the global config. */
   public final ObjectNode globalMcp = JSON.createObjectNode();
@@ -38,7 +39,7 @@ public class FakeOpenCode implements AutoCloseable {
   public volatile String mcpConfigFile;
 
   /** Every other file, by absolute path, as the file API reads and writes them. */
-  public final Map<String, String> files = new java.util.concurrent.ConcurrentHashMap<>();
+  public final Map<String, String> files = new ConcurrentHashMap<>();
 
   public final List<String> shellCommands = new CopyOnWriteArrayList<>();
   public volatile int shellExit;
@@ -356,7 +357,7 @@ public class FakeOpenCode implements AutoCloseable {
       if (hold != null) {
         try {
           hold.await();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
           Thread.currentThread().interrupt();
         }
         return;

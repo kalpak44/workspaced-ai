@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
@@ -75,7 +76,7 @@ class VmOptionControllerTest {
     assertThat(HETZNER.requests).hasValue(after);
   }
 
-  private java.net.http.HttpResponse<String> get() throws Exception {
+  private HttpResponse<String> get() throws Exception {
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/vm-options"))
             .build();

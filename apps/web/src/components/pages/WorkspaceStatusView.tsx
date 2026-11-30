@@ -22,7 +22,7 @@ export function WorkspaceStatusView({
   }
   if (workspace.status === "INITIALIZING") {
     return (
-      <section role="status" aria-label={restarting ? "Workspace restarting" : "Workspace starting"} className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-8 text-center">
+      <output aria-label={restarting ? "Workspace restarting" : "Workspace starting"} className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-8 text-center">
         <div aria-hidden className="relative flex size-24 shrink-0 items-center justify-center">
           <span className="absolute inset-1 rounded-full border border-amber-200 motion-safe:animate-pulse dark:border-amber-900" />
           <span className="absolute inset-3 rounded-full bg-amber-50 dark:bg-amber-950/40" />
@@ -39,7 +39,7 @@ export function WorkspaceStatusView({
           <div className="h-full w-1/3 rounded-full bg-amber-400 motion-safe:animate-workspace-boot dark:bg-amber-500" />
         </div>
         <p className="max-w-xs text-xs text-zinc-500 dark:text-zinc-400">You can relax. This page updates automatically when everything is ready.</p>
-      </section>
+      </output>
     );
   }
   if (workspace.status === "PAUSED") {

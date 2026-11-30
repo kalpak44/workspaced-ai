@@ -5,20 +5,29 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.api.*;
+import io.github.kalpak44.workspacedai.api.ClusterLocks;
+import io.github.kalpak44.workspacedai.api.JpaFixtures;
+import io.github.kalpak44.workspacedai.api.harness.Harness;
+import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.provider.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.*;
 import java.net.URI;
 import java.net.http.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
@@ -33,16 +42,16 @@ class ProviderBindingsTest {
   @Autowired WorkspaceRepository workspaces;
   @Autowired AiConnectorRepository connectors;
   @Autowired UserRepository users;
-  @Autowired org.springframework.transaction.support.TransactionTemplate tx;
-  @Autowired io.github.kalpak44.workspacedai.api.ClusterLocks locks;
+  @Autowired TransactionTemplate tx;
+  @Autowired ClusterLocks locks;
   @Autowired AuthProperties auth;
   @Autowired ProviderBindings bindings;
   @Autowired AiUsage usage;
-  @Autowired JdbcTemplate jdbc;
+  @Autowired JpaFixtures fixtures;
   @MockitoBean WorkspaceRuntime runtime;
   @MockitoBean ApiKeyCheck checks;
   @MockitoBean OpenRouterMetrics metrics;
-  @MockitoBean io.github.kalpak44.workspacedai.api.harness.Harness harness;
+  @MockitoBean Harness harness;
   UserEntity owner;
   UUID workspace;
   UUID original;
@@ -69,10 +78,7 @@ class ProviderBindingsTest {
     w.setAiConnectorId(original);
     workspace = workspaces.saveAndFlush(w).getId();
     when(runtime.harness(workspace))
-        .thenReturn(
-            Optional.of(
-                new io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint(
-                    URI.create("http://localhost:4096"), "test")));
+        .thenReturn(Optional.of(new HarnessEndpoint(URI.create("http://localhost:4096"), "test")));
   }
 
   UUID connector(String name, String provider, String key) {
@@ -128,10 +134,8 @@ class ProviderBindingsTest {
   }
 
   void expire() {
-    jdbc.update(
-        "update workspace set provider_change_deadline=? where id=?",
-        java.sql.Timestamp.from(Instant.EPOCH),
-        workspace);
+    fixtures.update(
+        "update workspace set provider_change_deadline=? where id=?", Instant.EPOCH, workspace);
   }
 
   @Test
@@ -174,7 +178,7 @@ class ProviderBindingsTest {
     var status = request("GET", "/workspaces/" + workspace + "/ai-connector/status", null, owner);
     assertThat(json.readTree(status.body()).path("chatGptSetup").asBoolean()).isTrue();
     assertThatThrownBy(() -> bindings.requireRoutable(workspace))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(ResponseStatusException.class);
     var credential = "{\"type\":\"oauth\",\"access\":\"test-access\",\"refresh\":\"test-refresh\"}";
     var connector =
         connectors.saveAndFlush(
@@ -205,7 +209,7 @@ class ProviderBindingsTest {
     assertThat(row().getAiConnectorId()).isEqualTo(original);
     assertThat(row().isSecretsPendingRestart()).isTrue();
     assertThatThrownBy(() -> bindings.requireRoutable(workspace))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(ResponseStatusException.class);
     ready(0);
     assertThat(row().getAiConnectorId()).isEqualTo(original);
     ready(1);
@@ -231,7 +235,7 @@ class ProviderBindingsTest {
     ready(1);
     assertThat(row().getProviderChange().phase).isEqualTo("APPLYING");
     assertThatThrownBy(() -> bindings.requireRoutable(workspace))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(ResponseStatusException.class);
     ready(1);
     assertThat(row().getAiConnectorId()).isEqualTo(target);
   }
@@ -315,7 +319,7 @@ class ProviderBindingsTest {
     assertThat(row().getProviderChange().phase).isEqualTo("BLOCKED");
     verify(runtime, never()).restartProvider(workspace, 2, "openrouter", "original-key");
     assertThatThrownBy(() -> bindings.requireRoutable(workspace))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(ResponseStatusException.class);
     assertThat(request("DELETE", "/ai-connectors/" + original, null, owner).statusCode())
         .isEqualTo(409);
   }
@@ -387,7 +391,7 @@ class ProviderBindingsTest {
             tx,
             locks,
             true,
-            java.time.Duration.ofMinutes(3));
+            Duration.ofMinutes(3));
     recovered.reconcile(workspace);
     assertThat(row().getAiConnectorId()).isEqualTo(target);
     assertThat(row().isSecretsPendingRestart()).isTrue();
@@ -431,9 +435,9 @@ class ProviderBindingsTest {
   @Test
   void restartCannotRotateWhileAnAcceptedPromptIsBeingDispatched() throws Exception {
     stage(target);
-    var entered = new java.util.concurrent.CountDownLatch(1);
-    var release = new java.util.concurrent.CountDownLatch(1);
-    try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    try (var executor = Executors.newSingleThreadExecutor()) {
       var dispatch =
           executor.submit(
               () ->
@@ -442,13 +446,13 @@ class ProviderBindingsTest {
                       () -> {
                         entered.countDown();
                         try {
-                          release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                          release.await(10, TimeUnit.SECONDS);
                         } catch (InterruptedException e) {
                           Thread.currentThread().interrupt();
                           throw new IllegalStateException(e);
                         }
                       }));
-      assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
       try {
         assertThat(
                 request("POST", "/workspaces/" + workspace + "/restart", null, owner).statusCode())
@@ -458,7 +462,7 @@ class ProviderBindingsTest {
       } finally {
         release.countDown();
       }
-      dispatch.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      dispatch.get(5, TimeUnit.SECONDS);
     }
     restart();
     verify(runtime).restartProvider(workspace, 1, "openai", "target-key");

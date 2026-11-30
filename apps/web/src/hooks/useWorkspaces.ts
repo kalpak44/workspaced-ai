@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { readProviderBindingStatus } from "../api/aiConnectorsApi";
+import { readProviderBindingStatus, type ProviderBindingStatus } from "../api/aiConnectorsApi";
 import { acceptInvitation, acceptInvitationById, removeCollaborator } from "../api/collaboratorsApi";
 import { ApiError } from "../api/http";
 import {
@@ -32,7 +32,7 @@ export type { NewWorkspace, Workspace, WorkspaceStatus } from "../api/workspaces
 export type CreateResult = "created" | "rejected" | "soldOut" | "noFunds" | "failed";
 
 /** A draft's id, or why there is none; a draft has no key yet, so it cannot be "rejected". */
-export type DraftResult = { readonly id: string } | Exclude<CreateResult, "created" | "rejected">;
+export type DraftResult = { readonly id: string; } | Exclude<CreateResult, "created" | "rejected">;
 
 export const DEFAULT_NAME = "New Workspace";
 
@@ -78,11 +78,7 @@ export function useWorkspaces() {
           try {
             const binding = await readProviderBindingStatus(id);
             if (!active) return;
-            setWorkspaces(current => current.map(w => w.id === id ? {
-              ...w,
-              restartRequired: binding.restartRequired,
-              modelProvider: binding.active?.provider ?? w.modelProvider,
-            } : w));
+            setWorkspaces(current => applyProviderBinding(current, id, binding));
             if (binding.phase !== "APPLYING" && binding.phase !== "ROLLING_BACK") {
               setRestartChecks(current => {
                 const next = new Set(current);
@@ -128,7 +124,7 @@ export function useWorkspaces() {
   }, []);
 
   /** Joins the workspace an invitation opens, then opens it; home, saying why, if it cannot. */
-  const join = useCallback((accepting: Promise<{ readonly workspaceId: string }>) => {
+  const join = useCallback((accepting: Promise<{ readonly workspaceId: string; }>) => {
     accepting
       .then(async ({ workspaceId }) => {
         setWorkspaces(await listWorkspaces());
@@ -326,4 +322,12 @@ function acceptFailure(error: unknown): string {
     return "That workspace already has as many collaborators as it can. Ask its owner to make room.";
   }
   return "Could not accept the invitation";
+}
+
+function applyProviderBinding(workspaces: readonly Workspace[], id: string, binding: ProviderBindingStatus): Workspace[] {
+  return workspaces.map(workspace => workspace.id === id ? {
+    ...workspace,
+    restartRequired: binding.restartRequired,
+    modelProvider: binding.active?.provider ?? workspace.modelProvider,
+  } : workspace);
 }

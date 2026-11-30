@@ -83,7 +83,7 @@ class WorkspaceMetricsTest {
     var url = "http://localhost:" + port + "/api/v1/workspaces/" + id + "/metrics" + query;
     var request =
         HttpRequest.newBuilder(URI.create(url))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .build();
     return http.send(request, BodyHandlers.ofString());
   }

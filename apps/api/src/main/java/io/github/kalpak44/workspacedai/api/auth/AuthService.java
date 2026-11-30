@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -24,7 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class AuthService {
 
-  private static final Logger LOG = LoggerFactory.getLogger(AuthService.class);
+  static final Logger LOG = LoggerFactory.getLogger(AuthService.class);
 
   private final UserRepository users;
   private final TokenService tokens;
@@ -38,7 +39,7 @@ public class AuthService {
   private final StarterRecipes starterRecipes;
   private final TourEvents tourEvents;
   private final TrialEmails trialEmails;
-  private final org.springframework.context.ApplicationEventPublisher events;
+  private final ApplicationEventPublisher events;
 
   public AuthService(
       UserRepository users,
@@ -53,7 +54,7 @@ public class AuthService {
       StarterRecipes starterRecipes,
       TourEvents tourEvents,
       TrialEmails trialEmails,
-      org.springframework.context.ApplicationEventPublisher events) {
+      ApplicationEventPublisher events) {
     this.users = users;
     this.tokens = tokens;
     this.decoder = decoder;
@@ -70,45 +71,32 @@ public class AuthService {
   }
 
   /**
-   * @param created whether this sign-in made the account, which the app greets
-   */
-  public record SignIn(TokenService.Token token, String email, boolean created) {}
-
-  /** An account is only made for an address Auth0 has verified, since the app mails it. */
-  public static class UnverifiedEmailException extends RuntimeException {
-    UnverifiedEmailException() {
-      super("the email address is not verified");
-    }
-  }
-
-  /**
    * Finds the account the Auth0 user signs in as, or creates one with a welcome among its
    * notifications, and takes the role Auth0 has for them now. The profile goes into the token,
    * never into the database.
-   */
-  /**
+   *
    * @param attribution kept on the account only when this sign-in makes it
    */
   @Transactional
-  public SignIn signIn(
+  public AuthServiceSignIn signIn(
       String subject,
       Auth0Users.Profile profile,
       boolean emailVerified,
       Role role,
       Attribution attribution) {
     if (!emailVerified || profile.email().isBlank()) {
-      throw new UnverifiedEmailException();
+      throw new AuthServiceUnverifiedEmailException();
     }
     var existing = users.findByIdpSubject(subject);
     var user = existing.orElseGet(() -> create(subject, role, attribution));
-    // Recorded at every sign-in so accounts made before this was kept claim their address too;
-    // only a new account loses the trial over it.
+    // Every sign-in claims its address, including accounts created before address tracking.
+    // Only a new account loses the trial when that address was already claimed.
     if (!trialEmails.claim(user.getId(), profile.email()) && existing.isEmpty()) {
       users.withholdFreeTrial(user.getId());
     }
     user.signedIn(role);
     starterRecipes.claimPublisher(user.getId(), profile.email());
-    return new SignIn(tokens.issue(user, profile), profile.email(), existing.isEmpty());
+    return new AuthServiceSignIn(tokens.issue(user, profile), profile.email(), existing.isEmpty());
   }
 
   /**
@@ -166,22 +154,20 @@ public class AuthService {
   @Transactional
   public void saveTour(UUID userId, TourProgress progress) {
     var user = user(userId);
-    tourEvents.record(userId, user.getTourProgress(), progress);
+    tourEvents.recordProgress(userId, user.getTourProgress(), progress);
     user.setTourProgress(progress);
   }
-
-  public record ProfileUpdate(Account account, TokenService.Token token) {}
 
   /**
    * Saves the names to Auth0 and answers a session token carrying them, so the change shows at
    * once. Not transactional: no connection waits on Auth0.
    */
-  public ProfileUpdate updateProfile(
+  public AuthServiceProfileUpdate updateProfile(
       UUID userId, Auth0Users.Profile profile, String firstName, String lastName) {
     var user = user(userId);
     auth0Users.updateNames(user.getIdpSubject(), firstName, lastName);
     var updated = new Auth0Users.Profile(profile.email(), firstName, lastName, profile.picture());
-    return new ProfileUpdate(Account.of(user, updated), tokens.issue(user, updated));
+    return new AuthServiceProfileUpdate(Account.of(user, updated), tokens.issue(user, updated));
   }
 
   public void sendPasswordReset(Auth0Users.Profile profile) {

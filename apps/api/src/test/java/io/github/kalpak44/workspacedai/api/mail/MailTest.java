@@ -10,9 +10,6 @@ import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Address;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.InlineImage;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Mail;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -71,13 +68,13 @@ class MailTest {
     var sent = send("POST", "/mail/messages", MESSAGE);
     assertThat(sent.statusCode()).isEqualTo(200);
     assertThat(JSON.readTree(sent.body()).get("id").asString()).isEqualTo("1152921529051316483");
-    var mail = ArgumentCaptor.forClass(Mail.class);
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer).send(mail.capture());
     var sentMail = mail.getValue();
     assertThat(sentMail.from())
-        .isEqualTo(new Address("support@workspaced.online", "workspaced support"));
-    assertThat(sentMail.to()).containsExactly(Address.of("ada@example.com"));
-    assertThat(sentMail.replyTo()).isEqualTo(Address.of("sales@workspaced.online"));
+        .isEqualTo(new MailerAddress("support@workspaced.online", "workspaced support"));
+    assertThat(sentMail.to()).containsExactly(MailerAddress.of("ada@example.com"));
+    assertThat(sentMail.replyTo()).isEqualTo(MailerAddress.of("sales@workspaced.online"));
     assertThat(sentMail.subject()).isEqualTo("Hello");
     assertThat(sentMail.text())
         .startsWith("Hi **Ada**\n\nBest regards,\nworkspaced support\n\n-- \n")
@@ -88,7 +85,7 @@ class MailTest {
         .contains("Best regards,<br>\nworkspaced support</p>")
         .contains("You received this from support@workspaced.online. Reply to reach our support")
         .contains("src=\"cid:logo\"");
-    assertThat(sentMail.images()).extracting(InlineImage::id).containsExactly("logo");
+    assertThat(sentMail.images()).extracting(MailerInlineImage::id).containsExactly("logo");
   }
 
   @Test
@@ -120,7 +117,7 @@ class MailTest {
         .isEqualTo("Questions? Just reply.");
 
     send("POST", "/mail/messages", MESSAGE.replace("\"support\"", "\"sales\""));
-    var mail = ArgumentCaptor.forClass(Mail.class);
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer).send(mail.capture());
     assertThat(mail.getValue().from().name()).isEqualTo("workspaced sales");
     assertThat(mail.getValue().html())
@@ -162,10 +159,11 @@ class MailTest {
   void sendsThePlatformsOwnMailFromTheNoReplyAddress() {
     assertThat(service.notify(List.of("ada@example.com"), "Workspace ready", "It is up."))
         .isEqualTo("1152921529051316483");
-    var mail = ArgumentCaptor.forClass(Mail.class);
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer).send(mail.capture());
     var sentMail = mail.getValue();
-    assertThat(sentMail.from()).isEqualTo(new Address("noreply@workspaced.online", "workspaced"));
+    assertThat(sentMail.from())
+        .isEqualTo(new MailerAddress("noreply@workspaced.online", "workspaced"));
     assertThat(sentMail.replyTo()).isNull();
     assertThat(sentMail.html()).contains("Replies to this address are not read.");
     assertThat(sentMail.text()).startsWith("It is up.\n\n-- \nThis is an automated message");
@@ -210,7 +208,7 @@ class MailTest {
   }
 
   private HttpResponse<String> send(String method, String path, String body) throws Exception {
-    return send(method, path, body, TestUsers.bearer(port));
+    return send(method, path, body, TestUsers.adminBearer());
   }
 
   private HttpResponse<String> send(String method, String path, String body, String bearer)

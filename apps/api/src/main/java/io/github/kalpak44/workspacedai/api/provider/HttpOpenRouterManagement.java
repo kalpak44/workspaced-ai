@@ -8,6 +8,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -23,7 +24,7 @@ public class HttpOpenRouterManagement implements OpenRouterManagement {
   private final HttpClient http = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
   private final JsonMapper json = JsonMapper.builder().build();
 
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public HttpOpenRouterManagement(
       @Value("${workspaced.openrouter.management-key:}") String managementKey) {
     this(managementKey, URI.create("https://openrouter.ai/api/v1/keys"));
@@ -66,9 +67,9 @@ public class HttpOpenRouterManagement implements OpenRouterManagement {
           || limit.decimalValue().compareTo(BigDecimal.ONE) != 0
           || !data.path("data").path("limit_reset").isNull()) throw unavailable();
       return new IssuedKey(key, hash);
-    } catch (IOException | JacksonException | IllegalArgumentException e) {
+    } catch (IOException | JacksonException | IllegalArgumentException _) {
       throw unavailable();
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       throw unavailable();
     }
@@ -86,9 +87,9 @@ public class HttpOpenRouterManagement implements OpenRouterManagement {
       if (response.statusCode() != 200
           && response.statusCode() != 204
           && response.statusCode() != 404) throw unavailable();
-    } catch (IOException e) {
+    } catch (IOException _) {
       throw unavailable();
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       throw unavailable();
     }

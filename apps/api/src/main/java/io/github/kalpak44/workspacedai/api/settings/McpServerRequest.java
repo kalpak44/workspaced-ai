@@ -53,7 +53,7 @@ public record McpServerRequest(
         Map<@Pattern(regexp = ENV_NAME) String, @NotNull @Size(max = 200) String> env) {
 
   static final String NAME_PATTERN = "^[a-z0-9][a-z0-9_-]{0,63}$";
-  static final String ENV_NAME = "^[A-Za-z_][A-Za-z0-9_]{0,99}$";
+  static final String ENV_NAME = "^[A-Za-z_]\\w{0,99}$";
 
   /** The remote form, as the API took it before local servers. */
   public McpServerRequest(String name, String url, Map<String, String> headers) {

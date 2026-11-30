@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.util.UUID;
 
 /**
  * A saved personal connector or a one-off key for the workspace's VM. Without either the workspace
@@ -41,7 +42,7 @@ public record CreateWorkspaceRequest(
             example = "false")
         Boolean demo,
     @Schema(description = "A saved connector owned by this user, instead of apiKey")
-        java.util.UUID connectorId,
+        UUID connectorId,
     @Schema(description = "Start without provider credentials and open ChatGPT connection setup")
         Boolean useChatGptPlan) {
   public CreateWorkspaceRequest(
@@ -51,7 +52,7 @@ public record CreateWorkspaceRequest(
       String serverType,
       String timeZone,
       Boolean demo,
-      java.util.UUID connectorId) {
+      UUID connectorId) {
     this(name, modelProvider, apiKey, serverType, timeZone, demo, connectorId, false);
   }
 

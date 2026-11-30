@@ -42,10 +42,10 @@ public class VmFirewallService {
 
   static final int MAX_SOURCES = 20;
   static final List<String> ANYWHERE = List.of("0.0.0.0/0", "::/0");
-  private static final Set<String> PROTOCOLS = Set.of("tcp", "udp", "icmp");
-  private static final Pattern PORT = Pattern.compile("(\\d{1,5})(?:-(\\d{1,5}))?");
+  static final Set<String> PROTOCOLS = Set.of("tcp", "udp", "icmp");
+  static final Pattern PORT_PATTERN = Pattern.compile("(\\d{1,5})(?:-(\\d{1,5}))?");
   // A firewall is made just before its server; younger than this, its VM may not be saved yet.
-  private static final Duration GRACE = Duration.ofMinutes(10);
+  static final Duration GRACE = Duration.ofMinutes(10);
   static final String ROLE = "role";
   static final String SHARED = "shared";
   // Hetzner documents no cap on the servers one firewall applies to; this stays well clear of one.
@@ -56,9 +56,9 @@ public class VmFirewallService {
           new FirewallRule("tcp", "1-65535", ANYWHERE, null),
           new FirewallRule("udp", "1-65535", ANYWHERE, null),
           new FirewallRule("icmp", null, ANYWHERE, null));
-  private static final String RULES = "rules";
+  static final String RULES = "rules";
 
-  private static final Logger log = LoggerFactory.getLogger(VmFirewallService.class);
+  static final Logger log = LoggerFactory.getLogger(VmFirewallService.class);
 
   private final VmRepository vms;
   private final HetznerClient hetzner;
@@ -70,9 +70,7 @@ public class VmFirewallService {
   // Read by every heartbeat; this instance is the only writer, so it never goes stale.
   private final Map<UUID, List<FirewallRule>> hostRules = new ConcurrentHashMap<>();
 
-  private record Confirmation(FirewallReport report, java.time.Instant time) {}
-
-  private final Map<UUID, Confirmation> confirmations = new ConcurrentHashMap<>();
+  private final Map<UUID, VmFirewallServiceConfirmation> confirmations = new ConcurrentHashMap<>();
 
   public void report(UUID vmId, FirewallReport report) {
     if (report == null
@@ -84,9 +82,9 @@ public class VmFirewallService {
     try {
       confirmations.put(
           vmId,
-          new Confirmation(
+          new VmFirewallServiceConfirmation(
               new FirewallReport(report.state(), validate(report.rules())), clock.instant()));
-    } catch (IllegalArgumentException | FirewallRuleRefusedException | NullPointerException e) {
+    } catch (IllegalArgumentException | FirewallRuleRefusedException | NullPointerException _) {
       confirmations.remove(vmId);
     }
   }
@@ -97,14 +95,12 @@ public class VmFirewallService {
     return hostApplicationStatus(vmId, storedRules(vmId));
   }
 
-  public record Snapshot(List<FirewallRule> rules, String applicationStatus) {}
-
-  public Snapshot snapshot(UUID vmId) {
+  public VmFirewallServiceSnapshot snapshot(UUID vmId) {
     requireVm(vmId);
     var cloud = own(vmId);
-    if (cloud.isPresent()) return new Snapshot(cloud.get().rules(), "cloud");
+    if (cloud.isPresent()) return new VmFirewallServiceSnapshot(cloud.get().rules(), "cloud");
     var rules = storedRules(vmId);
-    return new Snapshot(rules, hostApplicationStatus(vmId, rules));
+    return new VmFirewallServiceSnapshot(rules, hostApplicationStatus(vmId, rules));
   }
 
   private String hostApplicationStatus(UUID vmId, List<FirewallRule> rules) {
@@ -119,7 +115,7 @@ public class VmFirewallService {
     return wanted.equals(reported) ? confirmation.report().state() : "pending";
   }
 
-  private static FirewallRule withoutDescription(FirewallRule rule) {
+  static FirewallRule withoutDescription(FirewallRule rule) {
     return new FirewallRule(rule.protocol(), rule.port(), rule.sourceIps(), null);
   }
 
@@ -323,7 +319,7 @@ public class VmFirewallService {
     return rules.stream().map(VmFirewallService::rule).toList();
   }
 
-  private static FirewallRule rule(FirewallRule rule) {
+  static FirewallRule rule(FirewallRule rule) {
     var protocol = rule.protocol() == null ? "" : rule.protocol().strip().toLowerCase();
     if (!PROTOCOLS.contains(protocol)) {
       throw new FirewallRuleRefusedException("protocol must be tcp, udp or icmp");
@@ -332,7 +328,7 @@ public class VmFirewallService {
         protocol, port(protocol, rule.port()), sources(rule.sourceIps()), description(rule));
   }
 
-  private static List<String> sources(List<String> given) {
+  static List<String> sources(List<String> given) {
     var sources = new LinkedHashSet<String>();
     for (var source : given == null ? List.<String>of() : given) {
       sources.add(network(source));
@@ -344,7 +340,7 @@ public class VmFirewallService {
     return sources.isEmpty() ? ANYWHERE : List.copyOf(sources);
   }
 
-  private static String description(FirewallRule rule) {
+  static String description(FirewallRule rule) {
     if (rule.description() == null || rule.description().isBlank()) {
       return null;
     }
@@ -356,7 +352,7 @@ public class VmFirewallService {
   }
 
   // icmp has no ports, and Hetzner refuses one; tcp and udp need one.
-  private static String port(String protocol, String port) {
+  static String port(String protocol, String port) {
     var blank = port == null || port.isBlank();
     if (protocol.equals("icmp")) {
       if (!blank) {
@@ -364,7 +360,7 @@ public class VmFirewallService {
       }
       return null;
     }
-    var matcher = blank ? null : PORT.matcher(port.strip());
+    var matcher = blank ? null : PORT_PATTERN.matcher(port.strip());
     if (matcher == null || !matcher.matches()) {
       throw new FirewallRuleRefusedException(
           "a " + protocol + " rule needs a port, e.g. 80, or a range, e.g. 8000-8100");

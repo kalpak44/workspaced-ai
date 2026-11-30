@@ -75,14 +75,14 @@ public class PlanOutages {
     }
     transaction.executeWithoutResult(
         status -> {
-          record(available, now);
+          recordAvailability(available, now);
           if (regular) {
             waiters.planIsBack();
           }
         });
   }
 
-  private void record(boolean available, Instant now) {
+  private void recordAvailability(boolean available, Instant now) {
     var open = outages.findFirstByEndedAtIsNull();
     if (available) {
       open.ifPresent(

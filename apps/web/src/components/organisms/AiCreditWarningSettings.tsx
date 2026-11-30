@@ -29,6 +29,6 @@ export function AiCreditWarningSettings() {
       <p id="ai-credit-warning-note" className="text-xs text-zinc-500 dark:text-zinc-400">Default 20%. Set 0 to turn off low-allowance warnings for personal connectors. Trial connectors always warn below 20%.</p>
     </div>
     <p className="text-xs text-zinc-500">Warnings appear when the provider reports a remaining allowance and its limit. Sending pauses when the provider reports that the allowance is exhausted.</p>
-    {message && <p role="status" className="text-sm">{message}</p>}
+    {message && <output className="block text-sm">{message}</output>}
   </form>;
 }

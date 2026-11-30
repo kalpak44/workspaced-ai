@@ -1,3 +1,4 @@
+import { trimEndCharacters } from "./strings";
 import { useSyncExternalStore } from "react";
 import { readStored, writeStored } from "./storage";
 
@@ -41,33 +42,7 @@ function load(): TourProgress | null {
   try {
     const stored = readStored(KEY);
     if (!stored) {
-      const previousPageTour = readStored("workspaced.tour.v5");
-      if (previousPageTour) {
-        const old = JSON.parse(previousPageTour) as TourProgress;
-        if (!Number.isInteger(old.step) || old.step < 0 || old.step > 24
-            || ![old.workspaceId, old.sessionId, old.draftId, old.name].every(item => item === undefined || typeof item === "string")) return null;
-        const migrated = { ...old, step: old.step <= 13 ? old.step : old.step <= 20 ? TOUR_STEP.CONFIRM_PUBLIC : old.step - 6 };
-        writeStored(KEY, JSON.stringify(migrated));
-        writeStored("workspaced.tour.v5", "");
-        return migrated;
-      }
-      // Old tours run a different recipe. Keep the workspace, but never replay Apply
-      // or pretend the WordPress conversation belongs to the new demo.
-      for (const version of [4, 3, 2]) {
-        const previous = readStored(`workspaced.tour.v${version}`);
-        if (!previous) continue;
-        const old = JSON.parse(previous) as TourProgress;
-        if (!Number.isInteger(old.step) || old.step < 0 || old.step > (version === 4 ? 50 : version === 3 ? 51 : 12)) return null;
-        const migrated: TourProgress = typeof old.workspaceId === "string"
-          ? { step: TOUR_STEP.STORE, workspaceId: old.workspaceId }
-          : { step: typeof old.draftId === "string" ? TOUR_STEP.OPENROUTER : TOUR_STEP.WELCOME,
-              ...(typeof old.draftId === "string" ? { draftId: old.draftId } : {}),
-              ...(typeof old.name === "string" ? { name: old.name } : {}) };
-        writeStored(KEY, JSON.stringify(migrated));
-        for (const previousVersion of [2, 3, 4]) writeStored(`workspaced.tour.v${previousVersion}`, "");
-        return migrated;
-      }
-      return null;
+      return loadPreviousTour();
     }
     const value = JSON.parse(stored) as TourProgress;
     const valid = Number.isInteger(value.step) && value.step >= 0 && value.step < TOUR_STEP_COUNT
@@ -76,6 +51,63 @@ function load(): TourProgress | null {
     if (!valid) return null;
     return value;
   } catch { return null; }
+}
+function loadPreviousTour(): TourProgress | null {
+  const previousPageTour = readStored("workspaced.tour.v5");
+  if (previousPageTour) {
+    const old = JSON.parse(previousPageTour) as TourProgress;
+    if (!Number.isInteger(old.step) || old.step < 0 || old.step > 24
+      || ![old.workspaceId, old.sessionId, old.draftId, old.name].every(item => item === undefined || typeof item === "string")) return null;
+    const renderContent1 = () => {
+      if (old.step <= 13) {
+        return old.step;
+      }
+      if (old.step <= 20) {
+        return TOUR_STEP.CONFIRM_PUBLIC;
+      }
+      return old.step - 6;
+    };
+    const migrated = { ...old, step: renderContent1() };
+    writeStored(KEY, JSON.stringify(migrated));
+    writeStored("workspaced.tour.v5", "");
+    return migrated;
+  }
+  return loadEarlierTour();
+}
+function loadEarlierTour(): TourProgress | null {
+  // Old tours run a different recipe. Keep the workspace, but never replay Apply
+  // or pretend the WordPress conversation belongs to the new demo.
+  for (const version of [4, 3, 2]) {
+    const previous = readStored(`workspaced.tour.v${version}`);
+    if (!previous) continue;
+    const old = JSON.parse(previous) as TourProgress;
+    const renderContent2 = () => {
+      if (version === 4) {
+        return 50;
+      }
+      if (version === 3) {
+        return 51;
+      }
+      return 12;
+    };
+    if (!Number.isInteger(old.step) || old.step < 0 || old.step > renderContent2()) return null;
+    const renderContent1 = () => {
+      if (typeof old.workspaceId === "string") {
+        return { step: TOUR_STEP.STORE, workspaceId: old.workspaceId };
+      }
+      return {
+        step: typeof old.draftId === "string" ? TOUR_STEP.OPENROUTER : TOUR_STEP.WELCOME,
+        ...(typeof old.draftId === "string" ? { draftId: old.draftId } : {}),
+        ...(typeof old.name === "string" ? { name: old.name } : {})
+      };
+    };
+    const migrated: TourProgress = renderContent1();
+    writeStored(KEY, JSON.stringify(migrated));
+    for (const previousVersion of [2, 3, 4]) writeStored(`workspaced.tour.v${previousVersion}`, "");
+    return migrated;
+  }
+  return null;
+
 }
 function emit() { listeners.forEach((listener) => listener()); }
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
@@ -172,25 +204,45 @@ export function useChatCheckpoint(sessionId: string | undefined): ChatCheckpoint
 }
 
 /** Finds the page's current address without depending on a fixed machine or reply format. */
+function isPublicHost(host: string): boolean {
+  if (host.startsWith("[")) {
+    return host.includes(":") && !/^\[(::|::1|f[cd]|fe[89ab]|ff)/i.test(host);
+  }
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
+  const [a, b, ...rest] = host.split(".").map(Number);
+  return !([a, b, ...rest].some(part => part > 255) || a === 0 || a === 10 || a === 127 || a >= 224
+    || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168));
+}
+
+function rawAddressCandidates(text: string): string[] {
+  const ipv4 = /(?<![\w./:@-])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)(?::\d{1,5})?/g;
+  const ipv6 = /(?<![\w./:@-])\[[0-9a-fA-F:]+\](?::\d{1,5})?/g;
+  const matches = [...text.matchAll(ipv4), ...text.matchAll(ipv6)].sort((a, b) => a.index - b.index);
+  const result: string[] = [];
+  let consumed = 0;
+  for (const match of matches) {
+    if (match.index < consumed) continue;
+    let end = match.index + match[0].length;
+    if (text[end] === "/") {
+      while (end < text.length && !/[\s<>"'`]/.test(text[end])) end++;
+    }
+    result.push(text.slice(match.index, end));
+    consumed = end;
+  }
+  return result;
+}
+
 export function findPublicPageLink(text: string): string | undefined {
   const marker = /PUBLIC_PAGE_URL\s*[:=]\s*([^\s<>"'`]+)/i.exec(text)?.[1];
   const candidates = [...(marker ? [marker] : []),
-    ...(text.match(/https?:\/\/[^\s<>"'`]+/gi) ?? []),
-    ...(text.match(/(?<![\w./:@-])(?:(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)|\[[0-9a-fA-F:]+\])(?::\d{1,5})?(?:\/[^\s<>"'`]*)?/g) ?? [])];
+  ...(text.match(/https?:\/\/[^\s<>"'`]+/gi) ?? []),
+  ...rawAddressCandidates(text)];
   for (const candidate of candidates) {
-    const clean = candidate.replace(/[),.;!?]+$/, "");
+    const clean = trimEndCharacters(candidate, "),.;!?");
     try {
       const url = new URL(/^https?:/i.test(clean) ? clean : `http://${clean}`);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
-      const host = url.hostname;
-      if (host.startsWith('[')) {
-        if (!host.includes(':') || /^\[(::|::1|f[cd]|fe[89ab]|ff)/i.test(host)) continue;
-      } else {
-        if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) continue;
-        const [a, b, ...rest] = host.split('.').map(Number);
-        if ([a, b, ...rest].some(part => part > 255) || a === 0 || a === 10 || a === 127 || a >= 224
-            || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) continue;
-      }
+      if (!isPublicHost(url.hostname)) continue;
       if (url.port === '0' || /^\/\d{1,3}$/.test(url.pathname)) continue;
       return url.href;
     } catch { /* A malformed address is not a page link. */ }
@@ -215,12 +267,24 @@ export async function typeInto(field: HTMLTextAreaElement | HTMLInputElement, te
   let previous = field.value;
   field.focus({ preventScroll: true });
   const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  for (let length = reduced ? text.length : 1; length <= text.length; length += 1) {
+  const write = (length: number) => {
     if (!field.isConnected || signal?.aborted || field.value !== previous) return false;
     previous = text.slice(0, length);
     setValue?.call(field, previous);
     field.dispatchEvent(new Event("input", { bubbles: true }));
-    if (!reduced && delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return true;
+  };
+  if (reduced || delayMs <= 0) {
+    for (let length = reduced ? text.length : 1; length <= text.length; length++) {
+      if (!write(length)) return false;
+    }
+    return true;
   }
-  return true;
+  const animate = async (length: number): Promise<boolean> => {
+    if (length > text.length) return true;
+    if (!write(length)) return false;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return animate(length + 1);
+  };
+  return animate(1);
 }

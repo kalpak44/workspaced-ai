@@ -19,11 +19,14 @@ import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceService;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceStatus;
 import java.net.URI;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
@@ -72,11 +75,9 @@ class RemoteCallsOutsideTransactionsTest {
     when(runtime.statuses(any()))
         .thenAnswer(
             i ->
-                ((java.util.Collection<?>) i.getArgument(0))
+                ((Collection<?>) i.getArgument(0))
                     .stream()
-                        .collect(
-                            java.util.stream.Collectors.toMap(
-                                id -> (java.util.UUID) id, _ -> WorkspaceStatus.READY)));
+                        .collect(Collectors.toMap(id -> (UUID) id, _ -> WorkspaceStatus.READY)));
     doAnswer(remote("keyCheck", true)).when(keyCheck).accepts(any(), any());
     doAnswer(remote("stop", null)).when(runtime).stop(any());
     doAnswer(remote("createDirectory", null)).when(harness).createDirectory(any(), any());

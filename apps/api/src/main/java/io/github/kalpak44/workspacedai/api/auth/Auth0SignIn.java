@@ -144,10 +144,10 @@ class Auth0SignIn {
               user.getSubject(), AuthController.verificationCookie(request));
       // Keep the original invitation for this identity through repeated verification attempts.
       if (!pending.isEmpty()) request.setAttribute(Attribution.REQUEST_ATTRIBUTE, pending);
-      AuthService.SignIn signIn;
+      AuthServiceSignIn signIn;
       try {
         signIn = signIn(auth, user, request);
-      } catch (AuthService.UnverifiedEmailException _) {
+      } catch (AuthServiceUnverifiedEmailException _) {
         var proof = auth.verificationToken(user.getSubject(), attribution(request));
         response.addHeader(
             HttpHeaders.SET_COOKIE, AuthController.verificationCookie(proof).toString());
@@ -170,7 +170,7 @@ class Auth0SignIn {
    * A first sign-in finished twice at once, in two tabs, makes the account twice; the loser finds
    * the winner's account on a second try.
    */
-  private static AuthService.SignIn signIn(
+  private static AuthServiceSignIn signIn(
       AuthService auth, OidcUser user, HttpServletRequest request) {
     var profile =
         new Auth0Users.Profile(

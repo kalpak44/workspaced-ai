@@ -4,13 +4,14 @@ import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceTerminal;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceAccessEnded;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.NonNull;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -26,23 +27,15 @@ import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorato
 @Component
 public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
 
-  private static final Pattern WORKSPACE =
+  static final Pattern WORKSPACE =
       Pattern.compile("/workspaces/([^/]+)/terminals/(pty[A-Za-z0-9_-]{1,200})/connect$");
-  private static final Pattern RESIZE = Pattern.compile("resize:(\\d+):(\\d+)");
-  private static final int MAX_DIMENSION = 1000;
+  static final Pattern RESIZE = Pattern.compile("resize:(\\d+):(\\d+)");
+  static final int MAX_DIMENSION = 1000;
 
   private final TerminalService service;
   private final UserRepository users;
   private final Map<String, WorkspaceTerminal> terminals = new ConcurrentHashMap<>();
-  private final Map<String, Owner> owners = new ConcurrentHashMap<>();
-
-  // Whose connection it is, so it can be cut when that user loses the workspace.
-  private record Owner(
-      UUID workspaceId,
-      UUID userId,
-      WebSocketSession session,
-      Instant issuedAt,
-      Instant expiresAt) {}
+  private final Map<String, TerminalWebSocketHandlerOwner> owners = new ConcurrentHashMap<>();
 
   public TerminalWebSocketHandler(TerminalService service, UserRepository users) {
     this.service = service;
@@ -50,7 +43,7 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
   }
 
   @Override
-  public void afterConnectionEstablished(WebSocketSession raw) throws Exception {
+  public void afterConnectionEstablished(@NonNull WebSocketSession raw) {
     var session = new ConcurrentWebSocketSessionDecorator(raw, 10_000, 1_048_576);
     try {
       if (!(raw.getPrincipal() instanceof JwtAuthenticationToken token)) {
@@ -62,15 +55,15 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
           service.connect(
               id,
               match.group(2),
-              new SocketOutput(session),
+              new TerminalWebSocketHandlerSocketOutput(session),
               () -> close(session, CloseStatus.NORMAL.withReason("shell exited")));
       if (session.isOpen()) {
         terminals.put(session.getId(), terminal);
         owners.put(
             session.getId(),
-            new Owner(
+            new TerminalWebSocketHandlerOwner(
                 id,
-                UUID.fromString(token.getToken().getSubject()),
+                UUID.fromString(Objects.requireNonNull(token.getToken().getSubject())),
                 session,
                 token.getToken().getIssuedAt(),
                 token.getToken().getExpiresAt()));
@@ -84,7 +77,7 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
   }
 
   @Override
-  protected void handleBinaryMessage(WebSocketSession session, BinaryMessage message)
+  protected void handleBinaryMessage(WebSocketSession session, @NonNull BinaryMessage message)
       throws IOException {
     var terminal = terminals.get(session.getId());
     if (terminal == null || !authorized(session.getId())) {
@@ -114,7 +107,7 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
   }
 
   @Override
-  public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+  public void afterConnectionClosed(WebSocketSession session, @NonNull CloseStatus status) {
     owners.remove(session.getId());
     var terminal = terminals.remove(session.getId());
     if (terminal != null) {
@@ -151,7 +144,7 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
                   .findAccessById(owner.userId())
                   .filter(access -> !owner.issuedAt().isBefore(access.getSessionsValidAfter()))
                   .isPresent();
-    } catch (RuntimeException unavailable) {
+    } catch (RuntimeException _) {
       valid = false;
     }
     if (!valid) {
@@ -162,11 +155,12 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
   }
 
   @Override
-  public void handleTransportError(WebSocketSession session, Throwable exception) {
+  public void handleTransportError(
+      @NonNull WebSocketSession session, @NonNull Throwable exception) {
     close(session, CloseStatus.SERVER_ERROR);
   }
 
-  private static java.util.regex.Matcher terminalPath(WebSocketSession session) {
+  static Matcher terminalPath(WebSocketSession session) {
     var uri = session.getUri();
     var match = WORKSPACE.matcher(uri == null ? "" : uri.getPath());
     if (!match.find()) {
@@ -175,38 +169,18 @@ public class TerminalWebSocketHandler extends AbstractWebSocketHandler {
     return match;
   }
 
-  private static String safeReason(RuntimeException error) {
+  static String safeReason(RuntimeException error) {
     var reason = error.getMessage() == null ? "terminal unavailable" : error.getMessage();
     return reason.substring(0, Math.min(reason.length(), 100));
   }
 
-  private static void close(WebSocketSession session, CloseStatus status) {
+  static void close(WebSocketSession session, CloseStatus status) {
     try {
       if (session.isOpen()) {
         session.close(status);
       }
-    } catch (IOException ignored) {
+    } catch (IOException _) {
       // The connection is already unusable, so there is nothing more to send it.
-    }
-  }
-
-  private static final class SocketOutput extends OutputStream {
-    private final WebSocketSession session;
-
-    private SocketOutput(WebSocketSession session) {
-      this.session = session;
-    }
-
-    @Override
-    public synchronized void write(int value) throws IOException {
-      write(new byte[] {(byte) value});
-    }
-
-    @Override
-    public synchronized void write(byte[] bytes, int offset, int length) throws IOException {
-      if (session.isOpen()) {
-        session.sendMessage(new BinaryMessage(Arrays.copyOfRange(bytes, offset, offset + length)));
-      }
     }
   }
 }

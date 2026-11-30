@@ -175,11 +175,12 @@ class FirewallTest {
     assertThat(send("PUT", workspace, "/agent", "{\"allowed\":true}").statusCode()).isEqualTo(204);
     requests.run();
 
-    assertThat(OPENCODE.files.get(RESULT))
-        .isEqualTo(
+    assertThat(OPENCODE.files)
+        .containsEntry(
+            RESULT,
             ADDRESS
-                + "\ntcp 8080 from \nRules saved; awaiting VM confirmation. This does not confirm public reachability\n");
-    assertThat(OPENCODE.files).doesNotContainKey(REQUEST);
+                + "\ntcp 8080 from \nRules saved; awaiting VM confirmation. This does not confirm public reachability\n")
+        .doesNotContainKey(REQUEST);
     assertThat(rules.get(workspace))
         .containsExactly(new FirewallRule("tcp", "8080", List.of(), "Opened by the agent"));
     // The user sees what the agent did.
@@ -191,10 +192,7 @@ class FirewallTest {
   @Test
   void carriesVmApplicationStatusToTheUserAndTheAgent() throws Exception {
     for (var state : List.of("pending", "applied", "failed", "cloud", "unknown")) {
-      org.mockito.Mockito.doReturn(
-              new io.github.kalpak44.workspacedai.api.compute.VmFirewall(ADDRESS, List.of(), state))
-          .when(vmManager)
-          .firewallFor(workspace);
+      doReturn(new VmFirewall(ADDRESS, List.of(), state)).when(vmManager).firewallFor(workspace);
       var shown = JSON.readTree(send("GET", workspace, "", null).body());
       assertThat(shown.path("applicationStatus").asString()).isEqualTo(state);
       OPENCODE.files.put(REQUEST, "list");
@@ -229,8 +227,9 @@ class FirewallTest {
 
     OPENCODE.files.put(REQUEST, "list");
     requests.run();
-    assertThat(OPENCODE.files.get(RESULT))
-        .isEqualTo(
+    assertThat(OPENCODE.files)
+        .containsEntry(
+            RESULT,
             ADDRESS
                 + "\ntcp 3000 from \nRules saved; awaiting VM confirmation. This does not confirm public reachability\n");
   }
@@ -248,7 +247,7 @@ class FirewallTest {
         .setFirewall(any(), anyList());
     OPENCODE.files.put(REQUEST, "open 0");
     requests.run();
-    assertThat(OPENCODE.files.get(RESULT)).isEqualTo("error: ports run from 1 to 65535\n");
+    assertThat(OPENCODE.files).containsEntry(RESULT, "error: ports run from 1 to 65535\n");
   }
 
   @Test
@@ -280,7 +279,7 @@ class FirewallTest {
         HttpRequest.newBuilder(
                 URI.create(
                     "http://localhost:" + port + "/api/v1/workspaces/" + id + "/firewall" + path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

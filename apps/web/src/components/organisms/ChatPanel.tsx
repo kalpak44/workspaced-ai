@@ -1,7 +1,6 @@
 import { ArrowDown, Sparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { ChatMessage } from "../../hooks/useChat";
-import type { AgentForm, FormAnswer } from "../../hooks/useChat";
+import type { ChatMessage, AgentForm, FormAnswer } from "../../hooks/useChat";
 import type { Attachment } from "../../hooks/useSessionFiles";
 import { AgentQuestion } from "../molecules/AgentQuestion";
 import { Spinner } from "../atoms";

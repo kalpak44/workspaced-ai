@@ -1,18 +1,18 @@
 /** Every page the app has; the URL is the only place the current one is kept. */
 export type Route =
-  | { readonly name: "home" }
-  | { readonly name: "general-settings"; readonly section?: string; readonly connectorId?: string }
-  | { readonly name: "billing" }
-  | { readonly name: "notifications" }
-  | { readonly name: "notification"; readonly notificationId: string }
-  | { readonly name: "invitation"; readonly invitationId: string }
-  | { readonly name: "store" }
-  | { readonly name: "recipe"; readonly recipeId: string }
-  | { readonly name: "workspace"; readonly workspaceId: string }
-  | { readonly name: "settings"; readonly workspaceId: string; readonly section?: string }
-  | { readonly name: "terminal"; readonly workspaceId: string; readonly terminalId?: string }
-  | { readonly name: "monitoring"; readonly workspaceId: string }
-  | { readonly name: "session"; readonly workspaceId: string; readonly sessionId: string };
+  | { readonly name: "home"; }
+  | { readonly name: "general-settings"; readonly section?: string; readonly connectorId?: string; }
+  | { readonly name: "billing"; }
+  | { readonly name: "notifications"; }
+  | { readonly name: "notification"; readonly notificationId: string; }
+  | { readonly name: "invitation"; readonly invitationId: string; }
+  | { readonly name: "store"; }
+  | { readonly name: "recipe"; readonly recipeId: string; }
+  | { readonly name: "workspace"; readonly workspaceId: string; }
+  | { readonly name: "settings"; readonly workspaceId: string; readonly section?: string; }
+  | { readonly name: "terminal"; readonly workspaceId: string; readonly terminalId?: string; }
+  | { readonly name: "monitoring"; readonly workspaceId: string; }
+  | { readonly name: "session"; readonly workspaceId: string; readonly sessionId: string; };
 
 // Ids are UUIDs; matching only path-safe characters keeps a crafted URL from reaching an API
 // route the page never meant to call.
@@ -39,7 +39,7 @@ const PATTERNS: ReadonlyArray<[RegExp, (ids: string[]) => Route]> = [
   ],
 ];
 
-/** Anything unrecognised is home, which then opens the first workspace. */
+/** Anything unrecognized is home, which then opens the first workspace. */
 export function parseRoute(pathname: string): Route {
   for (const [pattern, build] of PATTERNS) {
     const match = pattern.exec(pathname);
@@ -55,7 +55,7 @@ export function routePath(route: Route): string {
     case "home":
       return "/";
     case "general-settings":
-      return `/settings${route.section ? `/${route.section}` : ""}${route.section === "ai-connectors" && route.connectorId ? `/${route.connectorId}` : ""}`;
+      return `/settings${route.section ? ("/" + (route.section)) : ""}${route.section === "ai-connectors" && route.connectorId ? ("/" + (route.connectorId)) : ""}`;
     case "billing":
       return "/billing";
     case "notifications":
@@ -71,9 +71,9 @@ export function routePath(route: Route): string {
     case "workspace":
       return `/workspaces/${route.workspaceId}`;
     case "settings":
-      return `/workspaces/${route.workspaceId}/settings${route.section ? `/${route.section}` : ""}`;
+      return `/workspaces/${route.workspaceId}/settings${route.section ? ("/" + (route.section)) : ""}`;
     case "terminal":
-      return `/workspaces/${route.workspaceId}/terminal${route.terminalId ? `/${route.terminalId}` : ""}`;
+      return `/workspaces/${route.workspaceId}/terminal${route.terminalId ? ("/" + (route.terminalId)) : ""}`;
     case "monitoring":
       return `/workspaces/${route.workspaceId}/monitoring`;
     case "session":

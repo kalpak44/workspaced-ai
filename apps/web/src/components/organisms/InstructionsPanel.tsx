@@ -54,10 +54,16 @@ export function InstructionsPanel({ workspaceId }: Props) {
 
   const file = files.find((candidate) => candidate.name === selected) ?? null;
   const draft = file ? (drafts[file.name] ?? file.content) : "";
-  const nameError =
-    newName === null || newName === "" || INSTRUCTION_NAME.test(newName)
-      ? files.some((candidate) => candidate.name === newName) ? "There are instructions with this name already." : null
-      : "Use up to 63 letters, digits, - and _, starting with a letter or digit.";
+  let nameError: string | null;
+  if (newName === null || newName === "" || INSTRUCTION_NAME.test(newName)) {
+    if (files.some((candidate) => candidate.name === newName)) {
+      nameError = "There are instructions with this name already.";
+    } else {
+      nameError = null;
+    }
+  } else {
+    nameError = "Use up to 63 letters, digits, - and _, starting with a letter or digit.";
+  }
 
   async function create() {
     if (!newName || nameError) return;
@@ -151,7 +157,7 @@ export function InstructionsPanel({ workspaceId }: Props) {
           ) : (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">No instructions yet. Add some with New instructions.</p>
           )}
-          <p role="status" className="min-h-5 text-sm text-zinc-500 dark:text-zinc-400">{notice}</p>
+          <output className="block min-h-5 text-sm text-zinc-500 dark:text-zinc-400">{notice}</output>
         </div>
       </div>
       {deleteTarget !== null && (

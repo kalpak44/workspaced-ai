@@ -91,9 +91,16 @@ export function WorkspacesPage() {
     && (demoAvailable || (!!stored.workspaceId && workspaces.some((w) => w.id === stored.workspaceId))));
   const canTour = resumable || (demoAvailable && !stored);
   const startTour = () => {
-    setTourProgress(resumable && stored ? { ...stored, paused: false }
-      : demo ? { step: demo.status === "READY" ? TOUR_STEP.STORE : TOUR_STEP.STARTING, workspaceId: demo.id }
-      : { step: TOUR_STEP.WELCOME });
+    const preparationMessage = () => {
+      if (resumable && stored) {
+        return { ...stored, paused: false };
+      }
+      if (demo) {
+        return { step: demo.status === "READY" ? TOUR_STEP.STORE : TOUR_STEP.STARTING, workspaceId: demo.id };
+      }
+      return { step: TOUR_STEP.WELCOME };
+    };
+    setTourProgress(preparationMessage());
   };
 
   useEffect(() => {
@@ -149,85 +156,99 @@ export function WorkspacesPage() {
     acceptById(invitationId);
   }, [invitationId, loading, acceptById]);
 
-  let page;
-  let tabTitle: string;
-  if (route.name === "general-settings") {
-    tabTitle = "General settings";
-    page = <Suspense fallback={<EmptyState busy title="Loading settings…" hint="Preparing your preferences" />}><GeneralSettingsPage section={route.section} connectorId={route.connectorId} /></Suspense>;
-  } else if (route.name === "billing") {
-    tabTitle = "Billing";
-    page = <Suspense fallback={<EmptyState busy title="Loading billing…" hint="Fetching your balance and invoices" />}><BillingPage onKept={(kept) => { patch(kept.id, kept); navigate({ name: "workspace", workspaceId: kept.id }); }} /></Suspense>;
-  } else if (route.name === "notifications") {
-    tabTitle = "Notifications";
-    page = <Suspense fallback={<EmptyState busy title="Loading notifications…" hint="Fetching the latest" />}><NotificationsPage /></Suspense>;
-  } else if (route.name === "notification") {
-    tabTitle = "Notification";
-    page = <Suspense fallback={<EmptyState busy title="Loading notification…" hint="Fetching it" />}><NotificationPage key={route.notificationId} notificationId={route.notificationId} /></Suspense>;
-  } else if (route.name === "invitation") {
-    tabTitle = "Invitation";
-    page = <EmptyState busy title="Joining the workspace…" hint="Accepting the invitation" />;
-  } else if (route.name === "store") {
-    tabTitle = "Recipe store";
-    page = <Suspense fallback={<EmptyState busy title="Loading the store…" hint="Fetching recipes" />}><StorePage /></Suspense>;
-  } else if (route.name === "recipe") {
-    tabTitle = `${pageTitle ?? "Recipe"} · Recipe store`;
-    page = (
-      <Suspense fallback={<EmptyState busy title="Loading recipe…" hint="Fetching it from the store" />}>
-        <RecipePage key={route.recipeId} recipeId={route.recipeId} workspaces={workspaces} onTitle={onSessionTitle} />
-      </Suspense>
-    );
-  } else if (route.name === "home" || (!loading && !workspace)) {
-    tabTitle = "Workspaces";
-    page = (
-      <WorkspacesOverview workspaces={workspaces} loading={loading} deleting={deleting} onNew={openNew}
-        onRename={rename} onRestart={openRestart} onDelete={setDeleteId}
-        onStartTour={canTour ? startTour : undefined} resumeTour={resumable} />
-    );
-  } else if (!workspace) {
-    tabTitle = "Workspaces";
-    page = (
-      <>
-        <PageHeader title="Workspaces" />
-        <EmptyState busy title="Loading workspaces…" hint="Fetching them from the API" />
-      </>
-    );
-  } else if (route.name === "settings") {
-    tabTitle = `Settings · ${workspace.name}`;
-    page = (
-      <SettingsPage
-        workspace={workspace}
-        section={route.section}
-        onChanged={(changes) => patch(workspace.id, changes)}
-        onRestart={() => openRestart(workspace.id)}
-        onLeave={() => setDeleteId(workspace.id)}
-      />
-    );
-  } else if (route.name === "monitoring") {
-    tabTitle = `Monitoring · ${workspace.name}`;
-    page = (
-      <Suspense fallback={<EmptyState busy title="Loading monitoring…" hint="Fetching the workspace's metrics" />}>
-        <MonitoringPage key={workspace.id} workspace={workspace} deleting={deleting.has(workspace.id)} />
-      </Suspense>
-    );
-  } else if (route.name === "terminal") {
-    tabTitle = `Terminal · ${workspace.name}`;
-    page = <TerminalPage key={workspace.id} workspace={workspace} terminalId={route.terminalId} deleting={deleting.has(workspace.id)} />;
-  } else if (route.name === "session") {
-    tabTitle = `${pageTitle ?? "Session"} · ${workspace.name}`;
-    page = (
-      <SessionPage
-        key={route.sessionId}
-        workspace={workspace}
-        sessionId={route.sessionId}
-        deleting={deleting.has(workspace.id)}
-        onModelChanged={(model) => patch(workspace.id, { model })}
-        onTitle={onSessionTitle}
-      />
-    );
-  } else {
-    tabTitle = workspace.name;
-    page = <WorkspacePage workspace={workspace} deleting={deleting.has(workspace.id)} onModelChanged={(model) => patch(workspace.id, { model })} />;
-  }
+  const chooseGlobalPage = () => {
+    let page;
+    let tabTitle: string;
+    if (route.name === "general-settings") {
+      tabTitle = "General settings";
+      page = <Suspense fallback={<EmptyState busy title="Loading settings…" hint="Preparing your preferences" />}><GeneralSettingsPage section={route.section} connectorId={route.connectorId} /></Suspense>;
+    } else if (route.name === "billing") {
+      tabTitle = "Billing";
+      page = <Suspense fallback={<EmptyState busy title="Loading billing…" hint="Fetching your balance and invoices" />}><BillingPage onKept={(kept) => { patch(kept.id, kept); navigate({ name: "workspace", workspaceId: kept.id }); }} /></Suspense>;
+    } else if (route.name === "notifications") {
+      tabTitle = "Notifications";
+      page = <Suspense fallback={<EmptyState busy title="Loading notifications…" hint="Fetching the latest" />}><NotificationsPage /></Suspense>;
+    } else if (route.name === "notification") {
+      tabTitle = "Notification";
+      page = <Suspense fallback={<EmptyState busy title="Loading notification…" hint="Fetching it" />}><NotificationPage key={route.notificationId} notificationId={route.notificationId} /></Suspense>;
+    } else if (route.name === "invitation") {
+      tabTitle = "Invitation";
+      page = <EmptyState busy title="Joining the workspace…" hint="Accepting the invitation" />;
+    } else if (route.name === "store") {
+      tabTitle = "Recipe store";
+      page = <Suspense fallback={<EmptyState busy title="Loading the store…" hint="Fetching recipes" />}><StorePage /></Suspense>;
+    } else if (route.name === "recipe") {
+      tabTitle = `${pageTitle ?? "Recipe"} · Recipe store`;
+      page = (
+        <Suspense fallback={<EmptyState busy title="Loading recipe…" hint="Fetching it from the store" />}>
+          <RecipePage key={route.recipeId} recipeId={route.recipeId} workspaces={workspaces} onTitle={onSessionTitle} />
+        </Suspense>
+      );
+    } else {
+      return null;
+    }
+    return { page, tabTitle };
+  };
+  const chooseWorkspacePage = () => {
+    let page;
+    let tabTitle: string;
+    if (route.name === "home" || (!loading && !workspace)) {
+      tabTitle = "Workspaces";
+      page = (
+        <WorkspacesOverview workspaces={workspaces} loading={loading} deleting={deleting} onNew={openNew}
+          onRename={rename} onRestart={openRestart} onDelete={setDeleteId}
+          onStartTour={canTour ? startTour : undefined} resumeTour={resumable} />
+      );
+    } else if (!workspace) {
+      tabTitle = "Workspaces";
+      page = (
+        <>
+          <PageHeader title="Workspaces" />
+          <EmptyState busy title="Loading workspaces…" hint="Fetching them from the API" />
+        </>
+      );
+    } else if (route.name === "settings") {
+      tabTitle = `Settings · ${workspace.name}`;
+      page = (
+        <SettingsPage
+          workspace={workspace}
+          section={route.section}
+          onChanged={(changes) => patch(workspace.id, changes)}
+          onRestart={() => openRestart(workspace.id)}
+          onLeave={() => setDeleteId(workspace.id)}
+        />
+      );
+    } else if (route.name === "monitoring") {
+      tabTitle = `Monitoring · ${workspace.name}`;
+      page = (
+        <Suspense fallback={<EmptyState busy title="Loading monitoring…" hint="Fetching the workspace's metrics" />}>
+          <MonitoringPage key={workspace.id} workspace={workspace} deleting={deleting.has(workspace.id)} />
+        </Suspense>
+      );
+    } else if (route.name === "terminal") {
+      tabTitle = `Terminal · ${workspace.name}`;
+      page = <TerminalPage key={workspace.id} workspace={workspace} terminalId={route.terminalId} deleting={deleting.has(workspace.id)} />;
+    } else if (route.name === "session") {
+      tabTitle = `${pageTitle ?? "Session"} · ${workspace.name}`;
+      page = (
+        <SessionPage
+          key={route.sessionId}
+          workspace={workspace}
+          sessionId={route.sessionId}
+          deleting={deleting.has(workspace.id)}
+          onModelChanged={(model) => patch(workspace.id, { model })}
+          onTitle={onSessionTitle}
+        />
+      );
+    } else {
+      tabTitle = workspace.name;
+      page = <WorkspacePage workspace={workspace} deleting={deleting.has(workspace.id)} onModelChanged={(model) => patch(workspace.id, { model })} />;
+    }
+    return { page, tabTitle };
+  };
+  const selectedPage = chooseGlobalPage() ?? chooseWorkspacePage();
+  let page = selectedPage.page;
+  const tabTitle = selectedPage.tabTitle;
 
   useEffect(() => {
     document.title = `${tabTitle} — ${APP}`;

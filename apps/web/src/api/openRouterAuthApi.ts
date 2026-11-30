@@ -5,7 +5,7 @@ function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCodePoint(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "");
+    .replace(/={1,2}$/, "");
 }
 
 function randomToken(): string {
@@ -57,7 +57,7 @@ export async function exchangeOpenRouterCode(code: string, verifier: string): Pr
   if (!response.ok) {
     throw new Error(`OpenRouter answered ${response.status}`);
   }
-  const { key } = (await response.json()) as { key?: unknown };
+  const { key } = (await response.json()) as { key?: unknown; };
   if (typeof key !== "string" || !key) {
     throw new Error("OpenRouter answered without a key");
   }

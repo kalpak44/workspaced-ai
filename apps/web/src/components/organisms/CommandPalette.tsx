@@ -110,15 +110,16 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
     const go = (route: Route) => () => navigate(route);
     const own: Command[] = current
       ? [
-          { id: "ws-sessions", group: current.name, label: "Sessions", keywords: "chat new task", icon: MessageSquare, run: go({ name: "workspace", workspaceId: current.id }) },
-          { id: "ws-terminal", group: current.name, label: "Terminal", keywords: "shell console", icon: SquareTerminal, run: go({ name: "terminal", workspaceId: current.id }) },
-          { id: "ws-monitoring", group: current.name, label: "Monitoring", keywords: "metrics cpu memory disk network", icon: Activity, run: go({ name: "monitoring", workspaceId: current.id }) },
-          ...SETTINGS_SECTIONS.map(([section, label, icon, keywords]): Command => ({
-            id: `ws-settings-${section}`, group: current.name, label, hint: "Settings", keywords: `settings ${keywords}`, icon,
-            run: go({ name: "settings", workspaceId: current.id, section }),
-          })),
-        ]
+        { id: "ws-sessions", group: current.name, label: "Sessions", keywords: "chat new task", icon: MessageSquare, run: go({ name: "workspace", workspaceId: current.id }) },
+        { id: "ws-terminal", group: current.name, label: "Terminal", keywords: "shell console", icon: SquareTerminal, run: go({ name: "terminal", workspaceId: current.id }) },
+        { id: "ws-monitoring", group: current.name, label: "Monitoring", keywords: "metrics cpu memory disk network", icon: Activity, run: go({ name: "monitoring", workspaceId: current.id }) },
+        ...SETTINGS_SECTIONS.map(([section, label, icon, keywords]): Command => ({
+          id: `ws-settings-${section}`, group: current.name, label, hint: "Settings", keywords: `settings ${keywords}`, icon,
+          run: go({ name: "settings", workspaceId: current.id, section }),
+        })),
+      ]
       : [];
+
     return [
       ...own,
       ...workspaces
@@ -130,10 +131,21 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
       { id: "new-workspace", group: "Actions", label: "New workspace", keywords: "create add", icon: Plus, run: onNewWorkspace },
       ...(["light", "dark", "system"] as const)
         .filter((option) => option !== theme)
-        .map((option): Command => ({
-          id: `theme-${option}`, group: "Actions", label: `Use ${option} theme`, keywords: "appearance mode colour color",
-          icon: option === "light" ? Sun : option === "dark" ? Moon : Monitor, run: () => onThemeChange(option),
-        })),
+        .map((option): Command => {
+          const scopeLabel = () => {
+            if (option === "light") {
+              return Sun;
+            }
+            if (option === "dark") {
+              return Moon;
+            }
+            return Monitor;
+          };
+          return ({
+            id: `theme-${option}`, group: "Actions", label: `Use ${option} theme`, keywords: "appearance mode colour color",
+            icon: scopeLabel(), run: () => onThemeChange(option),
+          });
+        }),
       { id: "store", group: "Go to", label: "Recipe store", keywords: "recipes templates", icon: Store, run: go({ name: "store" }) },
       { id: "notifications", group: "Go to", label: "Notifications", keywords: "inbox alerts", icon: Bell, run: go({ name: "notifications" }) },
       { id: "billing", group: "Go to", label: "Billing", keywords: "balance invoices funds payment", icon: Wallet, run: go({ name: "billing" }) },
@@ -144,7 +156,7 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
   const normalised = query.trim().toLowerCase();
   const results = commands
     .map((command, order) => ({ command, order, score: rank(command, normalised) }))
-    .filter((entry): entry is { command: Command; order: number; score: number } => entry.score !== null)
+    .filter((entry): entry is { command: Command; order: number; score: number; } => entry.score !== null)
     .sort((a, b) => (normalised === "" ? a.order - b.order : a.score - b.score || a.order - b.order))
     .map((entry) => entry.command);
   const selected = Math.min(active, Math.max(0, results.length - 1));
@@ -166,8 +178,8 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
     <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-[10dvh] sm:pt-[14dvh]">
       <button type="button" aria-label="Close command palette" tabIndex={-1} onClick={() => onOpenChange(false)}
         className="absolute inset-0 animate-fade-in cursor-default bg-zinc-950/50 backdrop-blur-sm" />
-      <div role="dialog" aria-modal="true" aria-label="Command palette"
-        className="relative flex max-h-[70dvh] w-full max-w-xl animate-pop-in flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
+      <dialog open aria-modal="true" aria-label="Command palette"
+        className="m-0 p-0 relative flex max-h-[70dvh] w-full max-w-xl animate-pop-in flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
         <div className="flex items-center gap-3 border-b border-zinc-200 px-4 dark:border-zinc-800">
           <Search aria-hidden className="size-4 shrink-0 text-zinc-400" />
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
@@ -189,8 +201,8 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
             lastGroup = command.group;
             const Icon = command.icon;
             return (
-              <li key={command.id} role="presentation">
-                {heading && <p role="presentation" className="px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-zinc-400 uppercase first:pt-0.5">{heading}</p>}
+              <li key={command.id} role="none">
+                {heading && <p role="none" className="px-2 pt-2 pb-1 text-[11px] font-medium tracking-wide text-zinc-400 uppercase first:pt-0.5">{heading}</p>}
                 <button id={`${listId}-${index}`} type="button" role="option" aria-selected={index === selected} data-index={index}
                   tabIndex={-1} onMouseMove={() => setActive(index)} onClick={() => run(command)}
                   className="flex w-full cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-sm aria-selected:bg-zinc-100 dark:aria-selected:bg-zinc-800">
@@ -211,7 +223,7 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
           <span><kbd className="font-sans">↵</kbd> to open</span>
           <span className="ml-auto"><kbd className="font-sans">⌘K</kbd> anywhere</span>
         </div>
-      </div>
+      </dialog>
     </div>,
     document.body,
   );

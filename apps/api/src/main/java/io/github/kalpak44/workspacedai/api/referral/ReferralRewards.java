@@ -110,7 +110,7 @@ public class ReferralRewards implements TopUpRewards {
                 .longValueExact()
             * MICROS_PER_CENT;
     var left = capMicros(side) - already;
-    return Math.max(0, Math.min(share, left));
+    return Math.clamp(share, 0, Math.max(0, left));
   }
 
   static long capMicros(ReferralProperties.Side side) {

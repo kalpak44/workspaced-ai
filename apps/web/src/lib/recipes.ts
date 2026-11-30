@@ -1,3 +1,5 @@
+import { trimCharacters, trimEndCharacters } from "./strings";
+
 /** Where the agent writes recipe drafts in a workspace, as its guide tells it to. */
 export const DRAFTS_DIRECTORY = "~/.config/workspaced/recipes";
 
@@ -37,7 +39,7 @@ function unquote(value: string): string {
 // A trailing "# comment" ends the value, unless the value is quoted: then the quotes end it.
 function withoutComment(value: string): string {
   const quoted = /^("(?:[^"\\]|\\.)*"|'[^']*')/.exec(value);
-  return quoted ? quoted[1] : value.replace(/(?:^|\s+)#.*$/, "").trim();
+  return quoted ? quoted[1] : value.replace(/(?:^|\s)#.*$/, "").trim();
 }
 
 /** "a, b" and "[a, b]" both mean two tags; tags are lowercase words joined by hyphens. */
@@ -61,7 +63,7 @@ export function parseDraft(text: string): ParsedDraft {
   }
   const values = new Map<string, string>();
   for (const line of match[1].split(/\r?\n/)) {
-    const pair = /^([A-Za-z]+)\s*:\s*(.*)$/.exec(line);
+    const pair = /^([A-Za-z]+)\s*:(.*)$/.exec(line);
     if (pair) values.set(pair[1].toLowerCase(), withoutComment(pair[2].trim()));
   }
   const visibility = unquote(values.get("visibility") ?? "").toUpperCase();
@@ -96,13 +98,8 @@ export function serializeDraft(fields: DraftFields, body: string): string {
 
 /** A file name for a draft: the title's words, within the workspace's file-name rule. */
 export function draftName(title: string): string {
-  const slug = title
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 56)
-    .replace(/-+$/, "");
+  const normalized = title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-");
+  const slug = trimEndCharacters(trimCharacters(normalized, "-").slice(0, 56), "-");
   return slug || "recipe";
 }
 
@@ -139,6 +136,6 @@ export function revisePrompt(name: string, title: string, change: string): strin
 }
 
 /** "Ada Lovelace", or "Anonymous" for someone who gave no name; their email is not shown to others. */
-export function authorName(author: { readonly firstName: string; readonly lastName: string }): string {
+export function authorName(author: { readonly firstName: string; readonly lastName: string; }): string {
   return [author.firstName, author.lastName].filter(Boolean).join(" ") || "Anonymous";
 }

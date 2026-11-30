@@ -3,7 +3,7 @@ import * as api from "../api/notificationsApi";
 
 export type { Notification, NotificationKind, NotificationTone } from "../api/notificationsApi";
 
-type State = { readonly status: "loading" | "ready" | "failed"; readonly notifications: readonly api.Notification[] };
+type State = { readonly status: "loading" | "ready" | "failed"; readonly notifications: readonly api.Notification[]; };
 
 // One list for the whole page, so the bell's badge, its menu and the pages agree on what is read.
 let state: State = { status: "loading", notifications: [] };
@@ -44,7 +44,7 @@ function load() {
 export async function refreshNotifications(): Promise<void> {
   await api.listNotifications().then(
     (list) => set({ status: "ready", notifications: newestFirst(list) }),
-    () => {},
+    () => { },
   );
 }
 
@@ -73,7 +73,14 @@ export function groupByDay(list: readonly api.Notification[], now = new Date()):
   const groups = new Map<DayGroup, api.Notification[]>();
   for (const notification of list) {
     const at = Date.parse(notification.createdAt);
-    const group = at >= today ? "Today" : at >= yesterday ? "Yesterday" : "Earlier";
+    let group: DayGroup;
+    if (at >= today) {
+      group = "Today";
+    } else if (at >= yesterday) {
+      group = "Yesterday";
+    } else {
+      group = "Earlier";
+    }
     groups.set(group, [...(groups.get(group) ?? []), notification]);
   }
   return [...groups];

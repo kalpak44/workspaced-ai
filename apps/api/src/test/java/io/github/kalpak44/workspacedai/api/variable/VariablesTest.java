@@ -89,8 +89,15 @@ class VariablesTest {
   void readsTheFileAsTheHarnessDoes() throws Exception {
     OPENCODE.files.put(
         Harness.VARIABLES_FILE,
-        "# written by the agent\nexport PORT=8080\nGREETING=\"hello world\"\n\nPORT=9090\n"
-            + "OPENCODE_SERVER_USERNAME=x\nnot a variable\n");
+        """
+        # written by the agent
+        export PORT=8080
+        GREETING="hello world"
+
+        PORT=9090
+        OPENCODE_SERVER_USERNAME=x
+        not a variable
+        """);
     var listed = JSON.readTree(send("GET", null).body());
     assertThat(listed).hasSize(2);
     assertThat(listed.get(0).get("name").asString()).isEqualTo("PORT");
@@ -105,8 +112,10 @@ class VariablesTest {
             + "{\"name\":\"QUOTED\",\"value\":\"\\\"already quoted\\\"\"},"
             + "{\"name\":\"EMPTY\",\"value\":\"\"}]";
     assertThat(send("PUT", body).statusCode()).isEqualTo(200);
-    assertThat(OPENCODE.files.get(Harness.VARIABLES_FILE))
-        .isEqualTo("LOG_LEVEL=\"info\"\nQUOTED=\"\"already quoted\"\"\nEMPTY=\"\"\n");
+    assertThat(OPENCODE.files)
+        .containsEntry(
+            Harness.VARIABLES_FILE,
+            "LOG_LEVEL=\"info\"\nQUOTED=\"\"already quoted\"\"\nEMPTY=\"\"\n");
     var listed = JSON.readTree(send("GET", null).body());
     assertThat(listed.get(1).get("value").asString()).isEqualTo("\"already quoted\"");
     assertThat(listed.get(2).get("value").asString()).isEmpty();
@@ -149,7 +158,7 @@ class VariablesTest {
         HttpRequest.newBuilder(
                 URI.create(
                     "http://localhost:" + port + "/api/v1/workspaces/" + workspace + "/variables"))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

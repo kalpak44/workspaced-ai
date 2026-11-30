@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.vm;
 
+import static io.github.kalpak44.workspacedai.vmmanager.util.UrlPaths.withoutTrailingSlashes;
+
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -16,11 +18,7 @@ public record SupervisorProperties(
     String arm64Sha256,
     boolean paused,
     Set<UUID> vmIds) {
-  public record Artifact(String url, String sha256) {}
-
-  public record Release(String version, Map<String, Artifact> artifacts) {}
-
-  public Release forVm(UUID id) {
+  public SupervisorPropertiesRelease forVm(UUID id) {
     if (paused
         || version == null
         || version.isBlank()
@@ -34,11 +32,11 @@ public record SupervisorProperties(
         || !arm64Sha256.matches("[a-f0-9]{64}")) {
       throw new IllegalStateException("Invalid supervisor release pin");
     }
-    var base = baseUrl.replaceAll("/+$", "") + "/supervisor-" + version + "/supervisor-linux-";
-    return new Release(
+    var base = withoutTrailingSlashes(baseUrl) + "/supervisor-" + version + "/supervisor-linux-";
+    return new SupervisorPropertiesRelease(
         version,
         Map.of(
-            "amd64", new Artifact(base + "amd64", amd64Sha256),
-            "arm64", new Artifact(base + "arm64", arm64Sha256)));
+            "amd64", new SupervisorPropertiesArtifact(base + "amd64", amd64Sha256),
+            "arm64", new SupervisorPropertiesArtifact(base + "arm64", arm64Sha256)));
   }
 }

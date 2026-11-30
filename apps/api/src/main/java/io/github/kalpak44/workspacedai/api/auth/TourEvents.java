@@ -21,7 +21,7 @@ class TourEvents {
    * @param before what was stored before this save; null while no tour was under way
    * @param after what is stored now; null ends the tour, finished or not
    */
-  void record(UUID user, TourProgress before, TourProgress after) {
+  void recordProgress(UUID user, TourProgress before, TourProgress after) {
     if (after == null) {
       if (before != null) {
         append(user, before.step(), Kind.ENDED);

@@ -125,10 +125,21 @@ export function MetricChart({ metric, timestamps, domain, formatTime, note }: Pr
               <text x={PAD.left - 8} y={y(tick)} dy="0.32em" textAnchor="end" className="fill-zinc-500 text-[11px] tabular-nums dark:fill-zinc-400">{formatMetric(tick, metric.unit)}</text>
             </g>
           ))}
-          {labelTimes.map((time, n) => (
-            <text key={n} x={at(time)} y={HEIGHT - 6} textAnchor={n === 0 ? "start" : n === labelTimes.length - 1 ? "end" : "middle"}
-              className="fill-zinc-500 text-[11px] tabular-nums dark:fill-zinc-400">{formatTime(time)}</text>
-          ))}
+          {labelTimes.map((time, n) => {
+            const labelAnchor = () => {
+              if (n === 0) {
+                return "start";
+              }
+              if (n === labelTimes.length - 1) {
+                return "end";
+              }
+              return "middle";
+            };
+            return (
+              <text key={time} x={at(time)} y={HEIGHT - 6} textAnchor={labelAnchor()}
+                className="fill-zinc-500 text-[11px] tabular-nums dark:fill-zinc-400">{formatTime(time)}</text>
+            );
+          })}
           <defs>
             {metric.series.map((series, i) => (
               <linearGradient key={series.key} id={`${gradientId}-${i}`} x1="0" x2="0" y1="0" y2="1" className={SERIES[i % SERIES.length].text}>
@@ -156,7 +167,7 @@ export function MetricChart({ metric, timestamps, domain, formatTime, note }: Pr
           )}
         </svg>
         {hover !== null && (
-          <div role="status" className="pointer-events-none absolute top-0 z-10 min-w-36 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+          <output className="block pointer-events-none absolute top-0 z-10 min-w-36 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
             style={tooltipLeft > width / 2 ? { right: width - tooltipLeft + 12 } : { left: tooltipLeft + 12 }}>
             <p className="mb-1 text-zinc-500 dark:text-zinc-400">{formatTime(timestamps[hover])}</p>
             {metric.series.map((series, i) => (
@@ -166,7 +177,7 @@ export function MetricChart({ metric, timestamps, domain, formatTime, note }: Pr
                 <span className="text-zinc-500 dark:text-zinc-400">{series.label}</span>
               </p>
             ))}
-          </div>
+          </output>
         )}
       </div>
     </section>

@@ -10,6 +10,7 @@ import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,7 @@ class StarterRecipesTest {
     assertThat(publicRecipes.getContent())
         .noneMatch(
             recipe ->
-                java.util.List.of(
+                List.of(
                         "Photo gallery",
                         "Personal links page",
                         "Morning news digest",

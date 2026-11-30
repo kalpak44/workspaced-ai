@@ -78,9 +78,9 @@ export function useMcpServers(workspaceId: string) {
         setServers((current) => [...current, added]);
         return "added";
       },
-      (failure: unknown): AddServerResult => {
-        if (failure instanceof ApiError && failure.status === 409) return "conflict";
-        if (failure instanceof ApiError && failure.status === 400) return "invalid";
+      (error_: unknown): AddServerResult => {
+        if (error_ instanceof ApiError && error_.status === 409) return "conflict";
+        if (error_ instanceof ApiError && error_.status === 400) return "invalid";
         return "failed";
       },
     );

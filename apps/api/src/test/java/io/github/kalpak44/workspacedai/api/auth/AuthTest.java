@@ -14,7 +14,7 @@ import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.mail.Mailer;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Mail;
+import io.github.kalpak44.workspacedai.api.mail.MailerMail;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.recipe.StarterRecipes;
 import io.github.kalpak44.workspacedai.api.referral.ReferralService;
@@ -27,12 +27,15 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -100,7 +103,7 @@ class AuthTest {
   void handsTheCielaRecipeOverOnlyOnceThePublishersEmailIsVerified() {
     var profile = new Auth0Users.Profile("pavel.usanli@gmail.com", "Pavel", "Usanli", "");
     assertThatThrownBy(() -> auth.signIn("publisher", profile, false, Role.USER, Attribution.NONE))
-        .isInstanceOf(AuthService.UnverifiedEmailException.class);
+        .isInstanceOf(AuthServiceUnverifiedEmailException.class);
     verify(starterRecipes, never()).claimPublisher(any(), any());
 
     auth.signIn("publisher", profile, true, Role.USER, Attribution.NONE);
@@ -280,7 +283,7 @@ class AuthTest {
   @Test
   void welcomesANewAccountByMailFromTheNoReplyAddress() {
     auth.sendWelcomeMail("ada@example.com");
-    var mail = ArgumentCaptor.forClass(Mail.class);
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer).send(mail.capture());
     assertThat(mail.getValue().from().email()).startsWith("noreply@");
     assertThat(mail.getValue().subject()).isEqualTo("Welcome to workspaced");
@@ -296,11 +299,9 @@ class AuthTest {
 
   @Test
   void refusesAnEmailAuth0HasNotVerified() {
-    assertThatThrownBy(
-            () ->
-                auth.signIn(
-                    "auth0|ada", profile("ada@example.com"), false, Role.USER, Attribution.NONE))
-        .isInstanceOf(AuthService.UnverifiedEmailException.class);
+    var profile = profile("ada@example.com");
+    assertThatThrownBy(() -> auth.signIn("auth0|ada", profile, false, Role.USER, Attribution.NONE))
+        .isInstanceOf(AuthServiceUnverifiedEmailException.class);
     assertThat(users.findByIdpSubject(TestUsers.subject("ada@example.com"))).isEmpty();
   }
 
@@ -557,7 +558,7 @@ class AuthTest {
 
     var proof = tokenService.issueVerification("auth0|unverified-" + UUID.randomUUID());
     assertThat(resend(proof.value()).statusCode()).isEqualTo(204);
-    assertThat(FakeAuth0Users.VERIFICATION_EMAILS).contains(subjectOf(proof));
+    assertThat(subjectOf(proof)).isIn(FakeAuth0Users.VERIFICATION_EMAILS);
     assertThat(resend(proof.value()).statusCode()).isEqualTo(429);
 
     // A sign-in token is no proof of a sign-up, and a proof signs no one in.
@@ -649,7 +650,7 @@ class AuthTest {
 
   @Test
   void keepsEachUsersWorkspacesToThemselves() throws Exception {
-    var admin = TestUsers.bearer(port);
+    var admin = TestUsers.adminBearer();
     var other = bearerFor("ada@example.com");
     var created =
         send(
@@ -680,7 +681,7 @@ class AuthTest {
 
   @Test
   void aPaddedIdDoesNotSlipPastTheOwnerCheck() throws Exception {
-    var admin = TestUsers.bearer(port);
+    var admin = TestUsers.adminBearer();
     var other = bearerFor("ada@example.com");
     var created =
         send(
@@ -720,7 +721,7 @@ class AuthTest {
 
   @Test
   void reportsTheRoleOnTheAccount() throws Exception {
-    var admin = JSON.readTree(send("GET", "/account", TestUsers.bearer(port), null).body());
+    var admin = JSON.readTree(send("GET", "/account", TestUsers.adminBearer(), null).body());
     assertThat(admin.get("role").asString()).isEqualTo("ADMIN");
     var ada = JSON.readTree(send("GET", "/account", bearerFor("ada@example.com"), null).body());
     assertThat(ada.get("role").asString()).isEqualTo("USER");
@@ -728,7 +729,7 @@ class AuthTest {
 
   @Test
   void guardsTheTerminalWebSocketLikeEveryOtherRoute() throws Exception {
-    var admin = TestUsers.bearer(port);
+    var admin = TestUsers.adminBearer();
     var created =
         send(
             "POST",
@@ -752,10 +753,10 @@ class AuthTest {
     }
     var uri = URI.create("ws://localhost:" + port + "/api/v1" + path);
     try {
-      builder.buildAsync(uri, new java.net.http.WebSocket.Listener() {}).join().abort();
+      builder.buildAsync(uri, new WebSocket.Listener() {}).join().abort();
       return 101;
-    } catch (java.util.concurrent.CompletionException e) {
-      if (e.getCause() instanceof java.net.http.WebSocketHandshakeException refused) {
+    } catch (CompletionException e) {
+      if (e.getCause() instanceof WebSocketHandshakeException refused) {
         return refused.getResponse().statusCode();
       }
       throw e;

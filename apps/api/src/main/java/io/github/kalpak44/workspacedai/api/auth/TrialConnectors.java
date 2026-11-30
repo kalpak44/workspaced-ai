@@ -59,7 +59,7 @@ public class TrialConnectors {
       if (issued.get() != null) {
         try {
           management.revoke(issued.get().hash());
-        } catch (RuntimeException cleanup) {
+        } catch (RuntimeException _) {
           LOG.error("trial connector cleanup failed for user {}", ownerId);
         }
       }
@@ -71,7 +71,7 @@ public class TrialConnectors {
   public void tryEnsure(UUID ownerId) {
     try {
       ensure(ownerId);
-    } catch (RuntimeException failure) {
+    } catch (RuntimeException _) {
       LOG.warn("trial connector provisioning unavailable for user {}", ownerId);
     }
   }

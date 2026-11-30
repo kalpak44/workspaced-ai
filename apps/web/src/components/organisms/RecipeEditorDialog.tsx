@@ -1,5 +1,5 @@
 import { Globe, Lock, Save, Send } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type SubmitEvent, useId, useState } from "react";
 import type { RecipeCategory, RecipeInput, RecipeVisibility } from "../../hooks/useRecipes";
 import { parseTags } from "../../lib/recipes";
 import { Button, CATEGORIES, ChoiceCard, TextField } from "../atoms";
@@ -59,15 +59,17 @@ export function RecipeEditorDialog({ title, description, initial, onSave, onClos
   const ids = { title: useId(), summary: useId(), category: useId(), tags: useId() };
 
   const parsedTags = parseTags(tags);
-  const tagError =
-    parsedTags.length > MAX_TAGS
-      ? `Use at most ${MAX_TAGS} tags.`
-      : parsedTags.some((tag) => !TAG.test(tag))
-        ? "Tags are up to 30 lowercase letters, digits and hyphens."
-        : null;
+  let tagError;
+  if (parsedTags.length > MAX_TAGS) {
+    tagError = `Use at most ${MAX_TAGS} tags.`;
+  } else if (parsedTags.some((tag) => !TAG.test(tag))) {
+    tagError = "Tags are up to 30 lowercase letters, digits and hyphens.";
+  } else {
+    tagError = null;
+  }
   const valid = name.trim() !== "" && content.trim() !== "" && tagError === null;
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!valid) return;
     setBusy(true);

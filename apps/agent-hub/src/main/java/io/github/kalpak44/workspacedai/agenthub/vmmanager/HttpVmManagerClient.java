@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.agenthub.vmmanager;
 
+import static io.github.kalpak44.workspacedai.agenthub.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.agenthub.AgentHubProperties;
 import java.io.IOException;
 import java.net.URI;
@@ -7,10 +9,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Calls the VM manager's routes over HTTP; it is internal, so no credential is sent. */
@@ -44,18 +48,14 @@ public class HttpVmManagerClient implements VmManagerClient {
   }
 
   @Override
-  public Heartbeat heartbeat(
-      UUID vmId, VmMemory memory, tools.jackson.databind.JsonNode supervisor) {
+  public Heartbeat heartbeat(UUID vmId, VmMemory memory, JsonNode supervisor) {
     return heartbeat(vmId, memory, supervisor, null);
   }
 
   @Override
   public Heartbeat heartbeat(
-      UUID vmId,
-      VmMemory memory,
-      tools.jackson.databind.JsonNode supervisor,
-      tools.jackson.databind.JsonNode firewallReport) {
-    var values = new java.util.HashMap<String, Object>();
+      UUID vmId, VmMemory memory, JsonNode supervisor, JsonNode firewallReport) {
+    var values = new HashMap<String, Object>();
     if (firewallReport != null && firewallReport.isObject())
       values.put("firewallReport", firewallReport);
     if (memory != null) values.put("memory", memory);
@@ -82,7 +82,7 @@ public class HttpVmManagerClient implements VmManagerClient {
 
   // Only the status goes into a failure: the harness body carries the VM's secret values.
   private byte[] send(UUID vmId, String method, String route, String body) {
-    var base = properties.vmManagerUrl().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(properties.vmManagerUrl().toString());
     var request =
         HttpRequest.newBuilder(URI.create(base + "/vms/" + vmId + "/" + route))
             .timeout(properties.vmManagerTimeout())

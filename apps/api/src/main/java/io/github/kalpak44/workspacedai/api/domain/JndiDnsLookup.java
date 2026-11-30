@@ -75,10 +75,10 @@ class JndiDnsLookup implements DnsLookup {
   }
 
   /** A TXT record of several strings arrives as {@code "a" "b"}; its text is them joined. */
-  static String unquote(String record) {
+  static String unquote(String dnsRecord) {
     var text = new StringBuilder();
     var quoted = false;
-    for (var c : record.toCharArray()) {
+    for (var c : dnsRecord.toCharArray()) {
       if (c == '"') {
         quoted = !quoted;
       } else if (quoted || !Character.isWhitespace(c)) {

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -17,6 +18,11 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class VmSecretService {
+  private static final String DEEPSEEK_API_KEY_VALUE = "DEEPSEEK_API_KEY";
+  private static final String DEEPSEEK_BASE_URL_VALUE = "DEEPSEEK_BASE_URL";
+  private static final String OPENAI_API_KEY_VALUE = "OPENAI_API_KEY";
+  private static final String OPENAI_BASE_URL_VALUE = "OPENAI_BASE_URL";
+  private static final String WORKSPACED_AI_PROVIDER_VALUE = "WORKSPACED_AI_PROVIDER";
 
   /** The one system secret: the OpenRouter key the workspace was created with. */
   public static final String SYSTEM_SECRET = "OPENROUTER_API_KEY";
@@ -40,7 +46,7 @@ public class VmSecretService {
     this(vms, store, new ProviderBindingService(store, vms));
   }
 
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public VmSecretService(VmRepository vms, SecretStore store, ProviderBindingService bindings) {
     this.bindings = bindings;
     this.vms = vms;
@@ -70,11 +76,11 @@ public class VmSecretService {
   public VmSecret add(UUID vmId, String name, String value) {
     requireVm(vmId);
     if (name.equals(SYSTEM_SECRET)
-        || name.equals("DEEPSEEK_API_KEY")
-        || name.equals("DEEPSEEK_BASE_URL")
-        || name.equals("OPENAI_API_KEY")
-        || name.equals("OPENAI_BASE_URL")
-        || name.equals("WORKSPACED_AI_PROVIDER")) {
+        || name.equals(DEEPSEEK_API_KEY_VALUE)
+        || name.equals(DEEPSEEK_BASE_URL_VALUE)
+        || name.equals(OPENAI_API_KEY_VALUE)
+        || name.equals(OPENAI_BASE_URL_VALUE)
+        || name.equals(WORKSPACED_AI_PROVIDER_VALUE)) {
       throw new SecretRefusedException(name + " is set when the VM is created");
     }
     // The harness gets both entries merged with the system one winning, so the secret would be
@@ -125,11 +131,11 @@ public class VmSecretService {
   public void remove(UUID vmId, String name) {
     requireVm(vmId);
     if (name.equals(SYSTEM_SECRET)
-        || name.equals("DEEPSEEK_API_KEY")
-        || name.equals("DEEPSEEK_BASE_URL")
-        || name.equals("OPENAI_API_KEY")
-        || name.equals("OPENAI_BASE_URL")
-        || name.equals("WORKSPACED_AI_PROVIDER")) {
+        || name.equals(DEEPSEEK_API_KEY_VALUE)
+        || name.equals(DEEPSEEK_BASE_URL_VALUE)
+        || name.equals(OPENAI_API_KEY_VALUE)
+        || name.equals(OPENAI_BASE_URL_VALUE)
+        || name.equals(WORKSPACED_AI_PROVIDER_VALUE)) {
       throw new SecretRefusedException(name + " is the model provider's key and cannot be removed");
     }
     store.update(
@@ -155,7 +161,7 @@ public class VmSecretService {
     return configuration(vmId).environment();
   }
 
-  public ProviderBindingService.Configuration configuration(UUID vmId) {
+  public ProviderBindingServiceConfiguration configuration(UUID vmId) {
     requireVm(vmId);
     var system =
         store.update(
@@ -182,11 +188,11 @@ public class VmSecretService {
   public void setSystemVariable(UUID vmId, String name, String value) {
     requireVm(vmId);
     if (name.equals(SYSTEM_SECRET)
-        || name.equals("DEEPSEEK_API_KEY")
-        || name.equals("DEEPSEEK_BASE_URL")
-        || name.equals("OPENAI_API_KEY")
-        || name.equals("OPENAI_BASE_URL")
-        || name.equals("WORKSPACED_AI_PROVIDER")
+        || name.equals(DEEPSEEK_API_KEY_VALUE)
+        || name.equals(DEEPSEEK_BASE_URL_VALUE)
+        || name.equals(OPENAI_API_KEY_VALUE)
+        || name.equals(OPENAI_BASE_URL_VALUE)
+        || name.equals(WORKSPACED_AI_PROVIDER_VALUE)
         || name.startsWith(RESERVED_PREFIX)) {
       throw new SecretRefusedException(name + " is set when the VM is created");
     }
@@ -210,7 +216,7 @@ public class VmSecretService {
    */
   void init(UUID vmId, String openRouterApiKey, Map<String, String> environment) {
     if (openRouterApiKey == null
-        && !"openai-chatgpt".equals(environment.get("WORKSPACED_AI_PROVIDER")))
+        && !"openai-chatgpt".equals(environment.get(WORKSPACED_AI_PROVIDER_VALUE)))
       throw new IllegalArgumentException("Provider credential required");
     store.update(
         vmId,

@@ -4,7 +4,6 @@ import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerClient;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.ServerType;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -23,7 +22,7 @@ import org.springframework.stereotype.Service;
 public class VmMetricsService {
 
   /** Our series name for each of Hetzner's, in the order they are answered. */
-  public static final Map<String, String> SERIES = series();
+  static final Map<String, String> SERIES = seriesMapping();
 
   // Two missed heartbeats; an older reading would show a VM that stopped reporting as healthy.
   static final Duration MEMORY_FRESH_FOR = Duration.ofSeconds(75);
@@ -33,7 +32,7 @@ public class VmMetricsService {
   private final HetznerClient hetzner;
   private final Clock clock;
   private final Map<UUID, VmMemory> memory = new ConcurrentHashMap<>();
-  private final Map<Key, Cached> cache = new ConcurrentHashMap<>();
+  private final Map<VmMetricsServiceKey, VmMetricsServiceCached> cache = new ConcurrentHashMap<>();
 
   public VmMetricsService(
       VmService vms, VmOptionService options, HetznerClient hetzner, Clock clock) {
@@ -43,7 +42,7 @@ public class VmMetricsService {
     this.clock = clock;
   }
 
-  private static Map<String, String> series() {
+  static Map<String, String> seriesMapping() {
     var series = new LinkedHashMap<String, String>();
     series.put("cpu", "cpu");
     series.put("disk.0.bandwidth.read", "diskReadBytes");
@@ -71,12 +70,12 @@ public class VmMetricsService {
     var vm = vms.get(vmId);
     var type = serverType(vm.serverType());
     var now = clock.instant();
-    var key = new Key(vmId, range);
+    var key = new VmMetricsServiceKey(vmId, range);
     var cached = cache.get(key);
     if (cached == null || !now.isBefore(cached.takenAt().plus(range.cacheFor()))) {
       var raw = hetzner.metrics(vm.serverId(), now.minus(range.span()), now, range.step());
       cached =
-          new Cached(
+          new VmMetricsServiceCached(
               raw.timestamps(),
               translate(raw.series(), raw.timestamps().size(), type.cores()),
               now);
@@ -99,11 +98,11 @@ public class VmMetricsService {
   }
 
   // A type no longer offered is still the size of the VMs created as it, so Hetzner is asked.
-  private Size serverType(String name) {
+  private VmMetricsServiceSize serverType(String name) {
     return options.list().stream()
         .filter(option -> option.serverType().equals(name))
         .findFirst()
-        .map(option -> new Size(option.cores(), option.memoryGb()))
+        .map(option -> new VmMetricsServiceSize(option.cores(), option.memoryGb()))
         .or(
             () ->
                 hetzner.serverTypes().stream()
@@ -113,12 +112,12 @@ public class VmMetricsService {
         .orElseThrow(() -> new IllegalStateException("Hetzner has no server type " + name));
   }
 
-  private static Size size(ServerType type) {
-    return new Size(type.cores(), type.memoryGb());
+  static VmMetricsServiceSize size(ServerType type) {
+    return new VmMetricsServiceSize(type.cores(), type.memoryGb());
   }
 
   // A series Hetzner left out is answered as all gaps, so every chart has the same timestamps.
-  private static Map<String, List<Double>> translate(
+  static Map<String, List<Double>> translate(
       Map<String, List<Double>> raw, int samples, int cores) {
     var translated = new LinkedHashMap<String, List<Double>>();
     SERIES.forEach(
@@ -133,11 +132,4 @@ public class VmMetricsService {
         });
     return Collections.unmodifiableMap(translated);
   }
-
-  private record Key(UUID vmId, MetricsRange range) {}
-
-  private record Cached(
-      List<Instant> timestamps, Map<String, List<Double>> series, Instant takenAt) {}
-
-  private record Size(int cores, double memoryGb) {}
 }

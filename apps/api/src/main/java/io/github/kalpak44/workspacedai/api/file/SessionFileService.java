@@ -9,7 +9,6 @@ import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionRepository;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -31,7 +30,7 @@ public class SessionFileService {
   static final long MAX_UPLOAD = 100L * 1024 * 1024;
 
   // A plain file name: no folder, no leading dot, nothing a shell or a URL would read specially.
-  private static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._ ()+-]{0,199}");
+  static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._ ()+-]{0,199}");
 
   private final WorkspaceSessionRepository sessions;
   private final WorkspaceRuntime runtime;
@@ -73,10 +72,10 @@ public class SessionFileService {
   }
 
   /** The file must exist now; the link is checked again, against the session, when it is used. */
-  public IssuedLink link(UUID workspaceId, UUID sessionId, String path) {
+  public SessionFileServiceIssuedLink link(UUID workspaceId, UUID sessionId, String path) {
     var session = session(workspaceId, sessionId);
     var relative = relative(session, path);
-    try (var file =
+    try (var _ =
         harness
             .downloadFile(endpoint(workspaceId), session.getPath(), relative)
             .orElseThrow(
@@ -89,14 +88,12 @@ public class SessionFileService {
       throw new HarnessUnavailableException("could not read the file", e);
     }
     var expiresAt = links.expiry();
-    return new IssuedLink(links.sign(workspaceId, sessionId, relative, expiresAt), expiresAt);
+    return new SessionFileServiceIssuedLink(
+        links.sign(workspaceId, sessionId, relative, expiresAt), expiresAt);
   }
 
-  /** The token a link carries, and when it stops working. */
-  public record IssuedLink(String token, Instant expiresAt) {}
-
   /** Empty for a link that is forged, expired, or whose session or file is gone. */
-  public Optional<Download> open(String token) {
+  public Optional<SessionFileServiceDownload> open(String token) {
     return links
         .verify(token)
         .flatMap(
@@ -113,14 +110,11 @@ public class SessionFileService {
                                             endpoint, session.getPath(), grant.path())))
                     .map(
                         file ->
-                            new Download(
+                            new SessionFileServiceDownload(
                                 Path.of(grant.path()).getFileName().toString(),
                                 file,
                                 grant.expiresAt())));
   }
-
-  /** A file being sent to whoever holds its link. */
-  public record Download(String name, Harness.HarnessFile file, Instant expiresAt) {}
 
   /**
    * The path inside the session's folder, as the agent may write it: relative, or absolute under

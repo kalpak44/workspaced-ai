@@ -7,6 +7,8 @@ import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.harness.HarnessUnavailableException;
+import io.github.kalpak44.workspacedai.api.settings.SessionTtlSettings;
+import io.github.kalpak44.workspacedai.api.settings.SettingsService;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.util.UUID;
@@ -26,7 +28,7 @@ class SessionWithoutHarnessTest {
   @Autowired WorkspaceSessionRepository sessions;
   @Autowired SessionExpiryService expiry;
   @Autowired SessionExpiryScheduler cleanup;
-  @Autowired io.github.kalpak44.workspacedai.api.settings.SettingsService settings;
+  @Autowired SettingsService settings;
 
   UUID workspace;
 
@@ -45,8 +47,7 @@ class SessionWithoutHarnessTest {
         sessions.save(
             new WorkspaceSessionEntity(
                 UUID.randomUUID(), workspace, TestUsers.ADMIN, "/p", "ses_1"));
-    settings.setSessionTtl(
-        workspace, new io.github.kalpak44.workspacedai.api.settings.SessionTtlSettings(true, 1));
+    settings.setSessionTtl(workspace, new SessionTtlSettings(true, 1));
     assertThat(expiry.candidates(workspace)).isEmpty();
     assertThat(expiry.expire(stored.getId())).isFalse();
     cleanup.cleanup();
@@ -61,9 +62,11 @@ class SessionWithoutHarnessTest {
         sessions.save(
             new WorkspaceSessionEntity(
                 UUID.randomUUID(), workspace, TestUsers.ADMIN, "/p", "ses_1"));
-    assertThatThrownBy(() -> service.send(workspace, stored.getId(), "hi"))
+    var entityId = stored.getId();
+    assertThatThrownBy(() -> service.send(workspace, entityId, "hi"))
         .isInstanceOf(HarnessUnavailableException.class);
-    assertThatThrownBy(() -> service.target(workspace, stored.getId()))
+    var entityId2 = stored.getId();
+    assertThatThrownBy(() -> service.target(workspace, entityId2))
         .isInstanceOf(HarnessUnavailableException.class);
   }
 

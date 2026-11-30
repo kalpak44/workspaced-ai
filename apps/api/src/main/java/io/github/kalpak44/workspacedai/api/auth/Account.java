@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @Schema(description = "The signed-in user's account, its profile read from Auth0")
@@ -20,7 +21,7 @@ public record Account(
     @Schema(description = "Where the guided tour is; null while no tour is under way")
         TourProgress tour,
     MailPreferences mail,
-    java.math.BigDecimal aiUsageWarningPercent) {
+    BigDecimal aiUsageWarningPercent) {
 
   static Account of(UserEntity user, Auth0Users.Profile profile) {
     return new Account(

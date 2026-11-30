@@ -130,7 +130,8 @@ class HttpVmManagerClientTest {
   @Test
   void tellsAnUnavailableVmManagerFromAFailedOne() {
     fake.status = 503;
-    assertThatThrownBy(() -> client(fake.url()).harness(vm))
+    var client2 = client(fake.url());
+    assertThatThrownBy(() -> client2.harness(vm))
         .isInstanceOf(VmManagerException.Unavailable.class)
         .hasMessageContaining("harness");
   }
@@ -139,6 +140,7 @@ class HttpVmManagerClientTest {
   void failsWhenItCannotBeReached() {
     var url = fake.url();
     fake.close();
-    assertThatThrownBy(() -> client(url).ready(vm)).isInstanceOf(VmManagerException.class);
+    var client3 = client(url);
+    assertThatThrownBy(() -> client3.ready(vm)).isInstanceOf(VmManagerException.class);
   }
 }

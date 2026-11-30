@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.api.session;
 
+import io.github.kalpak44.workspacedai.api.auth.AiUsage;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.harness.HarnessSession;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
@@ -24,14 +25,14 @@ public class SessionExpiryService {
   private final WorkspaceSessionRepository sessions;
   private final WorkspaceRuntime runtime;
   private final Harness harness;
-  private final io.github.kalpak44.workspacedai.api.auth.AiUsage usage;
+  private final AiUsage usage;
 
   public SessionExpiryService(
       WorkspaceRepository workspaces,
       WorkspaceSessionRepository sessions,
       WorkspaceRuntime runtime,
       Harness harness,
-      io.github.kalpak44.workspacedai.api.auth.AiUsage usage) {
+      AiUsage usage) {
     this.usage = usage;
     this.workspaces = workspaces;
     this.sessions = sessions;

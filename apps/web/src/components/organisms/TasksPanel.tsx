@@ -22,7 +22,6 @@ const PROMPT_EXAMPLE = `For example:
 
 Check the open pull requests in ~/project and summarise what each one changes.`;
 
-
 /**
  * The workspace's scheduled tasks: a cron expression, its time zone and the prompt to run. Edits
  * are kept per task until saved, so switching between tasks loses nothing.
@@ -64,13 +63,19 @@ export function TasksPanel({ workspaceId, timeZone }: Props) {
 
   const task = tasks.find((candidate) => candidate.name === selected) ?? null;
   const draft: TaskContent | null = task ? (drafts[task.name] ?? { cron: task.cron, timeZone: task.timeZone, prompt: task.prompt }) : null;
-  const changed = task !== null && draft !== null && (draft.cron !== task.cron || draft.timeZone !== task.timeZone || draft.prompt !== task.prompt);
+  const changed = taskChanged(task, draft);
   const scheduleError = draft ? cronError(draft.cron) : null;
   const zoneError = draft && !validTimeZone(draft.timeZone) ? "Use a time zone such as Europe/Sofia." : null;
-  const nameError =
-    newName === null || newName === "" || TASK_NAME.test(newName)
-      ? tasks.some((candidate) => candidate.name === newName) ? "There is a task with this name already." : null
-      : "Use up to 63 letters, digits, - and _, starting with a letter or digit.";
+  let nameError: string | null;
+  if (newName === null || newName === "" || TASK_NAME.test(newName)) {
+    if (tasks.some((candidate) => candidate.name === newName)) {
+      nameError = "There is a task with this name already.";
+    } else {
+      nameError = null;
+    }
+  } else {
+    nameError = "Use up to 63 letters, digits, - and _, starting with a letter or digit.";
+  }
 
   function edit(change: Partial<TaskContent>) {
     if (!task || !draft) return;
@@ -178,7 +183,7 @@ export function TasksPanel({ workspaceId, timeZone }: Props) {
           ) : (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">No tasks yet. Add one with New task.</p>
           )}
-          <p role="status" className="min-h-5 text-sm text-zinc-500 dark:text-zinc-400">{notice}</p>
+          <output className="block min-h-5 text-sm text-zinc-500 dark:text-zinc-400">{notice}</output>
         </div>
       </div>
       {deleteTarget !== null && (
@@ -189,4 +194,8 @@ export function TasksPanel({ workspaceId, timeZone }: Props) {
       )}
     </SettingsSection>
   );
+}
+
+function taskChanged(task: TaskContent | null, draft: TaskContent | null): boolean {
+  return task !== null && draft !== null && (draft.cron !== task.cron || draft.timeZone !== task.timeZone || draft.prompt !== task.prompt);
 }

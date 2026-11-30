@@ -45,7 +45,7 @@ public class FakeVmManager implements AutoCloseable {
   }
 
   private void vms(HttpExchange exchange) throws IOException {
-    // /api/v1/vms/{id}/{route}
+    // Parse the VM id and action from the request route.
     var parts = exchange.getRequestURI().getPath().split("/");
     var id = UUID.fromString(parts[4]);
     var route = parts[5];

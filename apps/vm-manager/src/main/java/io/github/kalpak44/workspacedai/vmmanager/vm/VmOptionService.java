@@ -6,7 +6,6 @@ import io.github.kalpak44.workspacedai.vmmanager.hetzner.ServerType;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -26,7 +25,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class VmOptionService {
 
-  private static final Logger log = LoggerFactory.getLogger(VmOptionService.class);
+  static final Logger log = LoggerFactory.getLogger(VmOptionService.class);
 
   // Capacity comes and goes within minutes, and every create screen would otherwise call Hetzner.
   static final Duration CACHE_FOR = Duration.ofMinutes(1);
@@ -35,13 +34,13 @@ public class VmOptionService {
   static final String IPV4 = "ipv4";
 
   // Every VM boots from one snapshot, which only runs on this architecture.
-  private static final String ARCHITECTURE = "x86";
+  static final String ARCHITECTURE = "x86";
 
   private final VmProperties properties;
   private final HetznerProperties hetznerProperties;
   private final HetznerClient hetzner;
   private final Clock clock;
-  private final AtomicReference<Snapshot> snapshot = new AtomicReference<>();
+  private final AtomicReference<VmOptionServiceSnapshot> snapshot = new AtomicReference<>();
 
   public VmOptionService(
       VmProperties properties,
@@ -65,7 +64,7 @@ public class VmOptionService {
       return current.options();
     }
     var options = fetch();
-    snapshot.set(new Snapshot(options, now));
+    snapshot.set(new VmOptionServiceSnapshot(options, now));
     return options;
   }
 
@@ -115,24 +114,23 @@ public class VmOptionService {
       var net = costs.stream().map(VmCost::monthlyNet).reduce(BigDecimal.ZERO, BigDecimal::add);
       var gross = costs.stream().map(VmCost::monthlyGross).reduce(BigDecimal.ZERO, BigDecimal::add);
       var recommended = properties.recommends(type.name());
-      if (!(recommended || standIn(type, gross, floor))) {
-        continue;
+      if (recommended || standIn(type, gross, floor)) {
+        options.add(
+            new VmOption(
+                type.name(),
+                type.name().equals(properties.defaultServerType()),
+                type.cores(),
+                type.memoryGb(),
+                type.diskGb(),
+                type.cpuType(),
+                type.architecture(),
+                location,
+                net,
+                gross,
+                recommended,
+                type.availableIn(location),
+                List.copyOf(costs)));
       }
-      options.add(
-          new VmOption(
-              type.name(),
-              type.name().equals(properties.defaultServerType()),
-              type.cores(),
-              type.memoryGb(),
-              type.diskGb(),
-              type.cpuType(),
-              type.architecture(),
-              location,
-              net,
-              gross,
-              recommended,
-              type.availableIn(location),
-              List.copyOf(costs)));
     }
     for (var name : properties.serverTypes()) {
       if (options.stream().noneMatch(option -> option.serverType().equals(name))) {
@@ -148,6 +146,4 @@ public class VmOptionService {
         && type.memoryGb() >= memoryFloor
         && monthlyGross.compareTo(properties.maxMonthlyGross()) <= 0;
   }
-
-  private record Snapshot(List<VmOption> options, Instant takenAt) {}
 }

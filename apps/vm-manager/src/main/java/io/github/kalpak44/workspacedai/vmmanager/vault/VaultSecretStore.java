@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.vault;
 
+import static io.github.kalpak44.workspacedai.vmmanager.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.vmmanager.vm.SecretStore;
 import java.io.IOException;
 import java.net.URI;
@@ -28,8 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class VaultSecretStore implements SecretStore {
 
-  // Each attempt loses only to a write that landed in between, so a few always suffice.
-  private static final int ATTEMPTS = 5;
+  // Each attempt loses only to a White that landed in between, so a few always suffice.
+  static final int ATTEMPTS = 5;
 
   private final VaultProperties properties;
   private final JsonMapper json;
@@ -90,7 +92,7 @@ public class VaultSecretStore implements SecretStore {
   }
 
   private String path(UUID vmId, Entry entry) {
-    var path = properties.prefix() + "/" + vmId;
+    var path = String.join("/", properties.prefix(), vmId.toString());
     return switch (entry) {
       case SECRETS -> path;
       case SYSTEM -> path + "/system";
@@ -107,10 +109,10 @@ public class VaultSecretStore implements SecretStore {
     }
   }
 
-  private Stored read(String path) {
+  private VaultSecretStoreStored read(String path) {
     var response = send("GET", "/data/", path, null);
     if (response.statusCode() == 404) {
-      return new Stored(Map.of(), 0);
+      return new VaultSecretStoreStored(Map.of(), 0);
     }
     if (response.statusCode() != 200) {
       throw failed(response);
@@ -121,10 +123,11 @@ public class VaultSecretStore implements SecretStore {
         .path("data")
         .properties()
         .forEach(e -> data.put(e.getKey(), e.getValue().asString()));
-    return new Stored(data, body.path("data").path("metadata").path("version").asInt());
+    return new VaultSecretStoreStored(
+        data, body.path("data").path("metadata").path("version").asInt());
   }
 
-  private static boolean casMismatch(HttpResponse<String> response) {
+  static boolean casMismatch(HttpResponse<String> response) {
     return response.statusCode() == 400 && response.body().contains("check-and-set");
   }
 
@@ -171,7 +174,7 @@ public class VaultSecretStore implements SecretStore {
   }
 
   private HttpResponse<String> call(String method, String path, String body, String vaultToken) {
-    var base = properties.url().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(properties.url().toString());
     var request =
         HttpRequest.newBuilder(URI.create(base + path))
             .header("Accept", "application/json")
@@ -206,7 +209,7 @@ public class VaultSecretStore implements SecretStore {
   }
 
   // The path only: Vault's error bodies never carry a value, but the request body would.
-  private static VaultException failed(HttpResponse<String> response) {
+  static VaultException failed(HttpResponse<String> response) {
     return new VaultException(
         "Vault answered "
             + response.statusCode()
@@ -214,14 +217,5 @@ public class VaultSecretStore implements SecretStore {
             + response.request().method()
             + " "
             + response.request().uri().getPath());
-  }
-
-  private record Stored(Map<String, String> data, int version) {
-
-    // Names only, so a stray log line cannot carry a value.
-    @Override
-    public String toString() {
-      return "Stored[names=" + data.keySet() + ", version=" + version + "]";
-    }
   }
 }

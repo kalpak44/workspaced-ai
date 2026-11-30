@@ -12,6 +12,7 @@ import io.github.kalpak44.workspacedai.api.auth.MailPreferences;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.billing.BillingFixtures;
 import io.github.kalpak44.workspacedai.api.mail.Mailer;
+import io.github.kalpak44.workspacedai.api.mail.MailerMail;
 import io.github.kalpak44.workspacedai.api.notification.Notification;
 import io.github.kalpak44.workspacedai.api.notification.NotificationService;
 import jakarta.persistence.EntityManager;
@@ -177,9 +178,9 @@ class LifecycleMailTest {
     var address = subject.substring(subject.indexOf('|') + 1);
     return mockingDetails(mailer).getInvocations().stream()
         .filter(invocation -> invocation.getMethod().getName().equals("send"))
-        .map(invocation -> (Mailer.Mail) invocation.getArgument(0))
+        .map(invocation -> (MailerMail) invocation.getArgument(0))
         .filter(mail -> mail.to().stream().anyMatch(to -> to.email().equals(address)))
-        .map(Mailer.Mail::subject)
+        .map(MailerMail::subject)
         .toList();
   }
 }

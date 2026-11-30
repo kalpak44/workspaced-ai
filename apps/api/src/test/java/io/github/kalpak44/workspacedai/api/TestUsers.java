@@ -36,8 +36,8 @@ public final class TestUsers {
 
   private TestUsers() {}
 
-  /** The Authorization header value for admin, on whichever test server listens on that port. */
-  public static String bearer(int port) {
+  /** The Authorization header value for the test admin. */
+  public static String adminBearer() {
     return "Bearer " + token(ADMIN, subject(ADMIN_EMAIL));
   }
 

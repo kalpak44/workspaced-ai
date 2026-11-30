@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -13,6 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.assertj.core.groups.Tuple;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,7 +42,8 @@ class OpenCodeHarnessTest {
   @Test
   void defersUsageWhenUpstreamRepeatsAPaginationCursor() {
     opencode.messageResponse = "{\"data\":[],\"cursor\":{\"next\":\"repeated\"}}";
-    assertThatThrownBy(() -> harness.usageHistory(opencode.endpoint(), FakeOpenCode.SESSION))
+    var endpoint2 = opencode.endpoint();
+    assertThatThrownBy(() -> harness.usageHistory(endpoint2, FakeOpenCode.SESSION))
         .isInstanceOf(HarnessUnavailableException.class)
         .hasMessageContaining("converge");
   }
@@ -150,7 +154,7 @@ class OpenCodeHarnessTest {
               assertThat(session.directory()).isEqualTo(DIRECTORY);
               assertThat(session.createdAt()).isNotNull();
               assertThat(session.updatedAt())
-                  .isEqualTo(java.time.Instant.ofEpochMilli(opencode.sessionUpdatedAt));
+                  .isEqualTo(Instant.ofEpochMilli(opencode.sessionUpdatedAt));
             });
   }
 
@@ -228,9 +232,11 @@ class OpenCodeHarnessTest {
 
   @Test
   void reportsAServiceThatRefusesFailsOrIsNotThere() {
-    assertThatThrownBy(() -> harness.createSession(opencode.wrongPassword(), DIRECTORY, null))
+    var wrongPassword2 = opencode.wrongPassword();
+    assertThatThrownBy(() -> harness.createSession(wrongPassword2, DIRECTORY, null))
         .isInstanceOf(HarnessUnavailableException.class);
-    assertThatThrownBy(() -> harness.messages(opencode.endpoint(), DIRECTORY, "broken"))
+    var endpoint3 = opencode.endpoint();
+    assertThatThrownBy(() -> harness.messages(endpoint3, DIRECTORY, "broken"))
         .isInstanceOf(HarnessUnavailableException.class)
         .hasMessageContaining("500");
     var nowhere = new HarnessEndpoint(URI.create("http://localhost:1"), "pw");
@@ -319,10 +325,7 @@ class OpenCodeHarnessTest {
     var events = new CopyOnWriteArrayList<HarnessEventEnvelope>();
     var ended = new CountDownLatch(1);
     var stream = harness.stream(opencode.endpoint(), events::add, ended::countDown);
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (events.isEmpty() && System.nanoTime() < deadline) {
-      Thread.sleep(10);
-    }
+    Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> !events.isEmpty());
     assertThat(events)
         .singleElement()
         .extracting(HarnessEventEnvelope::event)
@@ -401,7 +404,8 @@ class OpenCodeHarnessTest {
         .contains(Tuple.tuple("DELETE", "/api/debug/location"));
 
     opencode.shellExit = 1;
-    assertThatThrownBy(() -> harness.createDirectory(opencode.endpoint(), folder))
+    var endpoint4 = opencode.endpoint();
+    assertThatThrownBy(() -> harness.createDirectory(endpoint4, folder))
         .isInstanceOf(HarnessUnavailableException.class);
   }
 
@@ -417,7 +421,8 @@ class OpenCodeHarnessTest {
             Harness.SESSIONS_ROOT + "/a/b",
             Harness.SESSIONS_ROOT + "/../project",
             "sessions/a")) {
-      assertThatThrownBy(() -> harness.removeDirectory(opencode.endpoint(), outside))
+      var endpoint5 = opencode.endpoint();
+      assertThatThrownBy(() -> harness.removeDirectory(endpoint5, outside))
           .as(outside)
           .isInstanceOf(IllegalArgumentException.class);
     }
@@ -427,8 +432,8 @@ class OpenCodeHarnessTest {
   @Test
   void neverPrintsThePassword() {
     assertThat(opencode.endpoint().toString()).doesNotContain(FakeOpenCode.PASSWORD + "]");
-    assertThat(new HarnessEndpoint(URI.create("http://h:1"), "secret").toString())
-        .isEqualTo("HarnessEndpoint[http://h:1]");
+    assertThat(new HarnessEndpoint(URI.create("http://h:1"), "secret"))
+        .hasToString("HarnessEndpoint[http://h:1]");
   }
 
   @Test

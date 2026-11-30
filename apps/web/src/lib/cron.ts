@@ -15,7 +15,10 @@ function value(text: string, field: (typeof FIELDS)[number]): number | null {
     return number >= field.min && number <= field.max ? number : null;
   }
   const index = "names" in field ? (field.names as readonly string[]).indexOf(text.toUpperCase()) : -1;
-  return index < 0 ? null : index + (field.name === "month" ? 1 : 0);
+  if (index < 0) {
+    return null;
+  }
+  return index + (field.name === "month" ? 1 : 0);
 }
 
 function validPart(part: string, field: (typeof FIELDS)[number]): boolean {

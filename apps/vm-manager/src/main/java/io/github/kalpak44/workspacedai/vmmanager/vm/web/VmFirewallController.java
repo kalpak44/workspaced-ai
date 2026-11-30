@@ -2,6 +2,7 @@ package io.github.kalpak44.workspacedai.vmmanager.vm.web;
 
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FirewallRule;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmFirewallService;
+import io.github.kalpak44.workspacedai.vmmanager.vm.VmFirewallServiceSnapshot;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.FirewallRuleDto;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmFirewallDto;
 import java.util.UUID;
@@ -36,7 +37,7 @@ public class VmFirewallController implements VmFirewallApi {
     return ResponseEntity.ok(toDto(service.snapshot(id)));
   }
 
-  private static VmFirewallDto toDto(VmFirewallService.Snapshot snapshot) {
+  private static VmFirewallDto toDto(VmFirewallServiceSnapshot snapshot) {
     return new VmFirewallDto(
         snapshot.rules().stream()
             .map(r -> new FirewallRuleDto(r.protocol(), r.port(), r.sourceIps(), r.description()))

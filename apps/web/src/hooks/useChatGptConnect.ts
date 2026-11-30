@@ -13,15 +13,28 @@ export function useChatGptConnect(workspaceId: string, onConnected: (connectorId
   const pendingAttempt = useRef(attempt);
   pendingAttempt.current = attempt;
   const active = useRef(true);
-  useEffect(() => { active.current = true; return () => {
-    active.current = false;
-    if (pendingAttempt.current) void cancelChatGpt(workspaceId,pendingAttempt.current.id).catch(() => undefined);
-  }; }, [workspaceId]);
+  useEffect(() => {
+    active.current = true; return () => {
+      active.current = false;
+      if (pendingAttempt.current) void cancelChatGpt(workspaceId, pendingAttempt.current.id).catch(() => undefined);
+    };
+  }, [workspaceId]);
 
   useEffect(() => {
     if (!attempt) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
+    const activate = async (connectorId: string) => {
+      setBusy(true);
+      try {
+        await selectAiConnector(workspaceId, connectorId);
+        if (cancelled) return;
+        const restartRequired = await latest.current(connectorId);
+        if (!cancelled) setNotice(restartRequired === false ? "ChatGPT connected. Your workspace is ready to chat." : "ChatGPT connected. Restart the workspace to activate this profile.");
+      } catch {
+        if (!cancelled) setError("ChatGPT was saved. Select it in Saved connector to finish applying this connection.");
+      } finally { if (!cancelled) { setBusy(false); setAttempt(null); } }
+    };
     const read = async () => {
       if (Date.parse(attempt.expiresAt) <= Date.now()) {
         setAttempt(null); setError("ChatGPT sign-in expired. Please connect again."); return;
@@ -31,15 +44,7 @@ export function useChatGptConnect(workspaceId: string, onConnected: (connectorId
         if (cancelled) return;
         setError("");
         if (result.status === "complete" && result.connectorId) {
-          setBusy(true);
-          try {
-            await selectAiConnector(workspaceId, result.connectorId);
-            if (cancelled) return;
-            const restartRequired = await latest.current(result.connectorId);
-            if (!cancelled) setNotice(restartRequired === false ? "ChatGPT connected. Your workspace is ready to chat." : "ChatGPT connected. Restart the workspace to activate this profile.");
-          } catch {
-            if (!cancelled) setError("ChatGPT was saved. Select it in Saved connector to finish applying this connection.");
-          } finally { if (!cancelled) { setBusy(false); setAttempt(null); } }
+          await activate(result.connectorId);
           return;
         }
         if (result.status !== "pending") {

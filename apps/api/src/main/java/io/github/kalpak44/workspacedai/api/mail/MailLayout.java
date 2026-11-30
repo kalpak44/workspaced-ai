@@ -1,6 +1,5 @@
 package io.github.kalpak44.workspacedai.api.mail;
 
-import io.github.kalpak44.workspacedai.api.mail.Mailer.InlineImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -19,7 +18,7 @@ import org.springframework.web.util.HtmlUtils;
 public class MailLayout {
 
   private final String template;
-  private final InlineImage logo;
+  private final MailerInlineImage logo;
   private final Clock clock;
 
   @Autowired
@@ -30,10 +29,10 @@ public class MailLayout {
   MailLayout(Clock clock) {
     this.clock = clock;
     this.template = read("mail/layout.html");
-    this.logo = new InlineImage("logo", "image/png", "logo.png", bytes("mail/logo.png"));
+    this.logo = new MailerInlineImage("logo", "image/png", "logo.png", bytes("mail/logo.png"));
   }
 
-  public InlineImage logo() {
+  public MailerInlineImage logo() {
     return logo;
   }
 

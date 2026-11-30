@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.collaborator;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.api.auth.Auth0Users;
 import io.github.kalpak44.workspacedai.api.auth.AuthProperties;
 import io.github.kalpak44.workspacedai.api.auth.UserEntity;
@@ -53,6 +55,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class CollaboratorService {
+  static final String NO_WORKSPACE_PREFIX = "no workspace ";
 
   static final Duration VALID_FOR = Duration.ofHours(24);
   // Besides the owner. An open invitation holds a seat, so accepting can never go past it.
@@ -63,15 +66,14 @@ public class CollaboratorService {
   static final int MAX_MAILS_PER_DAY = 50;
   // Auth0's Management API is rate limited; addresses almost never change.
   static final Duration EMAIL_TTL = Duration.ofMinutes(10);
-  private static final int MAX_CACHED_EMAILS = 10_000;
+  static final int MAX_CACHED_EMAILS = 10_000;
 
-  private static final Logger LOG = LoggerFactory.getLogger(CollaboratorService.class);
-  private static final SecureRandom RANDOM = new SecureRandom();
-  private static final String MARKDOWN = "\\`*_[]<>~|!";
+  static final Logger LOG = LoggerFactory.getLogger(CollaboratorService.class);
+  static final SecureRandom RANDOM = new SecureRandom();
+  static final String MARKDOWN = "\\`*_[]<>~|!";
 
-  private record CachedEmail(String email, Instant at) {}
-
-  private final Map<String, CachedEmail> cachedEmails = new ConcurrentHashMap<>();
+  private final Map<String, CollaboratorServiceCachedEmail> cachedEmails =
+      new ConcurrentHashMap<>();
 
   private final CollaboratorRepository collaborators;
   private final InvitationRepository invitations;
@@ -115,7 +117,7 @@ public class CollaboratorService {
     var rows =
         transactions.execute(
             _ ->
-                new Rows(
+                new CollaboratorServiceRows(
                     workspace(workspaceId).getOwnerId(),
                     collaborators.findAllByWorkspaceIdOrderByJoinedAtAscUserIdAsc(workspaceId),
                     invitations.findAllByWorkspaceIdAndExpiresAtAfterOrderByCreatedAtAscIdAsc(
@@ -186,58 +188,7 @@ public class CollaboratorService {
     }
     var code = newCode();
     var now = Instant.now();
-    var sent =
-        transactions.execute(
-            _ -> {
-              // Serializes the inviter's mail, so the daily cap holds across workspaces.
-              users.findLockedById(inviter).orElseThrow();
-              if (invitations.countMailsSince(inviter, now.minus(Duration.ofDays(1)))
-                  >= MAX_MAILS_PER_DAY) {
-                throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "you can send at most " + MAX_MAILS_PER_DAY + " invitations a day");
-              }
-              // Serializes invitations into one workspace, so the caps hold.
-              var workspace =
-                  workspaces
-                      .findLockedById(workspaceId)
-                      .orElseThrow(() -> notFound("no workspace " + workspaceId));
-              // A free demo is its owner's trial; it is shared only once kept as a paid one.
-              if (workspace.isDemo()) {
-                throw new ResponseStatusException(
-                    HttpStatus.CONFLICT, "a demo workspace cannot be shared");
-              }
-              var invitation =
-                  invitations
-                      .findByWorkspaceIdAndEmailHash(workspaceId, emailHash(address))
-                      .orElse(null);
-              if (invitation != null
-                  && invitation.getExpiresAt().isAfter(now)
-                  && invitation.getCreatedAt().plus(RESEND_AFTER).isAfter(now)) {
-                throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS, "that address was invited a moment ago");
-              }
-              // Reinviting an address reuses its seat rather than taking another.
-              var reused = invitation != null && invitation.getExpiresAt().isAfter(now) ? 1 : 0;
-              if (collaborators.countByWorkspaceId(workspaceId)
-                      + invitations.countByWorkspaceIdAndExpiresAtAfter(workspaceId, now)
-                      - reused
-                  >= MAX_COLLABORATORS) {
-                throw full();
-              }
-              if (invitation == null) {
-                invitation = new InvitationEntity(workspaceId, emailHash(address));
-              }
-              invitation.reissue(sha256(code), inviter, now, now.plus(VALID_FOR));
-              invitations.recordMail(inviter, now);
-              // Named in the mail as the inviter calls it, which only they may have chosen.
-              var name =
-                  collaborators
-                      .findByWorkspaceIdAndUserId(workspaceId, inviter)
-                      .map(CollaboratorEntity::getName)
-                      .orElse(workspace.getName());
-              return new Sent(invitations.saveAndFlush(invitation), name);
-            });
+    var sent = transactions.execute(_ -> storeInvitation(workspaceId, inviter, address, code, now));
     try {
       mail.notify(
           List.of(address),
@@ -298,7 +249,7 @@ public class CollaboratorService {
           var workspace =
               workspaces
                   .findLockedById(workspaceId)
-                  .orElseThrow(() -> notFound("no workspace " + workspaceId));
+                  .orElseThrow(() -> notFound(NO_WORKSPACE_PREFIX + workspaceId));
           var owner = workspace.getOwnerId();
           var joins =
               !owner.equals(userId)
@@ -380,7 +331,7 @@ public class CollaboratorService {
   }
 
   private WorkspaceEntity workspace(UUID id) {
-    return workspaces.findById(id).orElseThrow(() -> notFound("no workspace " + id));
+    return workspaces.findById(id).orElseThrow(() -> notFound(NO_WORKSPACE_PREFIX + id));
   }
 
   /**
@@ -422,11 +373,11 @@ public class CollaboratorService {
     if (cachedEmails.size() >= MAX_CACHED_EMAILS) {
       cachedEmails.clear();
     }
-    cachedEmails.put(subject, new CachedEmail(email, now));
+    cachedEmails.put(subject, new CollaboratorServiceCachedEmail(email, now));
   }
 
   private String invitationText(String inviter, String workspace, String code) {
-    var link = properties.appUrl().replaceAll("/+$", "") + "/invitation#" + code;
+    var link = withoutTrailingSlashes(properties.appUrl()) + "/invitation#" + code;
     return """
         %s invited you to collaborate on the workspace **%s** on workspaced.
 
@@ -476,7 +427,7 @@ public class CollaboratorService {
     }
   }
 
-  private static String sha256(String text) {
+  static String sha256(String text) {
     try {
       return HexFormat.of()
           .formatHex(
@@ -486,17 +437,17 @@ public class CollaboratorService {
     }
   }
 
-  private static String newCode() {
+  static String newCode() {
     var bytes = new byte[32];
     RANDOM.nextBytes(bytes);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 
-  private static ResponseStatusException notFound(String reason) {
+  static ResponseStatusException notFound(String reason) {
     return new ResponseStatusException(HttpStatus.NOT_FOUND, reason);
   }
 
-  private static ResponseStatusException full() {
+  static ResponseStatusException full() {
     return new ResponseStatusException(
         HttpStatus.CONFLICT,
         "a workspace can have at most "
@@ -504,13 +455,57 @@ public class CollaboratorService {
             + " collaborators, open invitations included");
   }
 
-  private static ResponseStatusException onlyOwner() {
+  static ResponseStatusException onlyOwner() {
     return new ResponseStatusException(
         HttpStatus.FORBIDDEN, "only the workspace's owner can do that");
   }
 
-  private record Rows(
-      UUID owner, List<CollaboratorEntity> collaborators, List<InvitationEntity> invitations) {}
+  private CollaboratorServiceSent storeInvitation(
+      UUID workspaceId, UUID inviter, String address, String code, Instant now) {
 
-  private record Sent(InvitationEntity invitation, String workspaceName) {}
+    // Serializes the inviter's mail, so the daily cap holds across workspaces.
+    users.findLockedById(inviter).orElseThrow();
+    if (invitations.countMailsSince(inviter, now.minus(Duration.ofDays(1))) >= MAX_MAILS_PER_DAY) {
+      throw new ResponseStatusException(
+          HttpStatus.TOO_MANY_REQUESTS,
+          "you can send at most " + MAX_MAILS_PER_DAY + " invitations a day");
+    }
+    // Serializes invitations into one workspace, so the caps hold.
+    var workspace =
+        workspaces
+            .findLockedById(workspaceId)
+            .orElseThrow(() -> notFound(NO_WORKSPACE_PREFIX + workspaceId));
+    // A free demo is its owner's trial; it is shared only once kept as a paid one.
+    if (workspace.isDemo()) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "a demo workspace cannot be shared");
+    }
+    var invitation =
+        invitations.findByWorkspaceIdAndEmailHash(workspaceId, emailHash(address)).orElse(null);
+    if (invitation != null
+        && invitation.getExpiresAt().isAfter(now)
+        && invitation.getCreatedAt().plus(RESEND_AFTER).isAfter(now)) {
+      throw new ResponseStatusException(
+          HttpStatus.TOO_MANY_REQUESTS, "that address was invited a moment ago");
+    }
+    // Reinviting an address reuses its seat rather than taking another.
+    var reused = invitation != null && invitation.getExpiresAt().isAfter(now) ? 1 : 0;
+    if (collaborators.countByWorkspaceId(workspaceId)
+            + invitations.countByWorkspaceIdAndExpiresAtAfter(workspaceId, now)
+            - reused
+        >= MAX_COLLABORATORS) {
+      throw full();
+    }
+    if (invitation == null) {
+      invitation = new InvitationEntity(workspaceId, emailHash(address));
+    }
+    invitation.reissue(sha256(code), inviter, now, now.plus(VALID_FOR));
+    invitations.recordMail(inviter, now);
+    // Named in the mail as the inviter calls it, which only they may have chosen.
+    var name =
+        collaborators
+            .findByWorkspaceIdAndUserId(workspaceId, inviter)
+            .map(CollaboratorEntity::getName)
+            .orElse(workspace.getName());
+    return new CollaboratorServiceSent(invitations.saveAndFlush(invitation), name);
+  }
 }

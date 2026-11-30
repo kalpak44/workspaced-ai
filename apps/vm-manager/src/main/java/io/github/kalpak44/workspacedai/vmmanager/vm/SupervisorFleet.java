@@ -3,6 +3,7 @@ package io.github.kalpak44.workspacedai.vmmanager.vm;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 /** Central fleet logs and periodic alerts; retained locally on each VM as journal.json too. */
 @Component
 public class SupervisorFleet {
+  private static final String FAILED = "failed";
   private static final Logger log = LoggerFactory.getLogger(SupervisorFleet.class);
   private final ConcurrentHashMap<UUID, SupervisorReport> reports = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<UUID, Instant> restarting = new ConcurrentHashMap<>();
@@ -40,7 +42,7 @@ public class SupervisorFleet {
         report.state(),
         report.time(),
         report.failure());
-    if ("failed".equals(report.state()) || "rolled_back".equals(report.state())) {
+    if (FAILED.equals(report.state()) || "rolled_back".equals(report.state())) {
       log.warn(
           "supervisor_update_failed vmId={} installed={} desired={} reason={}",
           id,
@@ -62,15 +64,14 @@ public class SupervisorFleet {
       boolean behind =
           desired != null && (report == null || !desired.version().equals(report.installed()));
       boolean failed =
-          report != null
-              && ("failed".equals(report.state()) || "rolled_back".equals(report.state()));
+          report != null && (FAILED.equals(report.state()) || "rolled_back".equals(report.state()));
       var since = restarting.get(vm.id());
       boolean stalled =
           vm.status() == VmStatus.RESTARTING
               && since != null
               && Duration.between(since, now).toMinutes() >= 15;
       appendMetric(output, "behind", vm.id(), behind);
-      appendMetric(output, "failed", vm.id(), failed);
+      appendMetric(output, FAILED, vm.id(), failed);
       appendMetric(output, "restart_stalled", vm.id(), stalled);
     }
     return output.toString();
@@ -92,31 +93,35 @@ public class SupervisorFleet {
     var now = clock.instant();
     // Allow inventory and the first heartbeat to recover after control-plane restart.
     if (Duration.between(started, now).toMinutes() < 15) return;
-    var live = new java.util.HashSet<UUID>();
+    var live = new HashSet<UUID>();
     for (var vm : vms.list(Optional.empty())) {
       live.add(vm.id());
       if (vm.status() == VmStatus.STOPPED) {
         restarting.remove(vm.id());
         continue;
       }
-      var desired = properties.forVm(vm.id());
-      var report = reports.get(vm.id());
-      if (desired != null && (report == null || !desired.version().equals(report.installed()))) {
-        log.warn(
-            "supervisor_version_behind vmId={} installed={} desired={}",
-            vm.id(),
-            report == null ? "unknown" : report.installed(),
-            desired.version());
-      }
-      if (vm.status() == VmStatus.RESTARTING) {
-        var since = restarting.computeIfAbsent(vm.id(), id -> now);
-        if (Duration.between(since, now).toMinutes() >= 15)
-          log.warn("supervisor_restart_stalled vmId={}", vm.id());
-      } else {
-        restarting.remove(vm.id());
-      }
+      alert(vm, now);
     }
     reports.keySet().retainAll(live);
     restarting.keySet().retainAll(live);
+  }
+
+  private void alert(Vm vm, Instant now) {
+    var desired = properties.forVm(vm.id());
+    var report = reports.get(vm.id());
+    if (desired != null && (report == null || !desired.version().equals(report.installed()))) {
+      log.warn(
+          "supervisor_version_behind vmId={} installed={} desired={}",
+          vm.id(),
+          report == null ? "unknown" : report.installed(),
+          desired.version());
+    }
+    if (vm.status() == VmStatus.RESTARTING) {
+      var since = restarting.computeIfAbsent(vm.id(), id -> now);
+      if (Duration.between(since, now).toMinutes() >= 15)
+        log.warn("supervisor_restart_stalled vmId={}", vm.id());
+    } else {
+      restarting.remove(vm.id());
+    }
   }
 }

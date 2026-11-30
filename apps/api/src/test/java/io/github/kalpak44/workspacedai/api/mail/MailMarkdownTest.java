@@ -12,8 +12,20 @@ class MailMarkdownTest {
   void formatsWhatTheEditorWritesWithInlineStyles() {
     var html =
         markdown.html(
-            "## Welcome\n\nHi **Ada**,\nyour *workspace* is ~~down~~ up.\n\n- one\n- two\n\n"
-                + "| Plan | Price |\n| --- | --- |\n| Small | 5 |\n\n[Open it](https://ai.workspaced.online)");
+            """
+        ## Welcome
+
+        Hi **Ada**,
+        your *workspace* is ~~down~~ up.
+
+        - one
+        - two
+
+        | Plan | Price |
+        | --- | --- |
+        | Small | 5 |
+
+        [Open it](https://ai.workspaced.online)""");
     assertThat(html)
         .contains("<h2 style=\"margin:24px 0 12px;")
         .contains(">Welcome</h2>")

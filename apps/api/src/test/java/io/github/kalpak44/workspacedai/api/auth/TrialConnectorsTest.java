@@ -13,9 +13,11 @@ import io.github.kalpak44.workspacedai.api.provider.OpenRouterManagement;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,7 +67,7 @@ class TrialConnectorsTest {
                     .build()));
   }
 
-  @org.junit.jupiter.api.AfterEach
+  @AfterEach
   void clear() {
     SecurityContextHolder.clearContext();
   }
@@ -80,7 +82,8 @@ class TrialConnectorsTest {
         .first()
         .satisfies(connector -> assertThat(connector.trial()).isTrue());
     verify(management).createTrial(owner);
-    assertThatThrownBy(() -> service.delete(first.getId()))
+    var entityId = first.getId();
+    assertThatThrownBy(() -> service.delete(entityId))
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
@@ -125,7 +128,7 @@ class TrialConnectorsTest {
     for (var alias : aliases) {
       assertThat(alias.isDemoAvailable()).isFalse();
       assertThat(trials.ensure(alias.getId())).isEmpty();
-      assertThat(users.claimDemo(alias.getId(), java.time.Instant.now())).isZero();
+      assertThat(users.claimDemo(alias.getId(), Instant.now())).isZero();
     }
     // The first account keeps its trial on every later sign-in.
     auth.signIn(
@@ -172,7 +175,7 @@ class TrialConnectorsTest {
 
   @Test
   void refusesImplicitTrialFallbackForEveryReferencingWorkspace() {
-    var trial = trials.ensure(owner).orElseThrow();
+    trials.ensure(owner).orElseThrow();
     var personal =
         connectors.saveAndFlush(
             new AiConnectorEntity(
@@ -185,8 +188,8 @@ class TrialConnectorsTest {
     var first = workspace(personal.getId());
     var second = workspace(personal.getId());
     var untouched = workspace(null);
-    assertThatThrownBy(() -> service.delete(personal.getId()))
-        .isInstanceOf(ResponseStatusException.class);
+    var entityId2 = personal.getId();
+    assertThatThrownBy(() -> service.delete(entityId2)).isInstanceOf(ResponseStatusException.class);
     assertThat(connectors.existsById(personal.getId())).isTrue();
     for (var id : List.of(first, second)) {
       var workspace = workspaces.findById(id).orElseThrow();
@@ -206,8 +209,8 @@ class TrialConnectorsTest {
         connectors.saveAndFlush(
             new AiConnectorEntity(owner, "Personal", "openrouter", "encrypted"));
     var workspace = workspace(personal.getId());
-    assertThatThrownBy(() -> service.delete(personal.getId()))
-        .isInstanceOf(ResponseStatusException.class);
+    var entityId3 = personal.getId();
+    assertThatThrownBy(() -> service.delete(entityId3)).isInstanceOf(ResponseStatusException.class);
     assertThat(connectors.existsById(personal.getId())).isTrue();
     assertThat(workspaces.findById(workspace).orElseThrow().getAiConnectorId())
         .isEqualTo(personal.getId());
@@ -228,8 +231,8 @@ class TrialConnectorsTest {
                     .seal("personal-secret")));
     var first = workspace(personal.getId());
     var second = workspace(personal.getId());
-    assertThatThrownBy(() -> service.delete(personal.getId()))
-        .isInstanceOf(ResponseStatusException.class);
+    var entityId4 = personal.getId();
+    assertThatThrownBy(() -> service.delete(entityId4)).isInstanceOf(ResponseStatusException.class);
     verify(runtime, never()).replaceProviderKey(any(), any());
     assertThat(connectors.existsById(personal.getId())).isTrue();
     for (var id : List.of(first, second))

@@ -261,7 +261,7 @@ class VmServiceTest {
 
     var vm = service.create(workspace, user, null, KEY, env).vm();
 
-    assertThat(secrets.system.get(vm.id())).isEqualTo(ENV);
+    assertThat(secrets.system).containsEntry(vm.id(), ENV);
     assertThat(secrets.entries.get(vm.id())).containsExactly(Map.entry("OPENROUTER_API_KEY", KEY));
   }
 
@@ -337,8 +337,9 @@ class VmServiceTest {
   void keepsTheVmWhenItsSecretsCouldNotBeDeleted() {
     var vm = service.create(workspace, user, null, KEY, ENV).vm();
     secrets.failure = new IllegalStateException("Vault answered 500");
+    var entityId = vm.id();
 
-    assertThatThrownBy(() -> service.delete(vm.id())).isSameAs(secrets.failure);
+    assertThatThrownBy(() -> service.delete(entityId)).isSameAs(secrets.failure);
     assertThat(service.get(vm.id())).isEqualTo(vm);
 
     secrets.failure = null;
@@ -405,8 +406,9 @@ class VmServiceTest {
     var vm = service.create(workspace, user, null, KEY, ENV).vm();
     service.ready(vm.id());
     hetzner.failure = new HetznerException("Hetzner answered 503 on POST /servers/1/actions");
+    var entityId2 = vm.id();
 
-    assertThatThrownBy(() -> service.stop(vm.id())).isSameAs(hetzner.failure);
+    assertThatThrownBy(() -> service.stop(entityId2)).isSameAs(hetzner.failure);
     assertThat(service.get(vm.id()).status()).isEqualTo(VmStatus.READY);
   }
 
@@ -418,15 +420,17 @@ class VmServiceTest {
 
     assertThat(hetzner.deleted).containsExactly(vm.serverId());
     assertThat(published).last().isEqualTo(new VmEvent.Deleted(vm.id()));
-    assertThatThrownBy(() -> service.get(vm.id())).isInstanceOf(VmNotFoundException.class);
+    var entityId3 = vm.id();
+    assertThatThrownBy(() -> service.get(entityId3)).isInstanceOf(VmNotFoundException.class);
   }
 
   @Test
   void keepsTheVmWhenItsServerCouldNotBeDeleted() {
     var vm = service.create(workspace, user, null, KEY, ENV).vm();
     hetzner.failure = new HetznerException("Hetzner answered 503 on DELETE /servers/1");
+    var entityId4 = vm.id();
 
-    assertThatThrownBy(() -> service.delete(vm.id())).isSameAs(hetzner.failure);
+    assertThatThrownBy(() -> service.delete(entityId4)).isSameAs(hetzner.failure);
     assertThat(service.get(vm.id())).isEqualTo(vm);
   }
 

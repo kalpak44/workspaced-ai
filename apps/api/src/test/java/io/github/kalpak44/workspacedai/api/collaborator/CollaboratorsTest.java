@@ -7,12 +7,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.github.kalpak44.workspacedai.api.JpaFixtures;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.auth.UserEntity;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.mail.Mailer;
+import io.github.kalpak44.workspacedai.api.mail.MailerAddress;
+import io.github.kalpak44.workspacedai.api.mail.MailerMail;
 import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionEntity;
 import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionRepository;
 import io.github.kalpak44.workspacedai.api.workspace.Workspace;
@@ -26,6 +29,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -34,7 +38,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -51,7 +54,7 @@ class CollaboratorsTest {
   @Autowired WorkspaceRepository workspaces;
   @Autowired WorkspaceSessionRepository sessions;
   @Autowired UserRepository users;
-  @Autowired JdbcTemplate jdbc;
+  @Autowired JpaFixtures fixtures;
   @MockitoBean Mailer mailer;
 
   private final HttpClient http = HttpClient.newHttpClient();
@@ -80,19 +83,19 @@ class CollaboratorsTest {
     assertThat(sent.statusCode()).isEqualTo(201);
 
     var mail = sentMail();
-    assertThat(mail.to()).extracting(Mailer.Address::email).containsExactly(email(ana));
+    assertThat(mail.to()).extracting(MailerAddress::email).containsExactly(email(ana));
     assertThat(mail.text()).contains("Research", "24 hours", "ignore this email");
     var code = code(mail);
     var stored =
-        jdbc.queryForList(
+        fixtures.queryForList(
             "select email_hash || ' ' || code_hash from workspace_invitation", String.class);
     assertThat(stored).singleElement().asString().doesNotContain(email(ana), code);
 
     assertThat(list(owner))
         .extracting(Collaborator::status, Collaborator::email)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(CollaboratorStatus.OWNER, email(owner)),
-            org.assertj.core.groups.Tuple.tuple(CollaboratorStatus.PENDING, null));
+            Tuple.tuple(CollaboratorStatus.OWNER, email(owner)),
+            Tuple.tuple(CollaboratorStatus.PENDING, null));
   }
 
   @Test
@@ -117,16 +120,15 @@ class CollaboratorsTest {
     assertThat(list(ana))
         .extracting(Collaborator::status, Collaborator::email, Collaborator::invitedBy)
         .containsExactly(
-            org.assertj.core.groups.Tuple.tuple(CollaboratorStatus.OWNER, email(owner), null),
-            org.assertj.core.groups.Tuple.tuple(
-                CollaboratorStatus.APPLIED, email(ana), email(owner)));
+            Tuple.tuple(CollaboratorStatus.OWNER, email(owner), null),
+            Tuple.tuple(CollaboratorStatus.APPLIED, email(ana), email(owner)));
   }
 
   @Test
   void anExpiredInvitationOpensNothing() throws Exception {
     send(owner, "POST", "/workspaces/" + workspace + "/invitations", invite(ana));
     var code = code(sentMail());
-    jdbc.update("update workspace_invitation set expires_at = now() - interval '1 minute'");
+    fixtures.update("update workspace_invitation set expires_at = now() - interval '1 minute'");
 
     assertThat(accept(ana, code).statusCode()).isEqualTo(404);
     assertThat(list(owner))
@@ -245,7 +247,7 @@ class CollaboratorsTest {
   @Test
   void capsTheInvitationMailOneUserSendsADay() throws Exception {
     for (var i = 0; i < CollaboratorService.MAX_MAILS_PER_DAY; i++) {
-      jdbc.update("insert into invitation_mail (inviter) values (?)", owner.getId());
+      fixtures.update("insert into invitation_mail (inviter) values (?)", owner.getId());
     }
 
     var refused = send(owner, "POST", "/workspaces/" + workspace + "/invitations", invite(ana));
@@ -310,13 +312,13 @@ class CollaboratorsTest {
         .toList();
   }
 
-  private Mailer.Mail sentMail() {
-    var mail = ArgumentCaptor.forClass(Mailer.Mail.class);
+  private MailerMail sentMail() {
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer).send(mail.capture());
     return mail.getValue();
   }
 
-  private static String code(Mailer.Mail mail) {
+  private static String code(MailerMail mail) {
     var match = CODE.matcher(mail.text());
     assertThat(match.find()).isTrue();
     return match.group(1);

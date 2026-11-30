@@ -110,6 +110,7 @@ workspaced:
   # A user's own domains, pointed at their workspace. Without the key, which is the
   # domain-connect-private-key in Vault, every domain is set up by hand.
   domains:
+    resolver: ${WORKSPACED_DOMAINS_RESOLVER:dns://1.1.1.1}
     private-key: ${WORKSPACED_DOMAIN_CONNECT_PRIVATE_KEY:}
     app-url: ${WORKSPACED_APP_URL:https://ai.workspaced.online}
     # Provider ids, comma-separated, that have taken our templates live, and zones that get

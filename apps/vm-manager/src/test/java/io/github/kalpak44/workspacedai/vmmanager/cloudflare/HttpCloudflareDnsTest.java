@@ -42,12 +42,12 @@ class HttpCloudflareDnsTest {
   void createsARecordThatIsNotProxied() {
     dns("t0ken", "z1").create("A", "a.vm.example.com", "203.0.113.1", 60);
 
-    var record = cloudflare.records.values().iterator().next();
-    assertThat(record.path("type").asString()).isEqualTo("A");
-    assertThat(record.path("name").asString()).isEqualTo("a.vm.example.com");
-    assertThat(record.path("content").asString()).isEqualTo("203.0.113.1");
-    assertThat(record.path("ttl").asInt()).isEqualTo(60);
-    assertThat(record.path("proxied").asBoolean(true)).isFalse();
+    var dnsRecord = cloudflare.records.values().iterator().next();
+    assertThat(dnsRecord.path("type").asString()).isEqualTo("A");
+    assertThat(dnsRecord.path("name").asString()).isEqualTo("a.vm.example.com");
+    assertThat(dnsRecord.path("content").asString()).isEqualTo("203.0.113.1");
+    assertThat(dnsRecord.path("ttl").asInt()).isEqualTo(60);
+    assertThat(dnsRecord.path("proxied").asBoolean(true)).isFalse();
   }
 
   @Test
@@ -73,15 +73,17 @@ class HttpCloudflareDnsTest {
   @Test
   void reportsWhatCloudflareRefused() {
     cloudflare.status = 403;
+    var dns2 = dns("t0ken", "z1");
 
-    assertThatThrownBy(() -> dns("t0ken", "z1").create("A", "a", "203.0.113.1", 60))
+    assertThatThrownBy(() -> dns2.create("A", "a", "203.0.113.1", 60))
         .isInstanceOf(CloudflareException.class)
         .hasMessage("Cloudflare answered 403 on POST dns_records: Authentication error");
   }
 
   @Test
   void treatsAnUnknownRecordAsAFailureOutsideADelete() {
-    assertThatThrownBy(() -> dns("t0ken", "z1").update("missing", "203.0.113.1"))
+    var dns3 = dns("t0ken", "z1");
+    assertThatThrownBy(() -> dns3.update("missing", "203.0.113.1"))
         .isInstanceOf(CloudflareException.class)
         .hasMessageContaining("404");
   }
@@ -91,8 +93,9 @@ class HttpCloudflareDnsTest {
     assertThat(dns("", "z1").isConfigured()).isFalse();
     assertThat(dns("t0ken", null).isConfigured()).isFalse();
     assertThat(dns("t0ken", "z1").isConfigured()).isTrue();
+    var dns4 = dns(" ", "z1");
 
-    assertThatThrownBy(() -> dns(" ", "z1").records(".vm.example.com"))
+    assertThatThrownBy(() -> dns4.records(".vm.example.com"))
         .isInstanceOf(CloudflareException.NotConfigured.class);
     assertThat(cloudflare.requests).hasValue(0);
   }

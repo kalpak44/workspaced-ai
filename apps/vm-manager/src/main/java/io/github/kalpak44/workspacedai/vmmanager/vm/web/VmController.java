@@ -3,9 +3,13 @@ package io.github.kalpak44.workspacedai.vmmanager.vm.web;
 import io.github.kalpak44.workspacedai.vmmanager.vm.ComputeProvider;
 import io.github.kalpak44.workspacedai.vmmanager.vm.HarnessService;
 import io.github.kalpak44.workspacedai.vmmanager.vm.MetricsRange;
+import io.github.kalpak44.workspacedai.vmmanager.vm.ProviderBindingService;
+import io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorFleet;
+import io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorProperties;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmFirewallService;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmMetricsService;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmService;
+import io.github.kalpak44.workspacedai.vmmanager.vm.VmStatus;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.CreateVmDto;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.FirewallRuleDto;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.HarnessDto;
@@ -15,8 +19,10 @@ import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmDto;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmDtoMapper;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmMetricsDto;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -28,12 +34,11 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
  */
 @RestController
 public class VmController implements VmApi {
-  private final io.github.kalpak44.workspacedai.vmmanager.vm.ProviderBindingService
-      providerBindings;
+  private final ProviderBindingService providerBindings;
 
-  private final io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorProperties supervisor;
+  private final SupervisorProperties supervisor;
 
-  private final io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorFleet supervisorFleet;
+  private final SupervisorFleet supervisorFleet;
 
   private final VmService service;
   private final HarnessService harnesses;
@@ -42,6 +47,7 @@ public class VmController implements VmApi {
   private final VmDtoMapper mapper;
   private final VmFirewallService firewalls;
 
+  @Autowired
   public VmController(
       VmService service,
       HarnessService harnesses,
@@ -49,9 +55,9 @@ public class VmController implements VmApi {
       VmEventStream events,
       VmDtoMapper mapper,
       VmFirewallService firewalls,
-      io.github.kalpak44.workspacedai.vmmanager.vm.ProviderBindingService providerBindings,
-      io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorProperties supervisor,
-      io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorFleet supervisorFleet) {
+      ProviderBindingService providerBindings,
+      SupervisorProperties supervisor,
+      SupervisorFleet supervisorFleet) {
     this.supervisor = supervisor;
     this.supervisorFleet = supervisorFleet;
     this.providerBindings = providerBindings;
@@ -151,9 +157,9 @@ public class VmController implements VmApi {
     var binding = providerBindings.receipt(id);
     return ResponseEntity.ok(
         new HeartbeatAnswerDto(
-            vm.status() != io.github.kalpak44.workspacedai.vmmanager.vm.VmStatus.STOPPED
+            vm.status() != VmStatus.STOPPED
                     && binding.revision() != null
-                    && !java.util.Objects.equals(binding.revision(), binding.readyRevision())
+                    && !Objects.equals(binding.revision(), binding.readyRevision())
                 ? "RESTARTING"
                 : vm.status().name(),
             rules));

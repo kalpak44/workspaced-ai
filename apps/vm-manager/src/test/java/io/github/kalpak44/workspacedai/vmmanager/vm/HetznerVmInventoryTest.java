@@ -7,7 +7,6 @@ import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerException;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.Server;
 import java.time.Instant;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -127,7 +126,7 @@ class HetznerVmInventoryTest {
 
     assertThat(inventory.isLoaded()).isTrue();
     assertThat(vms.findByWorkspaceId(workspaceId)).hasSize(1);
-    assertThat(vms.findById(vmId)).isNotEqualTo(Optional.empty());
+    assertThat(vms.findById(vmId)).isPresent();
   }
 
   @Test

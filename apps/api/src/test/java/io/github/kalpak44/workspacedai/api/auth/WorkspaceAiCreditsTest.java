@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.github.kalpak44.workspacedai.api.JpaFixtures;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
@@ -26,7 +27,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,7 +40,7 @@ class WorkspaceAiCreditsTest {
   @Autowired AiConnectorRepository connectors;
   @Autowired AuthProperties properties;
   @Autowired WorkspaceAiCredits credits;
-  @Autowired JdbcTemplate jdbc;
+  @Autowired JpaFixtures fixtures;
   @MockitoBean OpenRouterMetrics metrics;
   @MockitoBean Harness harness;
   UserEntity owner;
@@ -68,7 +68,7 @@ class WorkspaceAiCreditsTest {
     var row = new WorkspaceEntity(owner.getId(), "Work", "openrouter", "UTC");
     row.setAiConnectorId(connector);
     workspace = workspaces.saveAndFlush(row).getId();
-    jdbc.update(
+    fixtures.update(
         "insert into workspace_collaborator(workspace_id,user_id,invited_by,joined_at,name) values (?,?,?,now(),?)",
         workspace,
         member.getId(),
@@ -150,7 +150,7 @@ class WorkspaceAiCreditsTest {
           .isEqualTo(402);
     }
     verify(harness, never()).prompt(any(), any(), any(), any(), any());
-    jdbc.update("update ai_connector set trial=true where id=?", connector);
+    fixtures.update("update ai_connector set trial=true where id=?", connector);
     var status = credits.status(workspace, owner.getId());
     assertThat(status.trial()).isTrue();
     assertThat(status.low()).isTrue();
@@ -172,10 +172,10 @@ class WorkspaceAiCreditsTest {
 
   @Test
   void warnsForTrialBelowTwentyPercentInEveryWorkspaceRegardlessOfUserThreshold() {
-    jdbc.update("update ai_connector set trial=true where id=?", connector);
-    jdbc.update("update app_user set ai_usage_warning_percent=0 where id=?", member.getId());
+    fixtures.update("update ai_connector set trial=true where id=?", connector);
+    fixtures.update("update app_user set ai_usage_warning_percent=0 where id=?", member.getId());
     for (var demo : new boolean[] {false, true}) {
-      jdbc.update("update workspace set demo=? where id=?", demo, workspace);
+      fixtures.update("update workspace set demo=? where id=?", demo, workspace);
       remaining("2");
       assertThat(credits.status(workspace, member.getId()).low()).isFalse();
       remaining("1.9");
@@ -191,7 +191,7 @@ class WorkspaceAiCreditsTest {
 
   @Test
   void hidesDemoWarningsAndDoesNotInventCreditForUnknownBalances() {
-    jdbc.update("update workspace set demo=true where id=?", workspace);
+    fixtures.update("update workspace set demo=true where id=?", workspace);
     assertThat(credits.status(workspace, owner.getId()).low()).isFalse();
     remaining(null);
     assertThat(credits.status(workspace, owner.getId()).remainingUsd()).isNull();
@@ -207,7 +207,7 @@ class WorkspaceAiCreditsTest {
     assertThat(status.low()).isFalse();
     remaining("1.999");
     assertThat(credits.status(workspace, member.getId()).low()).isTrue();
-    jdbc.update("update app_user set ai_usage_warning_percent=0 where id=?", member.getId());
+    fixtures.update("update app_user set ai_usage_warning_percent=0 where id=?", member.getId());
     assertThat(credits.status(workspace, member.getId()).low()).isFalse();
     remaining("0");
     assertThat(credits.status(workspace, member.getId()).exhausted()).isTrue();

@@ -5,6 +5,7 @@ import io.github.kalpak44.workspacedai.api.provider.ModelProvider;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -22,6 +23,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class SecretService {
+  private static final String NO_WORKSPACE_PREFIX = "no workspace ";
 
   /** How many a user may add to one workspace, the provider's key not counted. */
   public static final int MAX_SECRETS = 50;
@@ -68,11 +70,11 @@ public class SecretService {
             .orElseThrow(
                 () ->
                     new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "no workspace " + workspaceId));
+                        HttpStatus.NOT_FOUND, NO_WORKSPACE_PREFIX + workspaceId));
     if (HARNESS_VARIABLES.contains(name)) {
       throw conflict(name + " is set by the workspace's harness");
     }
-    if (reserved(workspace, name)) {
+    if (reserved(name)) {
       throw conflict(name + " is set by the workspace's model provider");
     }
     if (secrets.findByWorkspaceIdAndName(workspaceId, name).isPresent()) {
@@ -100,11 +102,11 @@ public class SecretService {
             .orElseThrow(
                 () ->
                     new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "no workspace " + workspaceId));
+                        HttpStatus.NOT_FOUND, NO_WORKSPACE_PREFIX + workspaceId));
     if (HARNESS_VARIABLES.contains(name)) {
       throw conflict(name + " is set by the workspace's harness");
     }
-    if (reserved(workspace, name)) {
+    if (reserved(name)) {
       throw conflict(name + " is set by the workspace's model provider");
     }
     var secret =
@@ -123,13 +125,14 @@ public class SecretService {
   private WorkspaceEntity workspace(UUID id) {
     return workspaces
         .findById(id)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no workspace " + id));
+        .orElseThrow(
+            () -> new ResponseStatusException(HttpStatus.NOT_FOUND, NO_WORKSPACE_PREFIX + id));
   }
 
   /** A user secret of the same name would shadow what the provider sets. */
-  private static boolean reserved(WorkspaceEntity workspace, String name) {
+  private static boolean reserved(String name) {
     return name.equals("WORKSPACED_AI_PROVIDER")
-        || java.util.Arrays.stream(ModelProvider.values()).anyMatch(p -> p.reserves(name));
+        || Arrays.stream(ModelProvider.values()).anyMatch(p -> p.reserves(name));
   }
 
   private static ResponseStatusException conflict(String detail) {

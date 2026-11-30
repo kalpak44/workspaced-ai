@@ -23,7 +23,7 @@ type Messages = readonly ChatMessage[];
 // A prompt typed before its session's page was open. The page sends it once its stream is
 // listening, so not a token of the reply is missed. It stays here until the request settles,
 // so a page that remounts meanwhile, as in development, still shows it instead of sending again.
-const queued = new Map<string, { readonly text: string; request?: Promise<unknown> }>();
+const queued = new Map<string, { readonly text: string; request?: Promise<unknown>; }>();
 
 /** Hands `text` to the chat that opens `sessionId` next. */
 export function queuePrompt(sessionId: string, text: string): void {
@@ -80,6 +80,10 @@ function merge(streamed: Messages, history: Messages): ChatMessage[] {
  * One session's conversation: its history, then every change pushed over server-sent
  * events while it is open. `onTitle` hears when the agent names the session.
  */
+function reconcileHistory(current: Messages, history: Messages, known: ReadonlySet<string>): ChatMessage[] {
+  return merge(current.filter(message => !known.has(message.id)), history);
+}
+
 export function useChat(
   workspaceId: string | null,
   sessionId: string | null,
@@ -121,7 +125,7 @@ export function useChat(
         (history) => {
           if (active && version === revision.current) {
             setMessages((current) => {
-              const next = merge(current.filter((m) => !known.has(m.id)), history);
+              const next = reconcileHistory(current, history, known);
               return next;
             });
           }
@@ -269,6 +273,8 @@ export function useChat(
     ? [...messages, { id: "pending", role: "user", parts: [{ id: "pending", type: "text", text: pending.text, tool: null, status: null }] }]
     : messages;
 
-  return { messages: shown, forms, answerForm, busy, loading, error,
-    reconnect: async () => { setError(null); await reload.current(); await reloadForms.current(); }, dismissError: () => setError(null), send, edit, stop };
+  return {
+    messages: shown, forms, answerForm, busy, loading, error,
+    reconnect: async () => { setError(null); await reload.current(); await reloadForms.current(); }, dismissError: () => setError(null), send, edit, stop
+  };
 }

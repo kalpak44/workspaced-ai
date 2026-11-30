@@ -91,12 +91,12 @@ class HarnessServiceTest {
   @Test
   void refusesWithoutAnImageButNotBeforeKnowingTheVm() {
     var unconfigured = service(" ");
+    var unknownId = UUID.randomUUID();
 
-    assertThatThrownBy(() -> unconfigured.get(UUID.randomUUID()))
-        .isInstanceOf(VmNotFoundException.class);
+    assertThatThrownBy(() -> unconfigured.get(unknownId)).isInstanceOf(VmNotFoundException.class);
     assertThatThrownBy(() -> unconfigured.get(vm))
         .isInstanceOf(HarnessNotConfiguredException.class);
-    assertThatThrownBy(() -> service(null).get(vm))
-        .isInstanceOf(HarnessNotConfiguredException.class);
+    var service2 = service(null);
+    assertThatThrownBy(() -> service2.get(vm)).isInstanceOf(HarnessNotConfiguredException.class);
   }
 }

@@ -188,7 +188,8 @@ class HttpAuth0UsersTest {
               assertThat(sent.path("connection").asString())
                   .isEqualTo("Username-Password-Authentication");
             });
-    assertThatThrownBy(() -> new Auth0PasswordResets(signIn, JSON).send("refused@example.com"))
+    var configuration = new Auth0PasswordResets(signIn, JSON);
+    assertThatThrownBy(() -> configuration.send("refused@example.com"))
         .isInstanceOf(ResponseStatusException.class);
   }
 

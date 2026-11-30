@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.api.domain;
 
+import static io.github.kalpak44.workspacedai.api.QueryParameters.lastValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -77,7 +78,7 @@ class DomainConnectSignerTest {
         .doesNotContain("host=");
     var query = url.substring(url.indexOf('?') + 1);
     var signed = query.substring(0, query.indexOf("&sig="));
-    var sig = URLDecoder.decode(query.replaceAll(".*&sig=([^&]*).*", "$1"), StandardCharsets.UTF_8);
+    var sig = URLDecoder.decode(lastValue(query, "sig"), StandardCharsets.UTF_8);
     var verifier = Signature.getInstance("SHA256withRSA");
     verifier.initVerify(KEYS.getPublic());
     verifier.update(signed.getBytes(StandardCharsets.UTF_8));

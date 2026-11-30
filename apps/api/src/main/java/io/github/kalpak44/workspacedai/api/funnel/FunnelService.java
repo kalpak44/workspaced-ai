@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -30,9 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class FunnelService {
 
-  private static final Duration RETENTION = Duration.ofDays(30);
+  static final Duration RETENTION = Duration.ofDays(30);
   // Keeps each IN list well under PostgreSQL's limit on parameters in one statement.
-  private static final int BATCH = 1000;
+  static final int BATCH = 1000;
 
   private final UserRepository users;
   private final TourEventRepository tourEvents;
@@ -51,11 +52,15 @@ public class FunnelService {
    */
   @Transactional(readOnly = true)
   public Funnel funnel(LocalDate from, LocalDate to) {
-    return funnel(from, to, Instant.now());
+    return calculateFunnel(from, to, Instant.now());
   }
 
   @Transactional(readOnly = true)
   Funnel funnel(LocalDate from, LocalDate to, Instant now) {
+    return calculateFunnel(from, to, now);
+  }
+
+  private Funnel calculateFunnel(LocalDate from, LocalDate to, Instant now) {
     // Admins are left out: they pay cost price and try everything.
     var cohort =
         users.findByRoleNotAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
@@ -66,11 +71,11 @@ public class FunnelService {
     var paid = payments.paid(ids);
     var lastCharged = payments.lastCharged(ids);
 
-    var total = new Tally();
-    var bySource = new LinkedHashMap<SourceKey, Tally>();
+    var total = new FunnelServiceTally();
+    var bySource = new LinkedHashMap<FunnelServiceSourceKey, FunnelServiceTally>();
     for (var user : cohort) {
-      var key = new SourceKey(user.getSignupSource(), user.getSignupCampaign());
-      var tally = bySource.computeIfAbsent(key, _ -> new Tally());
+      var key = new FunnelServiceSourceKey(user.getSignupSource(), user.getSignupCampaign());
+      var tally = bySource.computeIfAbsent(key, _ -> new FunnelServiceTally());
       for (var counts : List.of(total, tally)) {
         counts.add(user, paid.contains(user.getId()), lastCharged.get(user.getId()), now);
       }
@@ -105,7 +110,7 @@ public class FunnelService {
         .values()
         .forEach(
             event ->
-                now.computeIfAbsent(event.getStep(), _ -> new HashMap<>())
+                now.computeIfAbsent(event.getStep(), _ -> new EnumMap<>(TourEventEntity.Kind.class))
                     .merge(event.getKind(), 1L, Long::sum));
     var steps = new TreeMap<Integer, Funnel.TourStep>();
     var all = new HashSet<>(reached.keySet());
@@ -125,43 +130,11 @@ public class FunnelService {
     return List.copyOf(steps.values());
   }
 
-  private static List<List<UUID>> batches(List<UUID> ids) {
+  static List<List<UUID>> batches(List<UUID> ids) {
     var batches = new ArrayList<List<UUID>>();
     for (var i = 0; i < ids.size(); i += BATCH) {
       batches.add(ids.subList(i, Math.min(i + BATCH, ids.size())));
     }
     return batches;
-  }
-
-  private record SourceKey(String source, String campaign) {}
-
-  /** The counts for one group of accounts, added up one account at a time. */
-  private static final class Tally {
-    private long signedUp;
-    private long demoStarted;
-    private long paid;
-    private long retentionEligible;
-    private long retained;
-
-    void add(UserEntity user, boolean hasPaid, Instant lastCharged, Instant now) {
-      signedUp++;
-      if (user.getDemoStartedAt() != null) {
-        demoStarted++;
-      }
-      if (hasPaid) {
-        paid++;
-      }
-      var due = user.getCreatedAt().plus(RETENTION);
-      if (!due.isAfter(now)) {
-        retentionEligible++;
-      }
-      if (lastCharged != null && !lastCharged.isBefore(due)) {
-        retained++;
-      }
-    }
-
-    Funnel.Counts counts() {
-      return new Funnel.Counts(signedUp, demoStarted, paid, retentionEligible, retained);
-    }
   }
 }

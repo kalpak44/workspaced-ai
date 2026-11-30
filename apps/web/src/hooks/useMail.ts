@@ -15,6 +15,15 @@ function reason(error: unknown): string {
 }
 
 /** The admin's mail settings: sending as one of the senders, and editing their templates. */
+/** The HTML a reader would see, or null when it could not be built. */
+async function preview(from: string, subject: string, text: string, template: MailTemplate): Promise<string | null> {
+  try {
+    return await previewMail(from, subject, text, template);
+  } catch {
+    return null;
+  }
+}
+
 export function useMail() {
   const [settings, setSettings] = useState<MailSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,8 +49,8 @@ export function useMail() {
     try {
       await sendMail(mail);
       return null;
-    } catch (failure) {
-      return reason(failure);
+    } catch (error_) {
+      return reason(error_);
     } finally {
       setSending(false);
     }
@@ -58,15 +67,6 @@ export function useMail() {
       return false;
     } finally {
       setSaving(false);
-    }
-  }
-
-  /** The HTML a reader would see, or null when it could not be built. */
-  async function preview(from: string, subject: string, text: string, template: MailTemplate): Promise<string | null> {
-    try {
-      return await previewMail(from, subject, text, template);
-    } catch {
-      return null;
     }
   }
 

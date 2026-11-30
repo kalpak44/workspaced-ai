@@ -1,11 +1,11 @@
 package io.github.kalpak44.workspacedai.api.workspace;
 
+import io.github.kalpak44.workspacedai.api.auth.ProviderBindings;
 import io.github.kalpak44.workspacedai.api.auth.Role;
 import io.github.kalpak44.workspacedai.api.auth.UserEntity;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.billing.BillingService;
 import io.github.kalpak44.workspacedai.api.billing.InsufficientFundsException;
-import io.github.kalpak44.workspacedai.api.compute.ComputeProvider;
 import io.github.kalpak44.workspacedai.api.compute.ServerTypeRejectedException;
 import io.github.kalpak44.workspacedai.api.compute.ServerTypeSoldOutException;
 import io.github.kalpak44.workspacedai.api.compute.VmPricing;
@@ -56,7 +56,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class WorkspaceService {
-  private final io.github.kalpak44.workspacedai.api.auth.ProviderBindings providerBindings;
+  private final ProviderBindings providerBindings;
 
   private static final Logger log = LoggerFactory.getLogger(WorkspaceService.class);
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -90,7 +90,7 @@ public class WorkspaceService {
       NotificationService notifications,
       @Value("${workspaced.demo.length:PT4H}") Duration demoLength,
       @Value("${workspaced.demo.at-once:20}") int demosAtOnce,
-      io.github.kalpak44.workspacedai.api.auth.ProviderBindings providerBindings) {
+      ProviderBindings providerBindings) {
     this.providerBindings = providerBindings;
     this.repository = repository;
     this.runtime = runtime;
@@ -174,20 +174,9 @@ public class WorkspaceService {
                     new WorkspaceEntity(ownerId, name, provider.id(), timeZone, demo)));
     var id = created.getId();
     try {
-      return start(
-          id,
-          ownerId,
-          name,
-          provider,
-          created.getComputeProvider(),
-          apiKey,
-          size,
-          timeZone,
-          price,
-          demo);
+      return start(created, provider, apiKey, size, price, demo);
     } catch (RuntimeException e) {
-      // The user sees only that it failed; this is where the reason is kept.
-      log.warn("workspace {} failed to create", id, e);
+      // Restore capacity and account state before the caller handles the failure.
       release(id);
       transactions.executeWithoutResult(_ -> repository.deleteById(id));
       if (demo) {
@@ -215,14 +204,10 @@ public class WorkspaceService {
             });
     try {
       return start(
-          entity.getId(),
-          ownerId,
-          name,
+          entity,
           ModelProvider.OPENAI,
-          entity.getComputeProvider(),
           null,
           plan.map(VmSize::serverType).orElse(serverType),
-          timeZone,
           price,
           false);
     } catch (RuntimeException failure) {
@@ -317,20 +302,8 @@ public class WorkspaceService {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "the workspace is already launched");
     }
     try {
-      return Optional.of(
-          start(
-              id,
-              ownerId,
-              draft.getName(),
-              provider,
-              draft.getComputeProvider(),
-              apiKey,
-              size,
-              draft.getTimeZone(),
-              price,
-              demo));
+      return Optional.of(start(draft, provider, apiKey, size, price, demo));
     } catch (RuntimeException e) {
-      log.warn("workspace {} failed to launch", id, e);
       release(id);
       repository.returnToDraft(id);
       if (demo) {
@@ -341,16 +314,17 @@ public class WorkspaceService {
   }
 
   private Workspace start(
-      UUID id,
-      UUID ownerId,
-      String name,
+      WorkspaceEntity workspace,
       ModelProvider provider,
-      ComputeProvider compute,
       String apiKey,
       String serverType,
-      String timeZone,
       Optional<BigDecimal> price,
       boolean demo) {
+    var id = workspace.getId();
+    var ownerId = workspace.getOwnerId();
+    var name = workspace.getName();
+    var compute = workspace.getComputeProvider();
+    var timeZone = workspace.getTimeZone();
     var startedAs =
         runtime.start(
             id,
@@ -391,7 +365,7 @@ public class WorkspaceService {
   // Checked before the provider's key, so an account that cannot have a demo is told why rather
   // than that its key was rejected; the claim itself is taken only once the key is accepted.
   private void requireDemoAvailable(UUID ownerId) {
-    var available = users.findById(ownerId).map(UserEntity::isDemoAvailable).orElse(false);
+    boolean available = users.findById(ownerId).map(UserEntity::isDemoAvailable).orElse(false);
     if (!available) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "this account has had its demo");
     }
@@ -424,7 +398,7 @@ public class WorkspaceService {
    * is the plan it is charged as; nothing for an admin, whose workspaces are not charged.
    */
   private Optional<VmSize> planFor(UUID ownerId, String serverType) {
-    var admin = users.findById(ownerId).map(user -> user.getRole() == Role.ADMIN).orElse(false);
+    boolean admin = users.findById(ownerId).map(user -> user.getRole() == Role.ADMIN).orElse(false);
     if (admin) {
       return Optional.empty();
     }
@@ -622,7 +596,7 @@ public class WorkspaceService {
     }
     try {
       return planFor(ownerId, serverType).map(VmSize::monthlyGross);
-    } catch (ServerTypeRejectedException | ServerTypeSoldOutException e) {
+    } catch (ServerTypeRejectedException | ServerTypeSoldOutException _) {
       throw new ResponseStatusException(
           HttpStatus.CONFLICT, "this demo's machine is not sold as a plan right now");
     }

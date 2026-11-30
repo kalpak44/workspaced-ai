@@ -8,7 +8,7 @@ import { EmptyState, FilterChips, Modal, ModalBody, ModalFooter, PageHeader, Pag
 import { NewRecipeMenu } from "../organisms";
 import { EMPTY_RECIPE, RecipeEditorDialog, type RecipeFormValues } from "../organisms/RecipeEditorDialog";
 
-const SORTS: ReadonlyArray<{ readonly value: RecipeSort; readonly label: string }> = [
+const SORTS: ReadonlyArray<{ readonly value: RecipeSort; readonly label: string; }> = [
   { value: "top", label: "Top rated" },
   { value: "newest", label: "Newest" },
 ];
@@ -44,7 +44,7 @@ export function StorePage() {
   const [editing, setEditing] = useState<RecipeFormValues | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   // An imported revision whose original is still the user's to delete.
-  const [superseded, setSuperseded] = useState<{ readonly created: Recipe; readonly original: Recipe } | null>(null);
+  const [superseded, setSuperseded] = useState<{ readonly created: Recipe; readonly original: Recipe; } | null>(null);
   const [deletingOlder, setDeletingOlder] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -89,6 +89,15 @@ export function StorePage() {
     top.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
 
+  const renderRecipes = () => {
+    if (filtered) {
+      return <EmptyState icon={SearchX} title="Nothing matches" hint="Try another search or category." secondaryAction={{ label: "Clear filters", onClick: clearFilters }} />;
+    }
+    if (scope === "public") {
+      return <EmptyState icon={Store} title="No public recipes yet" hint="Be the first: write one, or import it from a Markdown file." action={{ label: "Write a recipe", onClick: () => setEditing({ ...EMPTY_RECIPE, visibility: "PUBLIC" }) }} />;
+    }
+    return <EmptyState icon={Lock} title="No private recipes" hint="Private recipes are yours alone: keep your own setups here and apply them to any workspace." action={{ label: "Write a recipe", onClick: () => setEditing(EMPTY_RECIPE) }} />;
+  };
   return (
     <>
       <PageHeader
@@ -136,13 +145,7 @@ export function StorePage() {
 
           {!error && !loading && recipes.length === 0 && (
             <div className="card flex min-h-72 flex-col">
-              {filtered ? (
-                <EmptyState icon={SearchX} title="Nothing matches" hint="Try another search or category." secondaryAction={{ label: "Clear filters", onClick: clearFilters }} />
-              ) : scope === "public" ? (
-                <EmptyState icon={Store} title="No public recipes yet" hint="Be the first: write one, or import it from a Markdown file." action={{ label: "Write a recipe", onClick: () => setEditing({ ...EMPTY_RECIPE, visibility: "PUBLIC" }) }} />
-              ) : (
-                <EmptyState icon={Lock} title="No private recipes" hint="Private recipes are yours alone: keep your own setups here and apply them to any workspace." action={{ label: "Write a recipe", onClick: () => setEditing(EMPTY_RECIPE) }} />
-              )}
+              {renderRecipes()}
             </div>
           )}
 

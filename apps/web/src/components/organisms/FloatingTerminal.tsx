@@ -10,7 +10,7 @@ const WIDTH = 640;
 const HEIGHT = 380;
 const MARGIN = 16;
 // The window's list of shells polls on its page; here a closed shell only shows as disconnected.
-const ignoreDisconnect = () => {};
+const ignoreDisconnect = () => { };
 
 /** Keeps the window's title bar on screen, so it can always be dragged back. */
 function clamp(x: number, y: number) {
@@ -30,7 +30,7 @@ export function FloatingTerminal() {
   const [position, setPosition] = useState(() => clamp(globalThis.innerWidth - WIDTH - MARGIN, globalThis.innerHeight - HEIGHT - MARGIN));
   // Closing deletes the shell, so it asks first; then "deleting", or "failed" when the delete did not go through.
   const [closing, setClosing] = useState<"asking" | "deleting" | "failed" | null>(null);
-  const drag = useRef<{ dx: number; dy: number } | null>(null);
+  const drag = useRef<{ dx: number; dy: number; } | null>(null);
 
   if (!detached || mobile) return null;
 
@@ -53,8 +53,8 @@ export function FloatingTerminal() {
   };
 
   return (
-    <div role="dialog" aria-label={`Detached terminal: ${detached.title}`}
-      className="fixed z-40 flex resize flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 shadow-2xl"
+    <dialog open aria-label={`Detached terminal: ${detached.title}`}
+      className="m-0 p-0 fixed z-40 flex resize flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 shadow-2xl"
       style={{ left: position.x, top: position.y, width: WIDTH, height: HEIGHT, minWidth: 320, minHeight: 200, maxWidth: "calc(100vw - 32px)", maxHeight: "calc(100dvh - 32px)" }}>
       <div onPointerDown={start} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
         className="flex h-9 shrink-0 cursor-move items-center justify-between gap-2 border-b border-zinc-800 pr-1 pl-3 text-xs text-zinc-300 select-none">
@@ -74,6 +74,6 @@ export function FloatingTerminal() {
       <div className="flex min-h-0 flex-1 [&>section]:rounded-none [&>section]:border-0">
         <TerminalConsole key={`${detached.workspaceId}/${detached.terminalId}`} workspaceId={detached.workspaceId} terminalId={detached.terminalId} running onDisconnect={ignoreDisconnect} />
       </div>
-    </div>
+    </dialog>
   );
 }

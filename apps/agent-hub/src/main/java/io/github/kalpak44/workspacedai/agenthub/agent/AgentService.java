@@ -51,7 +51,7 @@ public class AgentService {
     try {
       var node = json.readTree(request.body()).path("revision");
       if (node.isIntegralNumber() && node.asLong() > 0) revision = node.asLong();
-    } catch (RuntimeException ignored) {
+    } catch (RuntimeException _) {
       /* Legacy empty body has no revision proof. */
     }
     if (revision == null) vmManager.ready(vmId);
@@ -74,7 +74,7 @@ public class AgentService {
       var body = json.readTree(request.body());
       supervisor = body.path("supervisor");
       firewallReport = body.path("firewallReport");
-    } catch (RuntimeException ignored) {
+    } catch (RuntimeException _) {
       /* A legacy heartbeat may have no body. */
     }
     return vmManager.heartbeat(vmId, memory(request.body()), supervisor, firewallReport);
@@ -99,7 +99,7 @@ public class AgentService {
               && reading.availableBytes() >= 0
               && reading.availableBytes() <= reading.totalBytes();
       return plausible ? reading : null;
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       return null;
     }
   }
@@ -165,7 +165,7 @@ public class AgentService {
   private static UUID parseVmId(String vmId) {
     try {
       return UUID.fromString(vmId);
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       throw new SignatureRefusedException("X-Agent-Vm is not a VM id");
     }
   }
@@ -180,7 +180,7 @@ public class AgentService {
   private static byte[] decodeSignature(String signature) {
     try {
       return Base64.getDecoder().decode(signature);
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       throw new SignatureRefusedException("X-Agent-Signature is not base64");
     }
   }

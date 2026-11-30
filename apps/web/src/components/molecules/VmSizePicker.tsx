@@ -115,7 +115,14 @@ export function VmSizePicker({ sizes, status, value, disabled = false, soldOut =
   // What the email waits for: one of the regular plans, not the pricier stand-in.
   const regularSoldOut = !regular.some((size) => size.available);
   const selected = sizes.find((size) => size.serverType === value);
-  const showingFlex = selected ? !selected.recommended : tariff ? tariff === "flex" : regularSoldOut && availableStandIns.length > 0;
+  let showingFlex;
+  if (selected) {
+    showingFlex = !selected.recommended;
+  } else if (tariff) {
+    showingFlex = tariff === "flex";
+  } else {
+    showingFlex = regularSoldOut && availableStandIns.length > 0;
+  }
   const shown = showingFlex ? standIns : regular;
   const switchTariff = () => {
     const target = showingFlex ? regular : standIns;
@@ -144,8 +151,8 @@ export function VmSizePicker({ sizes, status, value, disabled = false, soldOut =
   return (
     <>
       {(regularSoldOut || soldOut) && (
-        <div
-          role="status"
+        <output
+
           aria-label="Sizes unavailable"
           className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:flex-row sm:items-center dark:border-amber-950 dark:bg-amber-950/30"
         >
@@ -163,7 +170,7 @@ export function VmSizePicker({ sizes, status, value, disabled = false, soldOut =
               <Button label="Email me when a plan is back" variant="secondary" icon={BellRing} busy={asking} disabled={disabled} onClick={() => void ask()} />
             )}
           </div>
-        </div>
+        </output>
       )}
       {regular.length > 0 && standIns.length > 0 && (
         <div className="flex items-center justify-between gap-3 text-xs">

@@ -69,16 +69,19 @@ class HttpOpenRouterManagementTest {
   void refusesUnboundedOrResettingKeysAndDoesNotReturnProviderErrors() {
     response =
         "{\"key\":\"issued-secret\",\"data\":{\"hash\":\"key-hash\",\"limit\":null,\"limit_reset\":null}}";
-    assertThatThrownBy(() -> management.createTrial(UUID.randomUUID()))
+    var unknownId = UUID.randomUUID();
+    assertThatThrownBy(() -> management.createTrial(unknownId))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageNotContaining("issued-secret");
     response =
         "{\"key\":\"issued-secret\",\"data\":{\"hash\":\"key-hash\",\"limit\":1,\"limit_reset\":\"daily\"}}";
-    assertThatThrownBy(() -> management.createTrial(UUID.randomUUID()))
+    var unknownId2 = UUID.randomUUID();
+    assertThatThrownBy(() -> management.createTrial(unknownId2))
         .isInstanceOf(ResponseStatusException.class);
     status = 500;
     response = "backend-management-secret";
-    assertThatThrownBy(() -> management.createTrial(UUID.randomUUID()))
+    var unknownId3 = UUID.randomUUID();
+    assertThatThrownBy(() -> management.createTrial(unknownId3))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageNotContaining("backend-management-secret");
   }
@@ -96,7 +99,8 @@ class HttpOpenRouterManagementTest {
   void cannotIssueKeysWithoutBackendConfiguration() {
     var disabled = new HttpOpenRouterManagement("");
     assertThat(disabled.configured()).isFalse();
-    assertThatThrownBy(() -> disabled.createTrial(UUID.randomUUID()))
+    var unknownId4 = UUID.randomUUID();
+    assertThatThrownBy(() -> disabled.createTrial(unknownId4))
         .isInstanceOf(ResponseStatusException.class);
   }
 }

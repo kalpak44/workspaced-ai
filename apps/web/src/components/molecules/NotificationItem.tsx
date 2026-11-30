@@ -21,7 +21,16 @@ const FULL_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeSt
 
 /** Warning and error tones have an explicit alert icon in the menu and detail page. */
 export function notificationIcon(notification: Pick<Notification, "kind" | "tone">): LucideIcon {
-  return notification.tone === "error" ? CircleAlert : notification.tone === "warning" ? TriangleAlert : NOTIFICATION_ICONS[notification.kind];
+  const chooseIcon = () => {
+    if (notification.tone === "error") {
+      return CircleAlert;
+    }
+    if (notification.tone === "warning") {
+      return TriangleAlert;
+    }
+    return NOTIFICATION_ICONS[notification.kind];
+  };
+  return chooseIcon();
 }
 
 interface Props {
@@ -41,9 +50,18 @@ interface Props {
 export function NotificationItem({ notification, onOpen, onToggleRead, onAction, role }: Props) {
   const Icon = notificationIcon(notification);
   const { read, title, summary, createdAt, action } = notification;
+  const alertLabel = () => {
+    if (notification.tone === "error") {
+      return "Urgent notification";
+    }
+    if (notification.tone === "warning") {
+      return "Warning notification";
+    }
+    return undefined;
+  };
   return (
     <div className={`group relative flex items-start gap-3 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 ${read ? "" : "bg-sky-50/50 dark:bg-sky-950/20"}`}>
-      <span role={notification.tone === "warning" || notification.tone === "error" ? "img" : undefined} aria-label={notification.tone === "error" ? "Urgent notification" : notification.tone === "warning" ? "Warning notification" : undefined} className={`flex size-9 shrink-0 items-center justify-center rounded-full ${NOTIFICATION_TONES[notification.tone]}`}>
+      <span role={notification.tone === "warning" || notification.tone === "error" ? "img" : undefined} aria-label={alertLabel()} className={`flex size-9 shrink-0 items-center justify-center rounded-full ${NOTIFICATION_TONES[notification.tone]}`}>
         <Icon aria-hidden className="size-4" />
       </span>
       <div className="min-w-0 flex-1">

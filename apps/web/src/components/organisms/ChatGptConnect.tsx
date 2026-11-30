@@ -24,9 +24,9 @@ export function ChatGptConnect({ workspaceId, disabled, onConnected }: {
         <a href={attempt.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium underline underline-offset-4">Continue to ChatGPT</a>
         <Button label="Cancel ChatGPT sign-in" variant="secondary" busy={busy} onClick={() => void cancel()} />
       </div>
-      <p role="status" className="text-xs text-zinc-500">Waiting for approval. This code expires in about 10 minutes.</p>
+      <output className="block text-xs text-zinc-500">Waiting for approval. This code expires in about 10 minutes.</output>
     </div>}
-    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {notice && <output className="block text-sm">{notice}</output>}
     {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
   </div>;
 }

@@ -2,23 +2,30 @@ package io.github.kalpak44.workspacedai.api.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.github.kalpak44.workspacedai.api.JpaFixtures;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
+import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterKeyMetrics;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterManagement;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterMetrics;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
+import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.*;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,6 +33,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -41,8 +49,8 @@ class AiConnectorsTest {
   @MockitoBean OpenRouterMetrics metrics;
   @MockitoBean ChatGptDeviceAuth chatGpt;
   @Autowired ChatGptLoginRepository logins;
-  @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
-  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean WorkspaceRuntime runtime;
+  @Autowired JpaFixtures fixtures;
+  @MockitoSpyBean WorkspaceRuntime runtime;
   final HttpClient http = HttpClient.newHttpClient();
   final JsonMapper json = JsonMapper.builder().build();
 
@@ -55,17 +63,12 @@ class AiConnectorsTest {
 
   @Test
   void connectsChatGptWithoutLeakingTokensAndScopesTheProfileToOneWorkspace() throws Exception {
-    var auth = TestUsers.bearer(port);
+    var auth = TestUsers.adminBearer();
     var workspace =
         workspaces
-            .saveAndFlush(
-                new io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity(
-                    TestUsers.ADMIN, "ChatGPT box", "openrouter", "UTC"))
+            .saveAndFlush(new WorkspaceEntity(TestUsers.ADMIN, "ChatGPT box", "openrouter", "UTC"))
             .getId();
-    org.mockito.Mockito.doReturn(
-            java.util.Optional.of(
-                new io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint(
-                    URI.create("http://localhost:4096"), "test")))
+    doReturn(Optional.of(new HarnessEndpoint(URI.create("http://localhost:4096"), "test")))
         .when(runtime)
         .harness(workspace);
     when(chatGpt.start())
@@ -102,10 +105,7 @@ class AiConnectorsTest {
     var other = users.saveAndFlush(TestUsers.newUser(UUID.randomUUID() + "@example.com"));
     assertThat(send("GET", route + "/" + id, null, TestUsers.bearer(other)).statusCode())
         .isEqualTo(404);
-    jdbc.update(
-        "update chatgpt_login set next_poll_at=? where id=?",
-        java.sql.Timestamp.from(java.time.Instant.EPOCH),
-        id);
+    fixtures.update("update chatgpt_login set next_poll_at=? where id=?", Instant.EPOCH, id);
     var done = send("GET", route + "/" + id, null, auth);
     assertThat(done.statusCode()).isEqualTo(200);
     assertThat(done.body())
@@ -118,7 +118,7 @@ class AiConnectorsTest {
     assertThat(saved.encryptedKey()).doesNotContain("private-access", "private-refresh");
     assertThat(logins.findById(id).orElseThrow().encryptedState).isNull();
     assertThat(send("GET", route + "/" + id, null, auth).body()).isEqualTo(done.body());
-    org.mockito.Mockito.verify(chatGpt, org.mockito.Mockito.times(1)).poll(any());
+    verify(chatGpt, times(1)).poll(any());
     assertThat(
             send(
                     "PUT",
@@ -129,9 +129,7 @@ class AiConnectorsTest {
         .isEqualTo(200);
     var another =
         workspaces
-            .saveAndFlush(
-                new io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity(
-                    TestUsers.ADMIN, "Another", "openrouter", "UTC"))
+            .saveAndFlush(new WorkspaceEntity(TestUsers.ADMIN, "Another", "openrouter", "UTC"))
             .getId();
     assertThat(send("GET", "/workspaces/" + another + "/ai-connector/status", null, auth).body())
         .doesNotContain(connector.toString());
@@ -159,14 +157,9 @@ class AiConnectorsTest {
   void expiresAndCancelsChatGptAttemptsWithoutExchangingThem() throws Exception {
     var workspace =
         workspaces
-            .saveAndFlush(
-                new io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity(
-                    TestUsers.ADMIN, "Pending", "openrouter", "UTC"))
+            .saveAndFlush(new WorkspaceEntity(TestUsers.ADMIN, "Pending", "openrouter", "UTC"))
             .getId();
-    org.mockito.Mockito.doReturn(
-            java.util.Optional.of(
-                new io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint(
-                    URI.create("http://localhost:4096"), "test")))
+    doReturn(Optional.of(new HarnessEndpoint(URI.create("http://localhost:4096"), "test")))
         .when(runtime)
         .harness(workspace);
     when(chatGpt.start())
@@ -178,24 +171,21 @@ class AiConnectorsTest {
             "POST",
             route,
             "{\"name\":\"Plan\",\"providerNoticeAccepted\":true}",
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     var id = json.readTree(started.body()).path("id").asString();
-    assertThat(send("DELETE", route + "/" + id, null, TestUsers.bearer(port)).statusCode())
+    assertThat(send("DELETE", route + "/" + id, null, TestUsers.adminBearer()).statusCode())
         .isEqualTo(204);
-    assertThat(send("GET", route + "/" + id, null, TestUsers.bearer(port)).body())
+    assertThat(send("GET", route + "/" + id, null, TestUsers.adminBearer()).body())
         .contains("cancelled");
     started =
         send(
             "POST",
             route,
             "{\"name\":\"Plan\",\"providerNoticeAccepted\":true}",
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     var expired = UUID.fromString(json.readTree(started.body()).path("id").asString());
-    jdbc.update(
-        "update chatgpt_login set expires_at=? where id=?",
-        java.sql.Timestamp.from(java.time.Instant.EPOCH),
-        expired);
-    assertThat(send("GET", route + "/" + expired, null, TestUsers.bearer(port)).body())
+    fixtures.update("update chatgpt_login set expires_at=? where id=?", Instant.EPOCH, expired);
+    assertThat(send("GET", route + "/" + expired, null, TestUsers.adminBearer()).body())
         .contains("expired");
     assertThat(logins.findById(expired).orElseThrow().encryptedState).isNull();
     verify(chatGpt, never()).poll(any());
@@ -203,7 +193,7 @@ class AiConnectorsTest {
 
   @Test
   void discoversAndCreatesOpenAiConnectorsByDefault() throws Exception {
-    var auth = TestUsers.bearer(port);
+    var auth = TestUsers.adminBearer();
     var providers = send("GET", "/model-providers?connectors=true", null, auth);
     assertThat(providers.statusCode()).isEqualTo(200);
     assertThat(json.readTree(providers.body())).hasSize(3);
@@ -229,13 +219,13 @@ class AiConnectorsTest {
             """
         {"name":" Work ","provider":"openrouter","providerNoticeAccepted":true,"apiKey":" private-key "}
         """,
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     assertThat(created.statusCode()).isEqualTo(201);
     assertThat(created.body()).doesNotContain("private-key", "encryptedKey", "apiKey");
     assertThat(json.readTree(created.body()).get("name").asString()).isEqualTo("Work");
     var sealed = connectors.findAll().getFirst().encryptedKey();
     assertThat(sealed).doesNotContain("private-key");
-    assertThat(send("GET", "/ai-connectors", null, TestUsers.bearer(port)).body())
+    assertThat(send("GET", "/ai-connectors", null, TestUsers.adminBearer()).body())
         .contains("Work")
         .doesNotContain("private-key");
   }
@@ -266,9 +256,7 @@ class AiConnectorsTest {
   void reusesConnectorAndRefusesImplicitTrialFallbackOnDisconnect() throws Exception {
     when(management.configured()).thenReturn(true);
     when(management.createTrial(any()))
-        .thenReturn(
-            new io.github.kalpak44.workspacedai.api.provider.OpenRouterManagement.IssuedKey(
-                "trial-key", "trial-hash"));
+        .thenReturn(new OpenRouterManagement.IssuedKey("trial-key", "trial-hash"));
     var id = create();
     var created =
         send(
@@ -277,13 +265,13 @@ class AiConnectorsTest {
             "{\"name\":\"Research\",\"modelProvider\":\"openrouter\",\"connectorId\":\""
                 + id
                 + "\"}",
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     assertThat(created.statusCode()).isEqualTo(201);
     var workspaceId = json.readTree(created.body()).get("id").asString();
     var path = "/workspaces/" + workspaceId + "/ai-connector";
-    assertThat(send("GET", path, null, TestUsers.bearer(port)).body()).contains(id);
+    assertThat(send("GET", path, null, TestUsers.adminBearer()).body()).contains(id);
     assertThat(
-            send("PUT", path, "{\"connectorId\":\"" + id + "\"}", TestUsers.bearer(port))
+            send("PUT", path, "{\"connectorId\":\"" + id + "\"}", TestUsers.adminBearer())
                 .statusCode())
         .isEqualTo(200);
     assertThat(
@@ -292,9 +280,9 @@ class AiConnectorsTest {
                 .orElseThrow()
                 .isSecretsPendingRestart())
         .isTrue();
-    assertThat(send("DELETE", "/ai-connectors/" + id, null, TestUsers.bearer(port)).statusCode())
+    assertThat(send("DELETE", "/ai-connectors/" + id, null, TestUsers.adminBearer()).statusCode())
         .isEqualTo(409);
-    assertThat(send("GET", path, null, TestUsers.bearer(port)).body()).contains(id);
+    assertThat(send("GET", path, null, TestUsers.adminBearer()).body()).contains(id);
     assertThat(workspaces.existsById(UUID.fromString(workspaceId))).isTrue();
     verify(runtime, never()).replaceProviderKey(any(), any());
     verify(runtime, never()).putSecret(any(), any(), any());
@@ -308,7 +296,7 @@ class AiConnectorsTest {
                     "POST",
                     "/ai-connectors",
                     "{\"name\":\"Bad\",\"provider\":\"openrouter\",\"providerNoticeAccepted\":true,\"apiKey\":\"bad\"}",
-                    TestUsers.bearer(port))
+                    TestUsers.adminBearer())
                 .statusCode())
         .isEqualTo(422);
     assertThat(connectors.count()).isZero();
@@ -317,7 +305,7 @@ class AiConnectorsTest {
                     "POST",
                     "/ai-connectors",
                     "{\"name\":\" \",\"provider\":\"openrouter\",\"providerNoticeAccepted\":true,\"apiKey\":\"bad\"}",
-                    TestUsers.bearer(port))
+                    TestUsers.adminBearer())
                 .statusCode())
         .isEqualTo(400);
     when(check.accepts(any(), any())).thenReturn(true);
@@ -329,7 +317,7 @@ class AiConnectorsTest {
                     "{\"name\":\"Research\",\"modelProvider\":\"openrouter\",\"apiKey\":\"key\",\"connectorId\":\""
                         + id
                         + "\"}",
-                    TestUsers.bearer(port))
+                    TestUsers.adminBearer())
                 .statusCode())
         .isEqualTo(400);
   }
@@ -340,14 +328,14 @@ class AiConnectorsTest {
         """
       {"name":"Key","provider":"openrouter","apiKey":"private-key"}
       """;
-    assertThat(send("POST", "/ai-connectors", body, TestUsers.bearer(port)).statusCode())
+    assertThat(send("POST", "/ai-connectors", body, TestUsers.adminBearer()).statusCode())
         .isEqualTo(400);
     assertThat(
             send(
                     "POST",
                     "/ai-connectors",
                     body.replace("\"name\":", "\"providerNoticeAccepted\":false,\"name\":"),
-                    TestUsers.bearer(port))
+                    TestUsers.adminBearer())
                 .statusCode())
         .isEqualTo(400);
     assertThat(connectors.count()).isZero();
@@ -382,7 +370,7 @@ class AiConnectorsTest {
                 false,
                 null,
                 null));
-    var response = send("GET", "/ai-connectors/" + id + "/metrics", null, TestUsers.bearer(port));
+    var response = send("GET", "/ai-connectors/" + id + "/metrics", null, TestUsers.adminBearer());
     assertThat(response.statusCode()).isEqualTo(200);
     assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
     assertThat(json.readTree(response.body()).get("usage").decimalValue())
@@ -395,27 +383,25 @@ class AiConnectorsTest {
   void launchesADraftWithTheOwnersSavedTrialConnectorWithoutSendingItsKey() throws Exception {
     when(management.configured()).thenReturn(true);
     when(management.createTrial(any()))
-        .thenReturn(
-            new io.github.kalpak44.workspacedai.api.provider.OpenRouterManagement.IssuedKey(
-                "trial-key", "trial-hash"));
-    var listed = send("GET", "/ai-connectors", null, TestUsers.bearer(port));
+        .thenReturn(new OpenRouterManagement.IssuedKey("trial-key", "trial-hash"));
+    var listed = send("GET", "/ai-connectors", null, TestUsers.adminBearer());
     var trialId = json.readTree(listed.body()).get(0).get("id").asString();
     assertThat(
-            send("DELETE", "/ai-connectors/" + trialId, null, TestUsers.bearer(port)).statusCode())
+            send("DELETE", "/ai-connectors/" + trialId, null, TestUsers.adminBearer()).statusCode())
         .isEqualTo(409);
     var draft =
         send(
             "POST",
             "/workspaces",
             "{\"name\":\"Draft\",\"modelProvider\":\"openrouter\"}",
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     var workspaceId = json.readTree(draft.body()).get("id").asString();
     var launched =
         send(
             "POST",
             "/workspaces/" + workspaceId + "/launch",
             "{\"connectorId\":\"" + trialId + "\"}",
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     assertThat(launched.statusCode()).isEqualTo(200);
     assertThat(launched.body()).doesNotContain("trial-key");
     assertThat(workspaces.findById(UUID.fromString(workspaceId)).orElseThrow().getAiConnectorId())
@@ -428,7 +414,7 @@ class AiConnectorsTest {
             "POST",
             "/ai-connectors",
             "{\"name\":\"Work\",\"provider\":\"openrouter\",\"providerNoticeAccepted\":true,\"apiKey\":\"private-key\"}",
-            TestUsers.bearer(port));
+            TestUsers.adminBearer());
     assertThat(response.statusCode()).isEqualTo(201);
     return json.readTree(response.body()).get("id").asString();
   }

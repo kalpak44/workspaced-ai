@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +38,7 @@ class VmSecretServiceTest {
 
   @Test
   void deepSeekCredentialsAreManagedAndCannotBeOverridden() {
-    for (var name : java.util.List.of("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL")) {
+    for (var name : List.of("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL")) {
       assertThatThrownBy(() -> service.add(vm, name, "override"))
           .isInstanceOf(SecretRefusedException.class);
       assertThatThrownBy(() -> service.remove(vm, name)).isInstanceOf(SecretRefusedException.class);
@@ -52,7 +53,8 @@ class VmSecretServiceTest {
     assertThat(service.environment(vm))
         .containsEntry("WORKSPACED_AI_PROVIDER", "openai-chatgpt")
         .doesNotContainKeys("OPENAI_API_KEY", "OPENROUTER_API_KEY");
-    assertThatThrownBy(() -> service.init(vm, null, Map.of()))
+    var input = Map.<String, String>of();
+    assertThatThrownBy(() -> service.init(vm, null, input))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -87,7 +89,8 @@ class VmSecretServiceTest {
         .isInstanceOf(SecretRefusedException.class);
     assertThatThrownBy(() -> service.replaceProviderKey(vm, " "))
         .isInstanceOf(SecretRefusedException.class);
-    assertThatThrownBy(() -> service.replaceProviderKey(UUID.randomUUID(), "key"))
+    var unknownId = UUID.randomUUID();
+    assertThatThrownBy(() -> service.replaceProviderKey(unknownId, "key"))
         .isInstanceOf(VmNotFoundException.class);
   }
 

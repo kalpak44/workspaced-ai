@@ -8,9 +8,7 @@ import io.github.kalpak44.workspacedai.api.workspace.WorkspaceAccessEnded;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,12 +27,12 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Component
 public class SessionStreams {
 
-  private static final Logger LOG = LoggerFactory.getLogger(SessionStreams.class);
+  static final Logger LOG = LoggerFactory.getLogger(SessionStreams.class);
 
   private final Harness harness;
   private final WorkspaceSessionRepository sessions;
-  private final Map<UUID, Hub> hubs = new HashMap<>();
-  private final Map<SseEmitter, Subscriber> subscribers = new HashMap<>();
+  private final Map<UUID, SessionStreamsHub> hubs = new HashMap<>();
+  private final Map<SseEmitter, SessionStreamsSubscriber> subscribers = new HashMap<>();
 
   public SessionStreams(Harness harness, WorkspaceSessionRepository sessions) {
     this.harness = harness;
@@ -44,7 +42,7 @@ public class SessionStreams {
   /**
    * @param userId who is watching, so their streams close when they lose the workspace
    */
-  public synchronized SseEmitter subscribe(SessionService.Target target, UUID userId) {
+  public synchronized SseEmitter subscribe(SessionServiceTarget target, UUID userId) {
     var emitter = new SseEmitter(0L);
     try {
       emitter.send(SseEmitter.event().comment("connected"));
@@ -53,10 +51,10 @@ public class SessionStreams {
       return emitter;
     }
     var subscriber =
-        new Subscriber(
+        new SessionStreamsSubscriber(
             target, userId, emitter, new SseOutbox(emitter, "session-events-" + target.id()));
     subscribers.put(emitter, subscriber);
-    var hub = hubs.computeIfAbsent(target.workspaceId(), ignored -> new Hub());
+    var hub = hubs.computeIfAbsent(target.workspaceId(), ignored -> new SessionStreamsHub());
     hub.add(subscriber);
     try {
       if (hub.upstream == null) {
@@ -68,8 +66,12 @@ public class SessionStreams {
       }
       // Start listening before taking the snapshot. The subscribe lock keeps newer relayed
       // status events behind it, so reconnecting browsers recover replies already in progress.
-      subscriber.outbox.offer(
-          sse(new HarnessEvent.Status(harness.busy(target.endpoint(), target.harnessSessionId()))));
+      subscriber
+          .outbox()
+          .offer(
+              sse(
+                  new HarnessEvent.Status(
+                      harness.busy(target.endpoint(), target.harnessSessionId()))));
     } catch (RuntimeException e) {
       hub.remove(subscriber);
       subscribers.remove(emitter);
@@ -77,7 +79,7 @@ public class SessionStreams {
         hubs.remove(target.workspaceId());
         close(hub.upstream);
       }
-      subscriber.outbox.close();
+      subscriber.outbox().close();
       emitter.completeWithError(e);
       return emitter;
     }
@@ -88,7 +90,7 @@ public class SessionStreams {
   }
 
   private void relay(UUID workspaceId, HarnessEventEnvelope envelope) {
-    ArrayList<Subscriber> recipients;
+    ArrayList<SessionStreamsSubscriber> recipients;
     synchronized (this) {
       var hub = hubs.get(workspaceId);
       if (hub == null) {
@@ -101,18 +103,18 @@ public class SessionStreams {
       if (event instanceof HarnessEvent.Title(var title)) {
         // Once per session, however many browsers are watching it.
         recipients.stream()
-            .map(subscriber -> subscriber.target.id())
+            .map(subscriber -> subscriber.target().id())
             .distinct()
             .forEach(id -> sessions.retitle(id, title));
       }
       // A builder per browser: building one appends to it, so it cannot be shared.
-      recipients.forEach(subscriber -> subscriber.outbox.offer(sse(event)));
+      recipients.forEach(subscriber -> subscriber.outbox().offer(sse(event)));
     } catch (RuntimeException e) {
       LOG.warn("dropped a {} event for workspace {}", event.name(), workspaceId, e);
     }
   }
 
-  private static SseEmitter.SseEventBuilder sse(HarnessEvent event) {
+  static SseEmitter.SseEventBuilder sse(HarnessEvent event) {
     return event instanceof HarnessEvent.Heartbeat
         ? SseEmitter.event().comment("keepalive")
         : SseEmitter.event().name(event.name()).data(event, MediaType.APPLICATION_JSON);
@@ -123,32 +125,32 @@ public class SessionStreams {
     if (subscriber == null) {
       return;
     }
-    subscriber.outbox.close();
-    var hub = hubs.get(subscriber.target.workspaceId());
+    subscriber.outbox().close();
+    var hub = hubs.get(subscriber.target().workspaceId());
     if (hub == null) {
       return;
     }
     hub.remove(subscriber);
     if (hub.empty()) {
-      hubs.remove(subscriber.target.workspaceId());
+      hubs.remove(subscriber.target().workspaceId());
       close(hub.upstream);
     }
   }
 
-  private void ended(UUID workspaceId, Hub expected) {
-    ArrayList<Subscriber> ended;
+  private void ended(UUID workspaceId, SessionStreamsHub expected) {
+    ArrayList<SessionStreamsSubscriber> ended;
     synchronized (this) {
       if (hubs.get(workspaceId) != expected) {
         return;
       }
       hubs.remove(workspaceId);
       ended = expected.all();
-      ended.forEach(s -> subscribers.remove(s.emitter));
+      ended.forEach(s -> subscribers.remove(s.emitter()));
     }
-    ended.forEach(s -> s.outbox.complete());
+    ended.forEach(s -> s.outbox().complete());
   }
 
-  private static void close(AutoCloseable upstream) {
+  static void close(AutoCloseable upstream) {
     if (upstream == null) {
       return;
     }
@@ -167,9 +169,9 @@ public class SessionStreams {
       closing =
           new ArrayList<>(
               subscribers.values().stream()
-                  .filter(s -> s.target.workspaceId().equals(ended.workspaceId()))
-                  .filter(s -> ended.userId().equals(s.userId))
-                  .map(Subscriber::emitter)
+                  .filter(s -> s.target().workspaceId().equals(ended.workspaceId()))
+                  .filter(s -> ended.userId().equals(s.userId()))
+                  .map(SessionStreamsSubscriber::emitter)
                   .toList());
       closing.forEach(this::close);
     }
@@ -178,7 +180,7 @@ public class SessionStreams {
 
   @EventListener(ContextClosedEvent.class)
   void closeAll() {
-    ArrayList<Hub> closing;
+    ArrayList<SessionStreamsHub> closing;
     synchronized (this) {
       closing = new ArrayList<>(hubs.values());
       hubs.clear();
@@ -190,49 +192,9 @@ public class SessionStreams {
           hub.all()
               .forEach(
                   s -> {
-                    s.outbox.close();
-                    s.emitter.complete();
+                    s.outbox().close();
+                    s.emitter().complete();
                   });
         });
-  }
-
-  private record Subscriber(
-      SessionService.Target target, UUID userId, SseEmitter emitter, SseOutbox outbox) {}
-
-  private static final class Hub {
-    private final Map<String, Set<Subscriber>> sessions = new HashMap<>();
-    private AutoCloseable upstream;
-
-    private void add(Subscriber subscriber) {
-      sessions
-          .computeIfAbsent(subscriber.target.harnessSessionId(), ignored -> new HashSet<>())
-          .add(subscriber);
-    }
-
-    private void remove(Subscriber subscriber) {
-      var own = sessions.get(subscriber.target.harnessSessionId());
-      if (own != null) {
-        own.remove(subscriber);
-        if (own.isEmpty()) {
-          sessions.remove(subscriber.target.harnessSessionId());
-        }
-      }
-    }
-
-    private ArrayList<Subscriber> recipients(String sessionId) {
-      return sessionId == null
-          ? all()
-          : new ArrayList<>(sessions.getOrDefault(sessionId, Set.of()));
-    }
-
-    private ArrayList<Subscriber> all() {
-      var all = new ArrayList<Subscriber>();
-      sessions.values().forEach(all::addAll);
-      return all;
-    }
-
-    private boolean empty() {
-      return sessions.isEmpty();
-    }
   }
 }

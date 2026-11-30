@@ -10,7 +10,7 @@ import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.mail.Mailer;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Mail;
+import io.github.kalpak44.workspacedai.api.mail.MailerMail;
 import io.github.kalpak44.workspacedai.api.notification.Notification;
 import io.github.kalpak44.workspacedai.api.notification.NotificationFixtures;
 import io.github.kalpak44.workspacedai.api.notification.NotificationService;
@@ -150,8 +150,8 @@ class BillingTest {
     startTopUp(1000);
     startTopUp(1000);
 
-    assertThat(STRIPE.checkouts.get(STRIPE.checkouts.size() - 2).get("customer"))
-        .isEqualTo(STRIPE.checkouts.getLast().get("customer"));
+    assertThat(STRIPE.checkouts.get(STRIPE.checkouts.size() - 2))
+        .containsEntry("customer", STRIPE.checkouts.getLast().get("customer"));
   }
 
   @Test
@@ -286,8 +286,9 @@ class BillingTest {
   void showsNoOneElsesTopUp() throws Exception {
     var id = UUID.fromString(read(startTopUp(1000)).get("id").asString());
     var other = users.save(TestUsers.newUser("billing-other-" + UUID.randomUUID()));
+    var entityId = other.getId();
 
-    assertThatThrownBy(() -> billing.refresh(other.getId(), id))
+    assertThatThrownBy(() -> billing.refresh(entityId, id))
         .isInstanceOf(ResponseStatusException.class)
         .hasMessageContaining("no such top-up");
     assertThat(billing.billing(other.getId()).topUps()).isEmpty();
@@ -343,9 +344,9 @@ class BillingTest {
 
     assertThat(send(request("/billing/card").DELETE()).statusCode()).isEqualTo(204);
 
-    var billing = read(get("/billing"));
-    assertThat(billing.get("card").isNull()).isTrue();
-    assertThat(billing.get("autoTopUp").get("enabled").asBoolean()).isFalse();
+    var billingView = read(get("/billing"));
+    assertThat(billingView.get("card").isNull()).isTrue();
+    assertThat(billingView.get("autoTopUp").get("enabled").asBoolean()).isFalse();
     assertThat(STRIPE.detached).containsExactly("pm_1");
   }
 
@@ -392,7 +393,7 @@ class BillingTest {
               assertThat(fields.get(0)).isEqualTo("Automatic top-up failed");
               assertThat((String) fields.get(1)).contains("Your card was declined.");
             });
-    var mail = ArgumentCaptor.forClass(Mail.class);
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer, atLeast(0)).send(mail.capture());
     assertThat(mail.getAllValues())
         .singleElement()
@@ -548,12 +549,14 @@ class BillingTest {
     var invoice = STRIPE.invoices.values().iterator().next();
     var payload = invoiceEvent(invoice.path("id").asString());
     invoice.put("total", 1);
-    assertThatThrownBy(() -> billing.handleEvent(payload, signed(payload)))
+    var signedRequest = signed(payload);
+    assertThatThrownBy(() -> billing.handleEvent(payload, signedRequest))
         .isInstanceOf(StripeFailedException.class);
     assertThat(billing.billing(user).balanceCents()).isZero();
     invoice.put("total", 2400);
     invoice.put("currency", "usd");
-    assertThatThrownBy(() -> billing.handleEvent(payload, signed(payload)))
+    var signedRequest2 = signed(payload);
+    assertThatThrownBy(() -> billing.handleEvent(payload, signedRequest2))
         .isInstanceOf(StripeFailedException.class);
     assertThat(billing.billing(user).balanceCents()).isZero();
     invoice.put("currency", "eur");
@@ -654,7 +657,7 @@ class BillingTest {
   }
 
   private HttpRequest.Builder request(String path) {
-    return HttpRequest.newBuilder(uri(path)).header("Authorization", TestUsers.bearer(port));
+    return HttpRequest.newBuilder(uri(path)).header("Authorization", TestUsers.adminBearer());
   }
 
   private URI uri(String path) {

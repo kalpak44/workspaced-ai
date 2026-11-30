@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.billing;
 
+import static io.github.kalpak44.workspacedai.api.QueryParameters.lastValue;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -10,12 +12,14 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -192,7 +196,7 @@ class FakeStripe implements AutoCloseable {
     }
     if (exchange.getRequestURI().getPath().equals("/v1/checkout/sessions")) {
       var query = exchange.getRequestURI().getQuery();
-      var intent = query.replaceAll(".*payment_intent=([^&]+).*", "$1");
+      var intent = lastValue(query, "payment_intent");
       var list = JSON.createObjectNode();
       var data = list.putArray("data");
       sessions.values().stream()
@@ -256,7 +260,7 @@ class FakeStripe implements AutoCloseable {
       var rows =
           invoices.values().stream()
               .filter(i -> i.path("customer").asString().equals(params.get("customer")))
-              .sorted(java.util.Comparator.comparing(i -> i.path("id").asString()))
+              .sorted(Comparator.comparing(i -> i.path("id").asString()))
               .toList();
       var start = 0;
       if (params.containsKey("starting_after")) {
@@ -382,9 +386,7 @@ class FakeStripe implements AutoCloseable {
   private record Answer(int status, String body) {}
 
   // Answers a keyed request it has seen before as it did the first time, as Stripe does.
-  private void keyed(
-      HttpExchange exchange,
-      java.util.function.BiFunction<String, Map<String, String>, Answer> handle)
+  private void keyed(HttpExchange exchange, BiFunction<String, Map<String, String>, Answer> handle)
       throws IOException {
     var key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
     var form = form(exchange);

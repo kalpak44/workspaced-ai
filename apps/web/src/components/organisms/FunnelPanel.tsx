@@ -19,7 +19,7 @@ function share(part: number, whole: number): string {
   return whole === 0 ? "–" : `${Math.round((part / whole) * 100)}%`;
 }
 
-function Row({ label, counts }: { readonly label: string; readonly counts: FunnelCounts }) {
+function Row({ label, counts }: { readonly label: string; readonly counts: FunnelCounts; }) {
   return <tr className="border-t border-zinc-200 dark:border-zinc-800">
     <th scope="row" className="max-w-56 truncate py-2 pr-4 text-left font-medium">{label}</th>
     <td className="px-3 py-2 text-right tabular-nums">{counts.signedUp}</td>
@@ -72,8 +72,19 @@ export function FunnelPanel() {
               <tr><th scope="col" className="pb-2 text-left font-medium">Source</th><th scope="col" className="px-3 pb-2 text-right font-medium">Signed up</th><th scope="col" className="px-3 pb-2 text-right font-medium">Demo</th><th scope="col" className="px-3 pb-2 text-right font-medium">Paid</th><th scope="col" className="pb-2 pl-3 text-right font-medium">Paying at 30 days</th></tr>
             </thead>
             <tbody>
-              {funnel.sources.map((row) => <Row key={`${row.source}/${row.campaign}`} counts={row.counts}
-                label={row.source === null ? "No source" : row.campaign ? `${row.source} · ${row.campaign}` : row.source} />)}
+              {funnel.sources.map((row) => {
+                const renderLabel1 = () => {
+                  if (row.source === null) {
+                    return "No source";
+                  }
+                  if (row.campaign) {
+                    return `${row.source} · ${row.campaign}`;
+                  }
+                  return row.source;
+                };
+                return <Row key={`${row.source}/${row.campaign}`} counts={row.counts}
+                  label={renderLabel1()} />;
+              })}
             </tbody>
           </table>
         </div>}

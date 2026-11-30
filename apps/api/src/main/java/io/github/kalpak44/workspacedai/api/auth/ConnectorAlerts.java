@@ -10,6 +10,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -47,7 +48,7 @@ public class ConnectorAlerts {
   public void observe(UUID id, OpenRouterKeyMetrics data) {
     try {
       observe(id, data, Instant.now());
-    } catch (RuntimeException failure) {
+    } catch (RuntimeException _) {
       LOG.warn("could not record AI connector alerts for {}", id);
     }
   }
@@ -57,49 +58,7 @@ public class ConnectorAlerts {
         status ->
             connectors
                 .findLockedById(id)
-                .ifPresent(
-                    connector -> {
-                      connector.checkedAt(now);
-                      var expiry = expiry(data.expiresAt());
-                      connector.setObservedExpiresAt(expiry);
-                      if (expiry != null && !expiry.isAfter(now)) {
-                        expired(connector, expiry);
-                        return;
-                      }
-                      var cap = data.limit();
-                      var remaining = data.limitRemaining();
-                      // No percentages are invented for an unlimited key or incomplete provider
-                      // data.
-                      if (cap == null || cap.signum() <= 0 || remaining == null) return;
-                      var cycle = cycle(data.limitReset(), cap, now);
-                      int level =
-                          remaining.signum() <= 0
-                              ? 3
-                              : remaining
-                                          .multiply(BigDecimal.valueOf(100))
-                                          .compareTo(cap.multiply(BigDecimal.valueOf(20)))
-                                      < 0
-                                  ? 2
-                                  : remaining
-                                              .multiply(BigDecimal.valueOf(100))
-                                              .compareTo(cap.multiply(BigDecimal.valueOf(50)))
-                                          <= 0
-                                      ? 1
-                                      : 0;
-                      var previous =
-                          cycle.equals(connector.getBudgetNoticeCycle())
-                              ? connector.getBudgetNoticeLevel()
-                              : 0;
-                      if (!cycle.equals(connector.getBudgetNoticeCycle()))
-                        connector.budgetNotice(cycle, 0);
-                      if (level <= previous) return;
-                      notifications.sendOnce(
-                          connector.getOwnerId(),
-                          "connector-budget:" + id + ":" + cycle + ":" + level,
-                          Notifications.connectorBudget(
-                              connector.getName(), remaining.max(BigDecimal.ZERO), cap, level));
-                      connector.budgetNotice(cycle, level);
-                    }));
+                .ifPresent(connector -> observeConnector(id, connector, data, now)));
   }
 
   public void rejected(UUID id) {
@@ -139,9 +98,9 @@ public class ConnectorAlerts {
         return;
       }
       observe(id, metrics.read(key.get()));
-    } catch (ApiKeyRejectedException refused) {
+    } catch (ApiKeyRejectedException _) {
       rejected(id);
-    } catch (RuntimeException failure) {
+    } catch (RuntimeException _) {
       // Provider outages, rate limits and malformed data do not mean the user's budget expired.
       checked(id);
       LOG.warn("could not check AI connector {}", id);
@@ -157,7 +116,7 @@ public class ConnectorAlerts {
     if (value == null) return null;
     try {
       return Instant.parse(value);
-    } catch (java.time.format.DateTimeParseException invalid) {
+    } catch (DateTimeParseException _) {
       return null;
     }
   }
@@ -172,5 +131,41 @@ public class ConnectorAlerts {
           default -> "lifetime";
         };
     return period + ":" + cap.stripTrailingZeros().toEngineeringString();
+  }
+
+  private void observeConnector(
+      UUID id, AiConnectorEntity connector, OpenRouterKeyMetrics data, Instant now) {
+    connector.checkedAt(now);
+    var expiry = expiry(data.expiresAt());
+    connector.setObservedExpiresAt(expiry);
+    if (expiry != null && !expiry.isAfter(now)) {
+      expired(connector, expiry);
+      return;
+    }
+    var cap = data.limit();
+    var remaining = data.limitRemaining();
+    // No percentages are invented for an unlimited key or incomplete provider
+    // data.
+    if (cap == null || cap.signum() <= 0 || remaining == null) return;
+    var cycle = cycle(data.limitReset(), cap, now);
+    int level = budgetLevel(cap, remaining);
+    var previous =
+        cycle.equals(connector.getBudgetNoticeCycle()) ? connector.getBudgetNoticeLevel() : 0;
+    if (!cycle.equals(connector.getBudgetNoticeCycle())) connector.budgetNotice(cycle, 0);
+    if (level <= previous) return;
+    notifications.sendOnce(
+        connector.getOwnerId(),
+        "connector-budget:" + id + ":" + cycle + ":" + level,
+        Notifications.connectorBudget(
+            connector.getName(), remaining.max(BigDecimal.ZERO), cap, level));
+    connector.budgetNotice(cycle, level);
+  }
+
+  private static int budgetLevel(BigDecimal cap, BigDecimal remaining) {
+    if (remaining.signum() <= 0) return 3;
+    var percent = remaining.multiply(BigDecimal.valueOf(100));
+    if (percent.compareTo(cap.multiply(BigDecimal.valueOf(20))) < 0) return 2;
+    if (percent.compareTo(cap.multiply(BigDecimal.valueOf(50))) <= 0) return 1;
+    return 0;
   }
 }
