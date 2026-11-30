@@ -1,6 +1,6 @@
 ---
 title: Telegram bot for your workspace
-summary: Talk to this workspace's agent from Telegram, with voice messages, files, quick-reply buttons, a model switcher and notifications from tasks.
+summary: Talk to this workspace's agent from Telegram using its active AI connector, with supported images and voice, files, quick-reply buttons, a model switcher and task notifications.
 category: automation
 tags: [telegram, bot, voice, remote-control]
 visibility: public
@@ -15,18 +15,21 @@ do not skip a check. Write everything in English unless the user writes in anoth
 What it can do when you are done:
 
 - Each Telegram chat is one agent session, kept until `/new`.
-- It understands text, voice messages and round video notes (transcribed), photos and files
-  (saved to the workspace and handed to the agent), and forwarded messages.
+- It accepts text, files and forwarded messages. Photos reach the model when image input is
+  supported. Voice is transcribed only when the active connector has a verified speech API;
+  unsupported media gets a clear explanation and a request for text.
 - While the agent works, it shows "typing…" and a one-line status ("🔎 searching", "💻 running a
   command"), then replaces the status with the answer.
 - When the agent ends a question with `[[buttons: Yes | No]]`, the line becomes tappable buttons.
-- It has a menu with `/new`, `/status`, `/model` (presets, then every model by vendor, paged),
-  `/lang` (voice language) and `/help`.
+- It has a menu with `/new`, `/status`, `/model` (the active connector's models, paged) and `/help`.
+- It works with OpenRouter, OpenAI API keys, DeepSeek and ChatGPT plan workspaces through the
+  same local OpenCode API. It needs no extra model-provider key.
 - A `notify "text"` command lets scheduled tasks message the user.
 - Only the user's own Telegram account can use it. Everyone else is ignored.
 
 Out of scope: acting as the user's own Telegram account, WhatsApp, Kubernetes and calendars. Do
-not add them, even if they would be easy.
+not add them, even if they would be easy. Do not request extra AI keys, add a separate speech
+provider, or assume every profile supports images or voice.
 
 ## 1. Create the bot with BotFather
 
@@ -57,8 +60,11 @@ curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getMe" | jq -r '.resu
 ```
 
 If the variable is missing, or `getMe` fails, say which, and ask the user to fix the secret and
-restart again. Never echo the token. Also check `test -n "$OPENROUTER_API_KEY"`: voice
-transcription uses it. It is normally already there.
+restart again. Never echo the token. Do not require `OPENROUTER_API_KEY`, `OPENAI_API_KEY` or
+`DEEPSEEK_API_KEY` just to start the bot: agent requests go to the local OpenCode server, which
+uses the connector already activated in workspace Profile. Optional voice transcription may
+use only that active connector's existing API key, as described below. A ChatGPT plan uses its
+existing workspace sign-in; the bot must never read or copy its OAuth tokens.
 
 ## 3. Find out who may use the bot
 
@@ -81,6 +87,11 @@ variable applies after a restart, so until then the service sources that file it
 The bot talks to the workspace's own OpenCode server over HTTP, the same API the web app uses.
 Never use the `opencode` CLI, which starts a second server for every call.
 
+Read the effective default and model catalog from this server. Never hardcode OpenRouter,
+OpenAI, DeepSeek, a model id, or provider credentials in the bridge. If the workspace is still
+waiting for ChatGPT sign-in or a profile restart, ask the owner to finish that in workspace
+Profile before continuing. The bot never changes connectors or signs in to a provider.
+
 - URL: `http://127.0.0.1:4096`. Every route is under `/api`, with basic auth: the user is
   `opencode`, and the password is `$OPENCODE_SERVER_PASSWORD`, or `$OPENCODE_PASSWORD` when that
   one is empty.
@@ -95,12 +106,16 @@ Never use the `opencode` CLI, which starts a second server for every call.
   - `GET /api/session/{id}` to check a session.
   - `POST /api/session/{id}/agent` to set its agent.
   - `POST /api/session/{id}/model` with `{model: {providerID, id}}` to set its model.
-  - `POST /api/session/{id}/prompt` with `{text}` to send a message.
+  - `POST /api/session/{id}/prompt` with `{text}` and optional `files` to send a message.
+    Inspect `PromptInput.FileAttachment`: use `{uri, name}` with an absolute `file:` URL for a
+    downloaded file, not a Telegram download URL. A path mentioned in text alone is not an image
+    attachment.
   - `GET /api/session/{id}/message?limit=N`, which returns the newest messages first.
   - `POST /api/session/{id}/interrupt` to stop a run.
   - `DELETE /api/session/{id}` to delete a session.
   - `GET /api/event?types=…` for the event stream.
-  - `GET /api/model` for the model list.
+  - `GET /api/model` for the active profile's available model list.
+  - `GET /api/model/default` for the active profile's default model.
   - `POST /api/location/reload` to reload instructions and agents.
 
 ## 5. Write the bot
@@ -112,9 +127,44 @@ upgrade. Put it in `~/telegram-bot/` (the home survives restarts):
 - `~/.local/bin/notify`: the notification command, executable.
 - `~/.config/opencode/agents/telegram.md`: the agent the bot's sessions use.
 
-Keep its state (the update offset, a session per chat, the model per chat, the voice language,
-the pending buttons) in `~/.local/state/telegram-bot/state.json`. Write it atomically: a temp
-file, then rename.
+Keep its state (the update offset, a session per chat, the optional model override per chat,
+the last active profile and default model, and the pending buttons) in
+`~/.local/state/telegram-bot/state.json`. Write it atomically: a temp file, then rename.
+
+### Discover media support
+
+Refresh the selected model's `capabilities.input` from `GET /api/model` before handling media.
+The selected model and the active authentication profile both matter; a provider name alone
+never proves that a feature is available.
+
+- **Images:** enable image forwarding only when the selected model explicitly accepts `image`
+  and the running OpenCode version supports that file format. Use the prompt's `files` field
+  for PNG, JPEG, GIF and WebP; inspect the server schema and attachment documentation first.
+  PDF similarly requires `pdf` input. Unknown capabilities mean unavailable, not supported.
+- **Voice:** OpenCode V2's current prompt attachment pipeline does not pass audio/video bytes
+  to a model, even if a catalog entry advertises audio input. Do not send an audio attachment
+  and pretend it was heard. Enable transcription only after verifying a speech-capable model,
+  endpoint, authentication method, request format and response format for the active connector
+  against its official API documentation and account-visible model metadata. For example,
+  OpenAI's transcription API and OpenRouter's audio-input chat API use different request bodies.
+  Do not invent a transcription endpoint from an OpenAI-compatible chat base URL.
+- For optional transcription, resolve credentials strictly from `WORKSPACED_AI_PROVIDER`:
+  `openrouter` → `OPENROUTER_API_KEY`, `openai` → `OPENAI_API_KEY`, `deepseek` →
+  `DEEPSEEK_API_KEY`. Use only that provider's managed base URL and verified speech route.
+  Never search for another provider's key or fall back to it. An API key for chat does not
+  establish speech-model access. Use a non-secret `BOT_ASR_MODEL` only if a verified
+  transcription model must be selected explicitly; validate it again after a profile change.
+- `openai-chatgpt` has workspace OAuth, not an OpenAI API key. Leave voice unavailable unless
+  the local harness explicitly exposes a documented transcription route for that connection.
+  Never extract OAuth tokens or send them to a speech endpoint. Text and supported images
+  continue working without voice.
+- A text-only selected chat model can receive a transcript produced by its active connector's
+  verified speech model. If no such route is available, ask for text and keep the bot running.
+  Tell the user during setup whether images and voice are available for their profile and why.
+  Never label a media feature working until its real request succeeds.
+- Recheck media support after profile/model changes. A speech authorization error disables
+  voice with an actionable message; it never changes the workspace connector or chooses a
+  different billing provider. Keep credentials in the environment only, never state or logs.
 
 ### Telegram side
 
@@ -124,36 +174,48 @@ file, then rename.
   final, and you log its first 300 characters.
 - Drop every update whose `from.id` is not in `TELEGRAM_ALLOWED_IDS`. Answer a stranger's button
   press with an empty `answerCallbackQuery`, and never reply to them.
-- On start, call `setMyCommands` with `new`, `status`, `model`, `lang` and `help`, and log the
+- On start, call `setMyCommands` with `new`, `status`, `model` and `help`, and log the
   bot's username.
 - Split answers into chunks of 4000 characters, and put buttons only on the last chunk.
 
 ### A message comes in
 
-1. **Voice** (`voice`, `video_note`, and `audio` that is not mp3, ogg, wav or flac): download it
-   with `getFile`. Transcribe it through OpenRouter's chat completions
-   (`$OPENROUTER_BASE_URL`, default `https://openrouter.ai/api/v1`, key `$OPENROUTER_API_KEY`)
-   with an audio-capable model, by default `google/gemini-2.5-flash` and overridable with
-   `BOT_ASR_MODEL`. Send the audio as an `input_audio` part, base64, in format `ogg`, with the
-   instruction: "Transcribe verbatim in the spoken language, keep punctuation, do not translate
-   or summarize, output nothing if there is no speech". The `/lang` setting replaces "the spoken
-   language" with Russian, Bulgarian, English and so on.
-   - If the model refuses the format, or the file is a video note, convert it to 16 kHz mono mp3
-     with ffmpeg first. Install ffmpeg with `apk add ffmpeg` and find it on `PATH` or under
-     `~/.local/alpine/usr/bin`.
-   - Reply with the transcript in italics, using `parse_mode` `HTML` and escaped text, so the user
-     sees what was heard. Then treat the transcript as their message.
-   - An empty transcript gets "I couldn't hear any speech", and nothing is sent to the agent.
+1. **Voice and audio** (`voice`, `audio`): if transcription is unavailable, answer "Voice
+   transcription is not available with this workspace's active profile. Please send text."
+   Otherwise download with `getFile`, enforce a 20 MB limit, and transcribe through the
+   verified speech route using the active connector only. Request the original spoken language,
+   with punctuation and no translation or summary. Display the transcript as escaped HTML in
+   italics, then pass that text to the local agent. An empty transcript gets "I couldn't hear
+   any speech" and no agent prompt. On failure, explain it without exposing credentials.
+   Do not silently change a model or provider to retry. For `video_note`, transcribe only if
+   the verified route accepts it or a local converter already exists and produces an accepted
+   audio format; otherwise ask for text or a supported audio file. Do not require conversion
+   tools for ordinary bot setup.
 2. **Photos and files** up to 20 MB: save them to `~/telegram-bot/inbox/<date>-<name>`. Use the
-   largest photo size. Pass the agent the caption plus `[attached file: <path>]`.
+   largest photo size and sanitize filenames so they stay in the inbox. For supported images
+   or PDFs, send the caption plus a real `files` attachment in the OpenCode prompt. When image
+   or PDF input is unsupported, say that the file was saved but its visual contents cannot be
+   inspected with the current model; ask for a text description or let the user choose a
+   supported model with `/model`. Never claim to have seen a file just because it was saved.
+   Other documents can be handed to the agent by local path for supported text/file tools;
+   audio uploaded as a document follows the same voice capability checks as step 1.
 3. **Forwarded messages**: prefix the text with `[forwarded from <name>]`, taken from
    `forward_origin`.
 4. **Commands and buttons** (below) are handled by the bridge itself and never reach the agent.
 5. Anything else goes to the agent:
    - Send `sendChatAction typing` every 4 seconds until the answer is in.
    - Post a status message, "⏳ thinking…".
-   - Make sure the chat's session exists, with agent `telegram` and the chosen model, and create
-     it if it does not.
+   - Refresh the effective model catalog and default before each prompt. Keep model references
+     as `{providerID, id}` pairs, not ids alone. Read the active profile from
+     `WORKSPACED_AI_PROVIDER` as well: `openai` and `openai-chatgpt` use different authentication
+     even though both report provider `openai` in model references.
+   - If the profile, default, or available catalog changes, clear stale model overrides and
+     pending model buttons. Apply the current default to existing sessions before sending.
+     Never fall back to another provider, an old API key, or a static model list. If discovery
+     fails or no default model is available, explain that the workspace connection is not ready
+     and let the user retry; do not dispatch using a cached model.
+   - Make sure the chat's session exists, with agent `telegram` and either a validated override
+     or the current default, and create it if it does not. Apply that model before each prompt.
    - Note the newest message id, then `POST …/prompt`.
    - Wait for the answer. Listen to `/api/event` for the session's events, and on each event, or
      every 1.5 seconds, read `…/message?limit=50`. The run has ended once the newest entry is
@@ -181,17 +243,20 @@ If the answer contains a line `[[buttons: A | B | C]]`:
 ### Commands
 
 - `/new`: delete the chat's session in OpenCode, forget it, and answer "Fresh start".
-- `/status`: show the session id, the model (and whether it is the default), the working folder,
-  the voice language and the bot's uptime.
-- `/model`: show an inline keyboard of presets, picked from `GET /api/model` by matching
-  substrings: a cheap fast model, a mid model and a strong model, each showing its price per
-  million tokens in and out. Under them, "📚 All models (N)", then vendors (largest first), then
-  that vendor's models, 8 per page with ◀️ 1/3 ▶️. Mark the current model with ✅, and show "↩️
-  Default" when an override is set. Edit the same message as the user moves around, never post a
-  new one. Store the choice per chat, and apply it before the next prompt.
-- `/lang`: Auto, Russian, Bulgarian, English (one per row, ✅ on the current one), stored per
-  chat.
-- `/help` and `/start`: one short paragraph on what it accepts, plus the command list.
+- `/status`: show the session id, the active profile, the effective model (and whether it is
+  the default), the working folder, image/voice availability and the bot's uptime.
+- `/model`: refresh `GET /api/model` and `GET /api/model/default` and show only the active
+  profile's available models. Group by provider/vendor when useful, 8 per page with ◀️ 1/3 ▶️.
+  Use the catalog's display names, not provider-specific substring presets. Show prices only
+  when the catalog supplies them; unknown pricing is "unavailable", never zero or free.
+  Mark the current model with ✅, and show "↩️ Default" when an override is set. Edit the same
+  message as the user moves around, never post a new one. Store the full model reference per
+  chat and validate it against a fresh catalog before applying it. Default resolves to the
+  server's current default, never a hardcoded model. If there is only one model, offer that
+  model and Default without inventing extra choices. Reject stale model callbacks after a
+  profile/catalog change and ask the user to open `/model` again.
+- `/help` and `/start`: one short paragraph on accepted inputs, current image/voice availability,
+  plus the command list. Describe unavailable media honestly.
 - Keep `callback_data` under 64 bytes. Use indexes, never model ids.
 
 ### Instructions that change
@@ -216,7 +281,8 @@ Write `~/.config/opencode/agents/telegram.md` with front matter
 `webfetch` and `websearch`. The body tells the agent:
 
 - **Its role:** it is chatting with the user on their phone, and does what they ask in this
-  workspace. It answers in the language of their latest message, voice transcripts included.
+  workspace. It answers in the language of their latest message, including a verified voice
+  transcript. It never claims to hear audio or see an image that was not actually supplied.
 - **Facts:** facts about files, the workspace or the system come from a command it ran in this
   turn. It never invents output, and when something fails it says so plainly.
 - **Format:** plain text only, with no Markdown headings, bold, tables or code blocks, since
@@ -252,13 +318,27 @@ token make Telegram answer `409 Conflict`.
 Ask the user to do each of these, and check the log after each one:
 
 1. Send "hi". An answer arrives, and "typing…" shows while the agent works.
-2. Send a short voice message. The transcript appears, then the answer.
-3. Send a photo with a caption. The agent mentions the saved file.
-4. `/model`: switch to another model, then `/status` shows it.
+2. Send a short voice message. If speech is available, the real transcript appears followed by
+   an answer. Otherwise the bot asks for text and makes no unsupported model request.
+3. Send a photo with a caption. If image input is available, ask a question about its contents
+   and check the answer against the image. Otherwise confirm the file is saved and the bot
+   explains the limitation without inventing visual details.
+4. `/model`: select an available model, then `/status` shows it. Return to Default. If only one
+   model is available, check that it is shown correctly and no extra choices are invented.
 5. Ask something with two choices ("Should I create a notes folder?"). Buttons appear, and
    pressing one continues.
 6. `/new`, then ask "what did I say before?". The bot has no memory of it.
 7. Run `notify "Test from the workspace"` yourself. It arrives.
+
+Also verify profile changes with mocked catalog/default responses or an owner-approved real
+switch: restart with another connector, keep the bot's saved state, and confirm that `/model`
+and the next prompt use the new profile/default with stale overrides and buttons cleared.
+Include an `openai` ↔ `openai-chatgpt` case even when the provider id is unchanged. Test an
+unavailable catalog as well: the bot must ask the user to retry instead of using cached routing.
+Use mocked capability/HTTP responses to cover image/audio supported, unsupported and unknown,
+a rejected speech key, and stale media settings after a switch. A successful mock proves branch
+handling, not a real provider's media support.
+Do not change a real workspace's connector just to run this check without the owner's agreement.
 
 Fix anything that fails before you go on.
 
@@ -270,6 +350,9 @@ Add `~/.config/workspaced/instructions/telegram-bot.md`, a few lines covering:
 - That `TELEGRAM_BOT_TOKEN` is a secret and `TELEGRAM_ALLOWED_IDS` and `NOTIFY_CHAT_ID` are
   variables.
 - That tasks report with `notify "…"`.
+- That AI requests use the workspace's active OpenCode profile and its discovered models.
+- Which media features were verified, their active-profile requirements and fallback behavior.
+- That optional speech uses only the active connector and no extra model-provider keys are needed.
 - How to restart the bot: `touch` the service file.
 - How to turn it off: delete the service file.
 - What to check when it stops answering: the log, then `getMe`, then a `409` from a second
