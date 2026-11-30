@@ -14,11 +14,12 @@ class SupervisorFleetTest {
   void reportsUnknownFailedRecoveredAndStalledVmsButExcludesStoppedOnes() {
     var clock = new MutableClock(Instant.parse("2026-11-28T00:00:00Z"));
     var repo = new InMemoryVmRepository();
-    var service = new VmService(repo, null, null, null, null, null, null, null, null, null, clock);
+    var service =
+        new VmService(repo, null, null, null, null, null, null, null, null, null, null, clock);
     var properties =
         new SupervisorProperties(
             "new", "https://example.com", "a".repeat(64), "b".repeat(64), false, Set.of());
-    var fleet = new SupervisorFleet(properties, service, clock);
+    var fleet = new SupervisorFleet(properties, service, new InMemoryVmReportRepository(), clock);
     var id = UUID.randomUUID();
     repo.save(
         new Vm(

@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -50,6 +51,7 @@ public class VmDnsService {
 
   /** Only once the inventory is loaded, or every VM's name would look like its VM is gone. */
   @Scheduled(fixedDelay = 1, initialDelay = 1, timeUnit = TimeUnit.MINUTES)
+  @SchedulerLock(name = "vm-dns-sync", lockAtLeastFor = "PT50S")
   synchronized void sync() {
     if (!dns.isConfigured() || !inventory.isLoaded()) {
       return;

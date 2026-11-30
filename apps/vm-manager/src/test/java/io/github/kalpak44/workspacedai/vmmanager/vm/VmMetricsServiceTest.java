@@ -27,6 +27,7 @@ class VmMetricsServiceTest {
   final MutableClock clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
   final FakeHetznerClient hetzner = new FakeHetznerClient();
   final VmRepository vms = new InMemoryVmRepository();
+  final InMemoryVmReportRepository reports = new InMemoryVmReportRepository();
   final HetznerProperties hetznerProperties =
       new HetznerProperties(
           "t0ken",
@@ -55,6 +56,7 @@ class VmMetricsServiceTest {
               () -> true,
               clock,
               new InMemorySecretStore(),
+              new InMemoryVmReportRepository(),
               JsonMapper.builder().build()),
           new NoLoginSshKey(hetzner),
           new AgentHub() {
@@ -68,6 +70,7 @@ class VmMetricsServiceTest {
               // This metrics fixture has no enrolled agent to revoke.
             }
           },
+          new InJvmWorkspaceLock(),
           _ -> {},
           clock);
   final VmMetricsService service =
@@ -79,6 +82,7 @@ class VmMetricsServiceTest {
               hetzner,
               clock),
           hetzner,
+          reports,
           clock);
   final Vm vm = vm("cx23");
 
@@ -158,7 +162,8 @@ class VmMetricsServiceTest {
   void forgetsADeletedVm() {
     service.report(vm.id(), 4096, 1024);
     service.metrics(vm.id(), MetricsRange.LIVE);
-    service.forget(new VmEvent.Deleted(vm.id()));
+    service.forget(new VmEventReceived(new VmEvent.Deleted(vm.id())));
+    reports.forget(vm.id());
     vms.save(vm);
     assertThat(service.metrics(vm.id(), MetricsRange.LIVE).memory()).isNull();
     assertThat(hetzner.metricsCalls).hasSize(2);

@@ -30,15 +30,20 @@ public class VmMetricsService {
   private final VmService vms;
   private final VmOptionService options;
   private final HetznerClient hetzner;
+  private final VmReportRepository reports;
   private final Clock clock;
-  private final Map<UUID, VmMemory> memory = new ConcurrentHashMap<>();
   private final Map<VmMetricsServiceKey, VmMetricsServiceCached> cache = new ConcurrentHashMap<>();
 
   public VmMetricsService(
-      VmService vms, VmOptionService options, HetznerClient hetzner, Clock clock) {
+      VmService vms,
+      VmOptionService options,
+      HetznerClient hetzner,
+      VmReportRepository reports,
+      Clock clock) {
     this.vms = vms;
     this.options = options;
     this.hetzner = hetzner;
+    this.reports = reports;
     this.clock = clock;
   }
 
@@ -58,7 +63,7 @@ public class VmMetricsService {
 
   /** Keeps the VM's latest memory reading, replacing the one before it. */
   public void report(UUID vmId, long totalBytes, long availableBytes) {
-    memory.put(vmId, new VmMemory(totalBytes, availableBytes, clock.instant()));
+    reports.saveMemory(vmId, new VmMemory(totalBytes, availableBytes, clock.instant()));
   }
 
   /**
@@ -81,20 +86,21 @@ public class VmMetricsService {
               now);
       cache.put(key, cached);
     }
-    var reading = memory.get(vmId);
-    var fresh = reading != null && now.isBefore(reading.reportedAt().plus(MEMORY_FRESH_FOR));
+    var reading =
+        reports
+            .memory(vmId)
+            .filter(memory -> now.isBefore(memory.reportedAt().plus(MEMORY_FRESH_FOR)))
+            .orElse(null);
     return new VmMetrics(
-        type.cores(),
-        type.memoryGb(),
-        cached.timestamps(),
-        cached.series(),
-        fresh ? reading : null);
+        type.cores(), type.memoryGb(), cached.timestamps(), cached.series(), reading);
   }
 
+  /** Every instance caches; its memory reading goes with the VM's row. */
   @EventListener
-  void forget(VmEvent.Deleted deleted) {
-    memory.remove(deleted.id());
-    cache.keySet().removeIf(key -> key.vmId().equals(deleted.id()));
+  void forget(VmEventReceived received) {
+    if (received.event() instanceof VmEvent.Deleted(var id)) {
+      cache.keySet().removeIf(key -> key.vmId().equals(id));
+    }
   }
 
   // A type no longer offered is still the size of the VMs created as it, so Hetzner is asked.

@@ -92,9 +92,11 @@ class VmServiceTest {
               () -> inventoryLoaded,
               clock,
               new InMemorySecretStore(),
+              new InMemoryVmReportRepository(),
               JsonMapper.builder().build()),
           new NoLoginSshKey(hetzner),
           agentHub,
+          new InJvmWorkspaceLock(),
           published::add,
           clock);
 

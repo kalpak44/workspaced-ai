@@ -6,10 +6,9 @@ import java.util.UUID;
 import java.util.function.UnaryOperator;
 
 /**
- * Where VMs are kept. An interface so the store can move to PostgreSQL without the service above it
- * changing.
+ * Where VMs are kept, shared by every instance.
  *
- * @see InMemoryVmRepository
+ * @see JpaVmRepository
  */
 public interface VmRepository {
 
@@ -22,6 +21,9 @@ public interface VmRepository {
   Optional<Vm> findById(UUID id);
 
   Vm save(Vm vm);
+
+  /** False when a VM with its id is already kept, which is then left as it is. */
+  boolean insertIfAbsent(Vm vm);
 
   /** Applies the change atomically; empty when there is no such VM. */
   Optional<Vm> update(UUID id, UnaryOperator<Vm> change);

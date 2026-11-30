@@ -3,23 +3,29 @@ package io.github.kalpak44.workspacedai.vmmanager.vm;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerClient;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerException;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.Server;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
  * Hetzner is the record of which VMs exist: every server this app creates is labelled with its VM
- * id, workspace id and user id, and those labels are read back into the repository at startup. So a
- * restart forgets only status and heartbeats, which the VMs report again, and never a server that
- * is still billing. A load that fails is retried every minute until one succeeds, and a loaded one
- * is repeated every ten minutes to adopt a server this instance never saved: one whose create timed
- * out after Hetzner made it, or that another instance made during a rollout.
+ * id, workspace id and user id, and each load reconciles the repository with those labels. It
+ * adopts a server the repository lacks, such as one whose create timed out after Hetzner made it,
+ * and drops a VM whose server is gone, such as one deleted in Hetzner's console. A load that fails
+ * is retried every minute until one succeeds, and a loaded one is repeated every ten minutes.
  */
 @Component
 public class HetznerVmInventory implements VmInventory {
@@ -32,13 +38,21 @@ public class HetznerVmInventory implements VmInventory {
 
   private static final Logger log = LoggerFactory.getLogger(HetznerVmInventory.class);
 
+  // A VM still heartbeating is alive, whatever one listing says.
+  static final Duration SILENT_FOR = Duration.ofMinutes(10);
+
   private final HetznerClient hetzner;
   private final VmRepository vms;
+  private final ApplicationEventPublisher events;
+  private final Clock clock;
   private final AtomicBoolean loaded = new AtomicBoolean();
 
-  public HetznerVmInventory(HetznerClient hetzner, VmRepository vms) {
+  public HetznerVmInventory(
+      HetznerClient hetzner, VmRepository vms, ApplicationEventPublisher events, Clock clock) {
     this.hetzner = hetzner;
     this.vms = vms;
+    this.events = events;
+    this.clock = clock;
   }
 
   @Override
@@ -59,6 +73,7 @@ public class HetznerVmInventory implements VmInventory {
   }
 
   @Scheduled(fixedDelay = 10, initialDelay = 10, timeUnit = TimeUnit.MINUTES)
+  @SchedulerLock(name = "vm-inventory-refresh", lockAtLeastFor = "PT9M")
   void refresh() {
     if (loaded.get()) {
       load();
@@ -68,6 +83,7 @@ public class HetznerVmInventory implements VmInventory {
   /** Adds each labelled server not already known; one without readable labels is skipped. */
   synchronized void load() {
     try {
+      var listedAt = clock.instant();
       var servers = hetzner.servers(MANAGED_BY + "=" + MANAGER);
       var adopted = 0;
       for (var server : servers) {
@@ -75,8 +91,13 @@ public class HetznerVmInventory implements VmInventory {
           adopted++;
         }
       }
+      var dropped = drop(servers, listedAt);
       loaded.set(true);
-      log.info("loaded {} VMs from {} labelled Hetzner servers", adopted, servers.size());
+      log.info(
+          "adopted {} and dropped {} VMs against {} labelled Hetzner servers",
+          adopted,
+          dropped,
+          servers.size());
     } catch (HetznerException e) {
       log.warn(
           "could not load VMs from Hetzner, creates are refused until it can: {}", e.getMessage());
@@ -100,10 +121,10 @@ public class HetznerVmInventory implements VmInventory {
       return false;
     }
     // A server still listed while its delete runs would come back as a VM nobody deletes again.
-    if (vms.findById(id).isPresent() || Server.DELETING.equals(server.status())) {
+    if (Server.DELETING.equals(server.status())) {
       return false;
     }
-    vms.save(
+    return vms.insertIfAbsent(
         new Vm(
             id,
             workspaceId,
@@ -115,6 +136,33 @@ public class HetznerVmInventory implements VmInventory {
             server.ipv6(),
             server.created(),
             null));
-    return true;
+  }
+
+  /**
+   * Forgets each VM whose server the listing lacks. Only one made before the listing began, since a
+   * newer one may simply not have been in it, and only one that has stopped reporting.
+   */
+  private int drop(List<Server> servers, Instant listedAt) {
+    var known = vms.findAll();
+    if (servers.isEmpty() && !known.isEmpty()) {
+      // Every server gone at once is likelier a bad answer than the truth; drop nothing on it.
+      log.warn("Hetzner listed no servers for {} known VMs; keeping them", known.size());
+      return 0;
+    }
+    var listed = servers.stream().map(Server::id).collect(Collectors.toSet());
+    var dropped = 0;
+    for (var vm : known) {
+      if (listed.contains(vm.serverId())
+          || !vm.createdAt().isBefore(listedAt)
+          || (vm.lastSeenAt() != null && vm.lastSeenAt().isAfter(listedAt.minus(SILENT_FOR)))) {
+        continue;
+      }
+      if (vms.deleteById(vm.id())) {
+        log.warn("VM {} has no Hetzner server {} any more; dropped it", vm.id(), vm.serverId());
+        events.publishEvent(new VmEvent.Deleted(vm.id()));
+        dropped++;
+      }
+    }
+    return dropped;
   }
 }

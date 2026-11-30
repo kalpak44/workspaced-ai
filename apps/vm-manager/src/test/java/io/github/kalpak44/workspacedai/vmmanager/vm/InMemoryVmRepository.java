@@ -7,10 +7,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.UnaryOperator;
-import org.springframework.stereotype.Repository;
 
-/** Keeps VMs for as long as the process runs; a restart forgets them. */
-@Repository
+/** Keeps VMs in this JVM, for tests of the services above the store. */
 public class InMemoryVmRepository implements VmRepository {
 
   // The id breaks ties, so two VMs created in the same instant still list in one order.
@@ -41,6 +39,11 @@ public class InMemoryVmRepository implements VmRepository {
   public Vm save(Vm vm) {
     vms.put(vm.id(), vm);
     return vm;
+  }
+
+  @Override
+  public boolean insertIfAbsent(Vm vm) {
+    return vms.putIfAbsent(vm.id(), vm) == null;
   }
 
   @Override

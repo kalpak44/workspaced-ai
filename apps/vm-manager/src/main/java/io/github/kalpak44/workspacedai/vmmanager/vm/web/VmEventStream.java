@@ -2,6 +2,8 @@ package io.github.kalpak44.workspacedai.vmmanager.vm.web;
 
 import io.github.kalpak44.workspacedai.vmmanager.SseOutbox;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmEvent;
+import io.github.kalpak44.workspacedai.vmmanager.vm.VmEventReceived;
+import io.github.kalpak44.workspacedai.vmmanager.vm.VmEventsMissed;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmService;
 import io.github.kalpak44.workspacedai.vmmanager.vm.web.dto.VmDtoMapper;
 import java.util.Map;
@@ -16,9 +18,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
- * Fans each {@link VmEvent} out to every open event stream. A change only queues on each client's
- * own {@link SseOutbox}, so a client that stops reading never holds up the request that made the
- * change, or any other client.
+ * Fans each {@link VmEvent}, from whichever instance made it, out to every event stream open on
+ * this one. A change only queues on each client's own {@link SseOutbox}, so a client that stops
+ * reading never holds up the request that made the change, or any other client.
  */
 @Component
 public class VmEventStream {
@@ -54,13 +56,19 @@ public class VmEventStream {
   }
 
   @EventListener
-  void on(VmEvent.Changed event) {
-    sendToAll(() -> SseEmitter.event().name(STATUS).data(mapper.toDto(event.vm())));
+  void on(VmEventReceived received) {
+    switch (received.event()) {
+      case VmEvent.Changed(var vm) ->
+          sendToAll(() -> SseEmitter.event().name(STATUS).data(mapper.toDto(vm)));
+      case VmEvent.Deleted(var id) ->
+          sendToAll(() -> SseEmitter.event().name(DELETED).data(Map.of("id", id)));
+    }
   }
 
-  @EventListener
-  void on(VmEvent.Deleted event) {
-    sendToAll(() -> SseEmitter.event().name(DELETED).data(Map.of("id", event.id())));
+  /** Ends every stream, so each client reconnects and starts again from a fresh snapshot. */
+  @EventListener(VmEventsMissed.class)
+  void restart() {
+    closeAll();
   }
 
   /** A comment line every half minute, so a proxy never sees the stream as idle. */
