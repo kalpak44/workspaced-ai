@@ -20,7 +20,7 @@ public record Account(
     @Schema(description = "Where the guided tour is; null while no tour is under way")
         TourProgress tour,
     MailPreferences mail,
-    java.math.BigDecimal aiCreditWarningUsd) {
+    java.math.BigDecimal aiUsageWarningPercent) {
 
   static Account of(UserEntity user, Auth0Users.Profile profile) {
     return new Account(
@@ -33,6 +33,6 @@ public record Account(
         user.isDemoAvailable(),
         user.getTourProgress(),
         user.getMailPreferences(),
-        user.getAiCreditWarningUsd());
+        user.getAiUsageWarningPercent());
   }
 }

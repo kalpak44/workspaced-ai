@@ -158,7 +158,7 @@ public class AuthService {
   public Account updateAiCreditPreferences(
       UUID userId, Auth0Users.Profile profile, AiCreditPreferences preferences) {
     var user = user(userId);
-    user.setAiCreditWarningUsd(preferences.warningThresholdUsd());
+    user.setAiUsageWarningPercent(preferences.warningThresholdPercent());
     return Account.of(user, profile);
   }
 

@@ -96,6 +96,7 @@ describe("Connect OpenRouter", () => {
   it("creates an account connector after acknowledgement with suggested limit and expiry", async () => {
     const user = userEvent.setup();
     render(<GeneralSettingsPage section="ai-connectors" />);
+    await user.click(screen.getByRole("button", { name: "Add AI connector" }));
     await user.type(screen.getByRole("textbox", { name: "Connector name" }), "Team");
     await user.type(screen.getByRole("textbox", { name: "Suggested spending limit (USD)" }), "12.50");
     await user.selectOptions(screen.getByRole("combobox", { name: "Suggested expiry" }), "30-days");
@@ -112,7 +113,7 @@ describe("Connect OpenRouter", () => {
     expect(api.rows).toHaveLength(1);
     const creation = api.fetchFn.mock.calls.find(([url, init]) => String(url).endsWith("/ai-connectors") && init?.method === "POST");
     expect(JSON.parse(String(creation?.[1]?.body))).toMatchObject({ providerNoticeAccepted: true, apiKey: "sk-or-v1-issued" });
-    expect(screen.getByRole("checkbox", { name: /I acknowledge the third-party AI risks/ })).not.toBeChecked();
+    expect(screen.queryByRole("dialog", { name: "Add AI connector" })).not.toBeInTheDocument();
   });
 
   it("labels and saves a personal connector before creating its workspace", async () => {

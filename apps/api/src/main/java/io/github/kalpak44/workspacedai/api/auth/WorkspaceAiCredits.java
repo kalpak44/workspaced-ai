@@ -3,6 +3,7 @@ package io.github.kalpak44.workspacedai.api.auth;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterMetrics;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -15,12 +16,14 @@ public class WorkspaceAiCredits {
 
   public record Status(
       BigDecimal remainingUsd,
-      BigDecimal warningThresholdUsd,
+      BigDecimal remainingPercent,
+      BigDecimal warningThresholdPercent,
       boolean low,
       boolean exhausted,
       boolean trial) {}
 
-  private record Observation(BigDecimal remaining, boolean trial, boolean demo) {}
+  private record Observation(
+      BigDecimal remaining, BigDecimal allowance, boolean trial, boolean demo) {}
 
   private final WorkspaceRepository workspaces;
   private final AiConnectorRepository connectors;
@@ -47,15 +50,24 @@ public class WorkspaceAiCredits {
     var observation = read(workspaceId);
     var threshold =
         observation.trial()
-            ? new BigDecimal("0.20")
-            : users.findById(viewerId).orElseThrow().getAiCreditWarningUsd();
+            ? new BigDecimal("20")
+            : users.findById(viewerId).orElseThrow().getAiUsageWarningPercent();
     var remaining = observation.remaining();
+    var allowance = observation.allowance();
+    var percent =
+        remaining != null && allowance != null && allowance.signum() > 0
+            ? remaining
+                .multiply(new BigDecimal("100"))
+                .divide(allowance, 8, RoundingMode.HALF_UP)
+                .min(new BigDecimal("100"))
+            : null;
     return new Status(
         remaining,
+        percent,
         threshold,
         (observation.trial() || !observation.demo())
-            && remaining != null
-            && remaining.compareTo(threshold) < 0,
+            && percent != null
+            && percent.compareTo(threshold) < 0,
         remaining != null && remaining.signum() <= 0,
         observation.trial());
   }
@@ -89,7 +101,7 @@ public class WorkspaceAiCredits {
             ? null
             : connectors.findById(workspace.getAiConnectorId()).orElse(null);
     if (connector == null || !"openrouter".equals(connector.getProvider()))
-      return new Observation(null, false, workspace.isDemo());
+      return new Observation(null, null, false, workspace.isDemo());
     var key =
         box.open(connector.encryptedKey())
             .orElseThrow(
@@ -97,12 +109,14 @@ public class WorkspaceAiCredits {
                     new ResponseStatusException(
                         HttpStatus.CONFLICT, "Reconnect the workspace AI connector"));
     var data = metrics.read(key);
-    if (data == null) return new Observation(null, connector.isTrial(), workspace.isDemo());
+    if (data == null) return new Observation(null, null, connector.isTrial(), workspace.isDemo());
+    var allowance = data.limit() == null && connector.isTrial() ? BigDecimal.ONE : data.limit();
     var remaining = data.limitRemaining();
     if (remaining == null && data.usage() != null && connector.isTrial())
-      remaining = (data.limit() == null ? BigDecimal.ONE : data.limit()).subtract(data.usage());
+      remaining = allowance.subtract(data.usage());
     return new Observation(
         remaining == null ? null : remaining.max(BigDecimal.ZERO),
+        allowance,
         connector.isTrial(),
         workspace.isDemo());
   }

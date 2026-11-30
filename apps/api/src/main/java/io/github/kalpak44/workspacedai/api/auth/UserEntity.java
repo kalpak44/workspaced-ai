@@ -77,15 +77,15 @@ public class UserEntity {
   @Column(name = "tips_mail", insertable = false, nullable = false)
   private boolean tipsMail = true;
 
-  @Column(name = "ai_credit_warning_usd", nullable = false, precision = 8, scale = 2)
-  private java.math.BigDecimal aiCreditWarningUsd = java.math.BigDecimal.ONE;
+  @Column(name = "ai_usage_warning_percent", nullable = false, precision = 5, scale = 2)
+  private java.math.BigDecimal aiUsageWarningPercent = new java.math.BigDecimal("20");
 
-  public java.math.BigDecimal getAiCreditWarningUsd() {
-    return aiCreditWarningUsd;
+  public java.math.BigDecimal getAiUsageWarningPercent() {
+    return aiUsageWarningPercent;
   }
 
-  public void setAiCreditWarningUsd(java.math.BigDecimal threshold) {
-    aiCreditWarningUsd = threshold;
+  public void setAiUsageWarningPercent(java.math.BigDecimal threshold) {
+    aiUsageWarningPercent = threshold;
   }
 
   protected UserEntity() {
