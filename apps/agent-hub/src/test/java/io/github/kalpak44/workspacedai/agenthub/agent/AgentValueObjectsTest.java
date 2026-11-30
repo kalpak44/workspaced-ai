@@ -10,6 +10,24 @@ import org.junit.jupiter.api.Test;
 
 class AgentValueObjectsTest {
   @Test
+  void arraysCannotBeChangedThroughConstructorArgumentsOrAccessors() {
+    var body = new byte[] {1, 2};
+    var hash = new byte[] {3, 4};
+    var request = new SignedRequest("vm", "time", "signature", "POST", "/ready", body);
+    var token = new EnrollmentToken(UUID.randomUUID(), hash, Instant.now());
+    var requestHash = request.hashCode();
+    var tokenHash = token.hashCode();
+    body[0] = 9;
+    hash[0] = 9;
+    request.body()[1] = 9;
+    token.hash()[1] = 9;
+    assertThat(request.body()).containsExactly(1, 2);
+    assertThat(token.hash()).containsExactly(3, 4);
+    assertThat(request.hashCode()).isEqualTo(requestHash);
+    assertThat(token.hashCode()).isEqualTo(tokenHash);
+  }
+
+  @Test
   void enrollmentTokensCompareTheirHashBytesAndKeepThemOutOfDiagnostics() {
     var vm = UUID.randomUUID();
     var expiry = Instant.now();

@@ -189,13 +189,18 @@ func (h *hub) verify(r *http.Request, body []byte) bool {
 		h.fail("timestamp %q", r.Header.Get("X-Agent-Timestamp"))
 		return false
 	}
-	sig, err := base64.StdEncoding.DecodeString(r.Header.Get("X-Agent-Signature"))
+	nonce, encoded, ok := strings.Cut(r.Header.Get("X-Agent-Signature-V2"), ":")
+	if !ok || len(nonce) < 26 {
+		h.fail("missing signed nonce")
+		return false
+	}
+	sig, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
 		h.fail("signature encoding: %v", err)
 		return false
 	}
 	sum := sha256.Sum256(body)
-	msg := r.Method + "\n" + r.URL.Path + "\n" + r.Header.Get("X-Agent-Timestamp") + "\n" + hex.EncodeToString(sum[:])
+	msg := r.Method + "\n" + r.URL.Path + "\n" + r.Header.Get("X-Agent-Timestamp") + "\n" + hex.EncodeToString(sum[:]) + "\n" + nonce
 	if !ed25519.Verify(h.pub, []byte(msg), sig) {
 		h.fail("signature does not verify for %s", r.URL.Path)
 		return false
@@ -470,6 +475,31 @@ func TestSignedRequestHeaders(t *testing.T) {
 		"POST\n/api/v1/agent/ready\n1700000000\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")))
 	if s := got.Header.Get("X-Agent-Signature"); s != wantSig {
 		t.Fatalf("signature %q, want %q", s, wantSig)
+	}
+}
+
+func TestSignedNoncesAreUniqueAndCoveredByTheSignature(t *testing.T) {
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	c := &Client{VMID: testVM, Key: key, Now: func() time.Time { return time.Unix(1700000000, 0) }}
+	seen := map[string]bool{}
+	for range 100 {
+		h := c.SignHeaders("GET", "/api/v1/agent/tunnel")
+		nonce, encoded, ok := strings.Cut(h.Get("X-Agent-Signature-V2"), ":")
+		if !ok || len(nonce) < 26 || seen[nonce] {
+			t.Fatalf("invalid or reused nonce %q", nonce)
+		}
+		seen[nonce] = true
+		signature, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := SignMessage("GET", "/api/v1/agent/tunnel", 1700000000, nil) + "\n" + nonce
+		if !ed25519.Verify(key.Public().(ed25519.PublicKey), []byte(msg), signature) {
+			t.Fatal("nonce-bearing signature does not verify")
+		}
+		if ed25519.Verify(key.Public().(ed25519.PublicKey), []byte(msg+"tampered"), signature) {
+			t.Fatal("tampered nonce verified")
+		}
 	}
 }
 

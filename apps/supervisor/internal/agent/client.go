@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -86,6 +87,10 @@ func (c *Client) sign(method, path string, body []byte) http.Header {
 	ts := c.Now().Unix()
 	msg := SignMessage(method, path, ts, body)
 	h := http.Header{}
+	// Keep the legacy signature until old hubs have been replaced. New hubs require V2.
+	nonce := rand.Text()
+	v2 := ed25519.Sign(c.Key, []byte(msg+"\n"+nonce))
+	h.Set("X-Agent-Signature-V2", nonce+":"+base64.StdEncoding.EncodeToString(v2))
 	h.Set("X-Agent-Vm", c.VMID)
 	h.Set("X-Agent-Timestamp", strconv.FormatInt(ts, 10))
 	h.Set("X-Agent-Signature", base64.StdEncoding.EncodeToString(ed25519.Sign(c.Key, []byte(msg))))

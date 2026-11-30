@@ -11,6 +11,15 @@ import java.util.UUID;
  * @param hash SHA-256 of the token as the VM presents it
  */
 public record EnrollmentToken(UUID vmId, byte[] hash, Instant expiresAt) {
+  public EnrollmentToken {
+    hash = hash == null ? null : hash.clone();
+  }
+
+  @Override
+  public byte[] hash() {
+    return hash == null ? null : hash.clone();
+  }
+
   @Override
   public boolean equals(Object other) {
     return other instanceof EnrollmentToken(var otherVmId, var otherHash, var otherExpiresAt)

@@ -12,6 +12,15 @@ import java.util.Objects;
  */
 public record SignedRequest(
     String vmId, String timestamp, String signature, String method, String path, byte[] body) {
+  public SignedRequest {
+    body = body == null ? null : body.clone();
+  }
+
+  @Override
+  public byte[] body() {
+    return body == null ? null : body.clone();
+  }
+
   @Override
   public boolean equals(Object other) {
     return other
