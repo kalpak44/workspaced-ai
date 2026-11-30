@@ -35,6 +35,8 @@ public class InternalRoutesFilter extends OncePerRequestFilter {
       List.of("X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip");
 
   private static final Pattern HARNESS = Pattern.compile("^/internal/vms/[^/]+/harness(/.*)?$");
+  // A peer instance asks this with the API's token, before carrying the API's call.
+  private static final Pattern WORKERS = Pattern.compile("^/internal/vms/[^/]+/workers$");
   private static final Pattern ENROLLMENTS =
       Pattern.compile("^/internal/(enrollments|agents/[^/]+)$");
 
@@ -89,7 +91,7 @@ public class InternalRoutesFilter extends OncePerRequestFilter {
    * read it, so the route authorized is the route served.
    */
   private Optional<String> owner(String raw) {
-    if (HARNESS.matcher(raw).matches()) {
+    if (HARNESS.matcher(raw).matches() || WORKERS.matcher(raw).matches()) {
       return Optional.of(properties.api());
     }
     if (ENROLLMENTS.matcher(raw).matches()) {

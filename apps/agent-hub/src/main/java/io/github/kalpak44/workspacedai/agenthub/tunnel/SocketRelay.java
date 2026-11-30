@@ -5,16 +5,13 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
@@ -29,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
  * a binary frame whose first byte says whether it was text ({@code 0x01}) or binary ({@code 0x02});
  * the only text frame after {@code open} is {@code end}, which closes the relayed socket.
  */
-final class SocketRelay implements WorkerListener {
+final class SocketRelay implements WorkerListener, Relay {
 
   private static final byte TEXT = 0x01;
   private static final byte BINARY = 0x02;
@@ -39,12 +36,7 @@ final class SocketRelay implements WorkerListener {
   private final JsonMapper json;
   private final CompletableFuture<String> opened = new CompletableFuture<>();
   private final AtomicBoolean ended = new AtomicBoolean();
-  // The API's socket does not exist until the upgrade completes, which is after open: what the
-  // harness sends meanwhile waits in pending.
-  private final ReentrantLock apiLock = new ReentrantLock();
-  private final List<WebSocketMessage<?>> pending = new ArrayList<>();
-  private WebSocketSession api;
-  private CloseStatus pendingClose;
+  private final ApiSocket api = new ApiSocket();
   private final AtomicReference<Worker> worker = new AtomicReference<>();
   // Each is only touched by the thread of the socket it reassembles.
   private final ByteArrayOutputStream fromWorker = new ByteArrayOutputStream();
@@ -79,25 +71,13 @@ final class SocketRelay implements WorkerListener {
     }
   }
 
-  /** The API's socket is established: hands it everything the harness has sent so far. */
-  void bind(WebSocketSession session) {
-    apiLock.lock();
-    try {
-      api = session;
-      for (var message : pending) {
-        sendToApi(message);
-      }
-      pending.clear();
-      if (pendingClose != null) {
-        closeApi(pendingClose);
-      }
-    } finally {
-      apiLock.unlock();
-    }
+  @Override
+  public void bind(WebSocketSession session) {
+    api.bind(session);
   }
 
-  /** Abandons the exchange before the API's socket exists. */
-  void abandon() {
+  @Override
+  public void abandon() {
     ended.set(true);
     var current = worker.get();
     if (current != null) {
@@ -162,54 +142,22 @@ final class SocketRelay implements WorkerListener {
   }
 
   private void toApi(WebSocketMessage<?> message) {
-    apiLock.lock();
-    try {
-      if (api == null) {
-        pending.add(message);
-      } else {
-        sendToApi(message);
-      }
-    } finally {
-      apiLock.unlock();
-    }
+    api.send(message);
   }
 
   private void toApi(CloseStatus status) {
-    apiLock.lock();
-    try {
-      if (api == null) {
-        pendingClose = status;
-      } else {
-        closeApi(status);
-      }
-    } finally {
-      apiLock.unlock();
-    }
-  }
-
-  private void sendToApi(WebSocketMessage<?> message) {
-    try {
-      api.sendMessage(message);
-    } catch (IOException _) {
-      closeApi(CloseStatus.SERVER_ERROR);
-    }
-  }
-
-  private void closeApi(CloseStatus status) {
-    try {
-      api.close(status);
-    } catch (IOException _) {
-      // Already gone.
-    }
+    api.close(status);
   }
 
   // --- From the API ------------------------------------------------------------------------
 
-  void fromApi(TextMessage part) {
+  @Override
+  public void fromApi(TextMessage part) {
     fromApi(TEXT, part.getPayload().getBytes(StandardCharsets.UTF_8), part.isLast());
   }
 
-  void fromApi(BinaryMessage part) {
+  @Override
+  public void fromApi(BinaryMessage part) {
     var bytes = new byte[part.getPayloadLength()];
     part.getPayload().get(bytes);
     fromApi(BINARY, bytes, part.isLast());
@@ -238,7 +186,8 @@ final class SocketRelay implements WorkerListener {
   }
 
   /** The API closed its socket: tells the harness's side, then lets the worker go. */
-  void apiClosed(CloseStatus status) {
+  @Override
+  public void apiClosed(CloseStatus status) {
     var current = worker.get();
     if (ended.compareAndSet(false, true)) {
       var end = closeStatus(status.getCode(), status.getReason() == null ? "" : status.getReason());

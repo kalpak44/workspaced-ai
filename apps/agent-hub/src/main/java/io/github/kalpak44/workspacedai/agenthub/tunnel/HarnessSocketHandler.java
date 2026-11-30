@@ -29,11 +29,13 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
   // The supervisor dials a socket on its own loopback, so this only waits out a stuck one.
   private static final Duration OPEN_TIMEOUT = Duration.ofSeconds(30);
 
-  private final WorkerRegistry workers;
+  private final WorkerRouter router;
+  private final Peers peers;
   private final JsonMapper json;
 
-  public HarnessSocketHandler(WorkerRegistry workers, JsonMapper json) {
-    this.workers = workers;
+  public HarnessSocketHandler(WorkerRouter router, Peers peers, JsonMapper json) {
+    this.router = router;
+    this.peers = peers;
     this.json = json;
   }
 
@@ -48,15 +50,32 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
       var target = HarnessTarget.of(servlet);
       var head = json.createObjectNode().put("type", "ws").put("path", target.path());
       head.set("headers", json.valueToTree(ProxyHeaders.ofHandshake(servlet)));
-      var relay = new SocketRelay(json);
-      relay.attach(workers.start(target.vmId(), relay, head));
-      var protocol = awaitOpen(relay);
+      var local = new SocketRelay(json);
+      var opened =
+          router.carry(
+              target.vmId(),
+              local,
+              head,
+              servlet,
+              worker -> {
+                local.attach(worker);
+                return new Opened(local, awaitOpen(local));
+              },
+              peer ->
+                  peers
+                      .socket(peer, servlet)
+                      .map(through -> new Opened(through, through.protocol())));
+      var relay = opened.relay();
+      var protocol = opened.protocol();
       attributes.put(RELAY, relay);
       // afterHandshake is not handed the attributes, and the handshake handler reads it here.
       servlet.setAttribute(RELAY, relay);
       servlet.setAttribute(PROTOCOL, protocol);
       return true;
     } catch (TunnelException e) {
+      if (e.noWorker()) {
+        response.getHeaders().add(TunnelException.NO_WORKER, "1");
+      }
       Handshakes.refuse(request, response, json, e.status(), e.getMessage());
       return false;
     }
@@ -82,7 +101,7 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
         exception == null
             && response instanceof ServletServerHttpResponse servlet
             && servlet.getServletResponse().getStatus() == 101;
-    if (!upgraded && Handshakes.servlet(request).getAttribute(RELAY) instanceof SocketRelay relay) {
+    if (!upgraded && Handshakes.servlet(request).getAttribute(RELAY) instanceof Relay relay) {
       relay.abandon();
     }
   }
@@ -114,7 +133,9 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
     return true;
   }
 
-  private static SocketRelay relay(WebSocketSession session) {
-    return (SocketRelay) session.getAttributes().get(RELAY);
+  private record Opened(Relay relay, String protocol) {}
+
+  private static Relay relay(WebSocketSession session) {
+    return (Relay) session.getAttributes().get(RELAY);
   }
 }

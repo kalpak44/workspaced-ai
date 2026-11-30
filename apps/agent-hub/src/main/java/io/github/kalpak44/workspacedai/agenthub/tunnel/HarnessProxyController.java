@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -34,11 +35,13 @@ public class HarnessProxyController {
   // A harness that never answers would otherwise hold its worker for good.
   static final Duration ANSWER_TIMEOUT = Duration.ofMinutes(10);
 
-  private final WorkerRegistry workers;
+  private final WorkerRouter router;
+  private final Peers peers;
   private final JsonMapper json;
 
-  public HarnessProxyController(WorkerRegistry workers, JsonMapper json) {
-    this.workers = workers;
+  public HarnessProxyController(WorkerRouter router, Peers peers, JsonMapper json) {
+    this.router = router;
+    this.peers = peers;
     this.json = json;
   }
 
@@ -64,14 +67,22 @@ public class HarnessProxyController {
             .put("path", target.path());
     head.set("headers", json.valueToTree(ProxyHeaders.ofRequest(request)));
     var exchange = new HarnessProxyControllerExchange();
-    var worker = workers.start(target.vmId(), exchange, head);
-    try {
-      send(request, worker);
-      answer(exchange, response);
-    } finally {
-      exchange.finish();
-      worker.close(CloseStatus.NORMAL);
-    }
+    router.carry(
+        target.vmId(),
+        exchange,
+        head,
+        request,
+        worker -> {
+          try {
+            send(request, worker);
+            answer(exchange, response);
+          } finally {
+            exchange.finish();
+            worker.close(CloseStatus.NORMAL);
+          }
+          return true;
+        },
+        peer -> peers.forward(peer, request, response) ? Optional.of(true) : Optional.empty());
   }
 
   private void send(HttpServletRequest request, Worker worker) {
