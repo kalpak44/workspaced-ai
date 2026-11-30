@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,6 +40,8 @@ class VmEventChannel implements SmartLifecycle {
   private static final Logger LOG = LoggerFactory.getLogger(VmEventChannel.class);
   private static final int POLL_MILLIS = 5_000;
   private static final long RETRY_NANOS = TimeUnit.SECONDS.toNanos(5);
+  // A connection dropped without a reset only ever times out; a query on it fails instead.
+  private static final long CHECK_NANOS = TimeUnit.SECONDS.toNanos(30);
 
   private final EntityManager entities;
   private final TransactionTemplate transactions;
@@ -49,6 +52,8 @@ class VmEventChannel implements SmartLifecycle {
   private volatile boolean running;
   private final AtomicReference<Connection> connection = new AtomicReference<>();
   private Thread receiver;
+  // Only the receiver thread touches it.
+  private long heardAt;
 
   VmEventChannel(
       EntityManager entities,
@@ -141,9 +146,14 @@ class VmEventChannel implements SmartLifecycle {
   }
 
   private Connection listen() throws SQLException {
-    var listening =
-        DriverManager.getConnection(
-            database.getJdbcUrl(), database.getUsername(), database.getPassword());
+    var options = new Properties();
+    options.setProperty("user", database.getUsername());
+    options.setProperty("password", database.getPassword());
+    options.setProperty("tcpKeepAlive", "true");
+    // Bounds the liveness query on a black-holed connection; well above the poll's own wait.
+    options.setProperty("socketTimeout", "60");
+    var listening = DriverManager.getConnection(database.getJdbcUrl(), options);
+    heardAt = System.nanoTime();
     try (var statement = listening.createStatement()) {
       statement.execute("LISTEN " + CHANNEL);
     } catch (SQLException e) {
@@ -155,10 +165,16 @@ class VmEventChannel implements SmartLifecycle {
 
   private void deliver(Connection current) throws SQLException {
     var notifications = current.unwrap(PGConnection.class).getNotifications(POLL_MILLIS);
-    if (notifications != null) {
+    if (notifications != null && notifications.length > 0) {
+      heardAt = System.nanoTime();
       for (var notification : notifications) {
         deliver(notification.getParameter());
       }
+    } else if (System.nanoTime() - heardAt > CHECK_NANOS) {
+      try (var statement = current.createStatement()) {
+        statement.execute("SELECT 1");
+      }
+      heardAt = System.nanoTime();
     }
   }
 

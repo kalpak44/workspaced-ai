@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.vm;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.kalpak44.workspacedai.vmmanager.TestDatabase;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FirewallRule;
@@ -21,7 +22,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.event.EventListener;
 
 /** The stores, the create lock and the event channel against a real PostgreSQL. */
-@SpringBootTest
+@SpringBootTest(properties = "workspaced.vm.create-lock-wait=500ms")
 @Import({TestDatabase.class, PersistenceTest.Received.class})
 class PersistenceTest {
 
@@ -144,11 +145,37 @@ class PersistenceTest {
     // Another workspace is not held up by the first one's lock.
     assertThat(lock.call(UUID.randomUUID(), () -> "free")).isEqualTo("free");
 
-    assertThat(second.await(500, TimeUnit.MILLISECONDS)).isFalse();
+    // Released well inside the wait, so the second takes its turn instead of giving up.
+    assertThat(second.await(150, TimeUnit.MILLISECONDS)).isFalse();
     release.countDown();
     assertThat(second.await(10, TimeUnit.SECONDS)).isTrue();
     first.join();
     waiting.join();
+  }
+
+  @Test
+  void givesUpWaitingForAWorkspaceHeldTooLong() throws Exception {
+    var workspace = UUID.randomUUID();
+    var holding = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var first =
+        Thread.ofVirtual()
+            .start(
+                () ->
+                    lock.call(
+                        workspace,
+                        () -> {
+                          holding.countDown();
+                          await(release);
+                          return null;
+                        }));
+    assertThat(holding.await(10, TimeUnit.SECONDS)).isTrue();
+
+    assertThatThrownBy(() -> lock.call(workspace, () -> "late"))
+        .isInstanceOf(WorkspaceBusyException.class);
+    release.countDown();
+    first.join();
+    assertThat(lock.call(workspace, () -> "free again")).isEqualTo("free again");
   }
 
   @Test

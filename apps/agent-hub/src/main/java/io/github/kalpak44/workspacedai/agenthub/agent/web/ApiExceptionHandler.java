@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -59,8 +60,12 @@ public class ApiExceptionHandler {
 
   // No worker came free, the harness refused, or the worker dropped before an answer.
   @ExceptionHandler(TunnelException.class)
-  ProblemDetail tunnel(TunnelException e) {
-    return ProblemDetail.forStatusAndDetail(e.status(), e.getMessage());
+  ResponseEntity<ProblemDetail> tunnel(TunnelException e) {
+    var answer = ResponseEntity.status(e.status());
+    if (e.noWorker()) {
+      answer.header(TunnelException.NO_WORKER, "1");
+    }
+    return answer.body(ProblemDetail.forStatusAndDetail(e.status(), e.getMessage()));
   }
 
   @ExceptionHandler(VmManagerException.class)

@@ -3,6 +3,7 @@ package io.github.kalpak44.workspacedai.vmmanager.vm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kalpak44.workspacedai.vmmanager.MutableClock;
+import io.github.kalpak44.workspacedai.vmmanager.agent.AgentHub;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FakeHetznerClient;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerException;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.Server;
@@ -10,6 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +21,26 @@ class HetznerVmInventoryTest {
   final VmRepository vms = new InMemoryVmRepository();
   final List<Object> published = new ArrayList<>();
   final MutableClock clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
-  final HetznerVmInventory inventory = new HetznerVmInventory(hetzner, vms, published::add, clock);
+  final InMemorySecretStore secrets = new InMemorySecretStore();
+  final List<UUID> revoked = new ArrayList<>();
+  final HetznerVmInventory inventory =
+      new HetznerVmInventory(
+          hetzner,
+          vms,
+          new VmSecretService(vms, secrets),
+          new AgentHub() {
+            @Override
+            public Optional<String> bootstrap(UUID vmId) {
+              return Optional.empty();
+            }
+
+            @Override
+            public void revoke(UUID vmId) {
+              revoked.add(vmId);
+            }
+          },
+          published::add,
+          clock);
 
   final UUID vmId = UUID.randomUUID();
   final UUID workspaceId = UUID.randomUUID();
@@ -181,6 +202,7 @@ class HetznerVmInventoryTest {
 
     assertThat(vms.findAll()).extracting(Vm::id).containsExactly(kept.id());
     assertThat(published).containsExactly(new VmEvent.Deleted(gone.id()));
+    assertThat(revoked).containsExactly(gone.id());
   }
 
   @Test

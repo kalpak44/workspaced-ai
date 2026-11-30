@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -13,8 +14,9 @@ import org.springframework.web.socket.CloseStatus;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Every VM's open tunnel workers, in memory: the app runs as a single replica, so the socket a call
- * needs is always on this instance.
+ * The tunnel workers connected to this instance, in memory. A VM's workers are spread over every
+ * instance, so a call that finds none here is carried by a peer that has one: see {@link
+ * WorkerRouter}.
  */
 @Component
 public class WorkerRegistry {
@@ -85,12 +87,29 @@ public class WorkerRegistry {
    * @throws TunnelException 503 when none does in time
    */
   Worker start(UUID vmId, WorkerListener listener, JsonNode head) {
-    var deadline = System.nanoTime() + wait.toNanos();
+    return tryStart(vmId, listener, head, wait).orElseThrow(TunnelException::notConnected);
+  }
+
+  /** How long {@link #start} waits for a worker before it answers 503. */
+  Duration waitForWorker() {
+    return wait;
+  }
+
+  /**
+   * Like {@link #start}, but waits only as long as given.
+   *
+   * @return empty when no worker came free here in time
+   */
+  Optional<Worker> tryStart(UUID vmId, WorkerListener listener, JsonNode head, Duration within) {
+    var deadline = System.nanoTime() + within.toNanos();
     while (true) {
       var worker = take(vmId, deadline);
+      if (worker == null) {
+        return Optional.empty();
+      }
       try {
         worker.start(listener, head);
-        return worker;
+        return Optional.of(worker);
       } catch (IOException _) {
         worker.close(CloseStatus.SERVER_ERROR);
       }
@@ -110,7 +129,7 @@ public class WorkerRegistry {
         }
         left = Math.min(left, deadline - System.nanoTime());
         if (left <= 0) {
-          throw TunnelException.notConnected();
+          return null;
         }
         left = added.awaitNanos(left);
       }

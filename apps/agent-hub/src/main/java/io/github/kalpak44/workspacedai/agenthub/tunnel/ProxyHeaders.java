@@ -34,6 +34,7 @@ final class ProxyHeaders {
 
   private static final String CALLER_TOKEN =
       InternalRoutesFilter.TOKEN_HEADER.toLowerCase(Locale.ROOT);
+  private static final String FORWARDED = Peers.FORWARDED.toLowerCase(Locale.ROOT);
 
   private ProxyHeaders() {}
 
@@ -56,6 +57,7 @@ final class ProxyHeaders {
       if (dropped(lower)
           || lower.equals("authorization")
           || lower.equals(CALLER_TOKEN)
+          || lower.equals(FORWARDED)
           || handshake && HANDSHAKE.contains(lower)) {
         continue;
       }

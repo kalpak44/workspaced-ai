@@ -13,6 +13,7 @@ import io.github.kalpak44.workspacedai.vmmanager.vm.ServerTypeNotOfferedExceptio
 import io.github.kalpak44.workspacedai.vmmanager.vm.ServerTypeSoldOutException;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmInventoryNotLoadedException;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmNotFoundException;
+import io.github.kalpak44.workspacedai.vmmanager.vm.WorkspaceBusyException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -76,6 +77,11 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(VmInventoryNotLoadedException.class)
   ProblemDetail notLoaded(VmInventoryNotLoadedException e) {
+    return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+  }
+
+  @ExceptionHandler(WorkspaceBusyException.class)
+  ProblemDetail busy(WorkspaceBusyException e) {
     return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
   }
 
