@@ -459,7 +459,7 @@ export function installFakeApi(
       // As the API does: a preference left out keeps its value.
       auth.account = { ...auth.account, mail: { balanceReminders: true, tips: true, ...auth.account.mail, ...JSON.parse(String(init?.body)) } };
     } else if (url.endsWith("/account/ai-credit-preferences")) {
-      auth.account = { ...auth.account, aiCreditWarningUsd: JSON.parse(String(init?.body)).warningThresholdUsd };
+      auth.account = { ...auth.account, aiUsageWarningPercent: JSON.parse(String(init?.body)).warningThresholdPercent };
     } else if (url.endsWith("/account/tour")) {
       auth.account = { ...auth.account, tour: init?.method === "PUT" ? JSON.parse(String(init.body)) : null };
       return new Response(null, { status: 204 });
@@ -562,8 +562,9 @@ export function installFakeApi(
       const connector = connectors.find(row => row.id === workspaceConnectors.get(workspace.id));
       const trial = connector?.trial === true;
       const remainingUsd = connector?.trial ? state.trialRemaining : state.aiRemaining;
-      const warningThresholdUsd = trial ? 0.2 : auth.account.aiCreditWarningUsd ?? 1;
-      return json({ remainingUsd, warningThresholdUsd, low: (trial || !workspace.demo) && remainingUsd !== null && remainingUsd < warningThresholdUsd,
+      const warningThresholdPercent = trial ? 20 : auth.account.aiUsageWarningPercent ?? 20;
+      const remainingPercent = remainingUsd === null ? null : Math.min(100, remainingUsd / (trial ? 1 : 10) * 100);
+      return json({ remainingUsd, remainingPercent, warningThresholdPercent, low: (trial || !workspace.demo) && remainingPercent !== null && remainingPercent < warningThresholdPercent,
         exhausted: remainingUsd !== null && remainingUsd <= 0, trial });
     }
     const connectorMetricsRoute = /\/api\/v1\/ai-connectors\/([^/]+)\/metrics$/.exec(url);

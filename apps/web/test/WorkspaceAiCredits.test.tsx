@@ -20,13 +20,13 @@ const page = (api: ReturnType<typeof setup>) => <WorkspacePage workspace={api.ro
 const refresh = () => act(() => { globalThis.dispatchEvent(new Event("focus")); });
 
 describe("workspace AI credits", () => {
-  it("warns owners below $1 and removes the warning after a top-up", async () => {
+  it("warns owners below 20% and removes the warning after a top-up", async () => {
     const api = setup();
     render(page(api));
-    expect(await screen.findByRole("status", { name: "AI credits" })).toHaveTextContent("$0.50 left");
+    expect(await screen.findByRole("status", { name: "AI credits" })).toHaveTextContent("5% remaining");
     expect(screen.getByRole("link", { name: "Top up AI credits" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message" })).toBeEnabled();
-    api.state.aiRemaining = 1;
+    api.state.aiRemaining = 2;
     await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(screen.queryByRole("status", { name: "AI credits" })).not.toBeInTheDocument());
   });
@@ -42,21 +42,21 @@ describe("workspace AI credits", () => {
     expect(api.prompts).toEqual([]);
   });
 
-  it.each([false, true])("warns below $0.20 and shows a red error at zero for trial tokens (demo=%s)", async demo => {
+  it.each([false, true])("warns below 20% and shows a red error at zero for trial allowance (demo=%s)", async demo => {
     const api = setup(0.2, true, demo);
-    api.auth.account = { ...api.auth.account, aiCreditWarningUsd: 0 };
+    api.auth.account = { ...api.auth.account, aiUsageWarningPercent: 0 };
     render(page(api));
     await screen.findByRole("textbox", { name: "Message" });
     api.state.trialRemaining = 0.19;
     refresh();
     const warning = await screen.findByRole("alert", { name: "AI credits" });
-    expect(warning).toHaveTextContent("Trial AI credits are running low · $0.19 left.");
+    expect(warning).toHaveTextContent("Trial AI allowance is running low · 19% remaining.");
     expect(warning).toHaveClass("border-amber-200");
     expect(screen.queryByRole("link", { name: "Top up AI credits" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Message" })).toBeEnabled();
     api.state.trialRemaining = 0;
     refresh();
-    await waitFor(() => expect(screen.getByRole("alert", { name: "AI credits" })).toHaveTextContent("AI credits have run out."));
+    await waitFor(() => expect(screen.getByRole("alert", { name: "AI credits" })).toHaveTextContent("AI allowance has run out."));
     expect(screen.getByRole("alert", { name: "AI credits" })).toHaveClass("border-rose-200");
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     api.state.trialRemaining = 0.2;
@@ -69,7 +69,7 @@ describe("workspace AI credits", () => {
     const api = setup(0, false, true);
     render(page(api));
     const banner = await screen.findByRole("alert", { name: "AI credits" });
-    expect(banner).toHaveTextContent("AI credits have run out.");
+    expect(banner).toHaveTextContent("AI allowance has run out.");
     expect(banner).toHaveClass("border-rose-200");
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
@@ -98,12 +98,12 @@ describe("workspace AI credits", () => {
   it("persists a configurable threshold in account settings", async () => {
     const api = setup();
     render(<GeneralSettingsPage section="ai-connectors" />);
-    const input = await screen.findByRole("spinbutton", { name: "Warning threshold (USD)" });
+    const input = await screen.findByRole("spinbutton", { name: "Warn below (%)" });
     const user = userEvent.setup();
     await user.clear(input);
-    await user.type(input, "2.50");
+    await user.type(input, "25");
     await user.click(screen.getByRole("button", { name: "Save threshold" }));
-    await screen.findByText("AI credit warning threshold saved.");
-    expect(api.auth.account.aiCreditWarningUsd).toBe(2.5);
+    await screen.findByText("AI usage warning threshold saved.");
+    expect(api.auth.account.aiUsageWarningPercent).toBe(25);
   });
 });

@@ -81,9 +81,9 @@ public interface AccountApi {
 
   @Operation(
       operationId = "updateAiCreditPreferences",
-      summary = "Set the AI credit warning threshold",
+      summary = "Set the AI usage warning threshold",
       description =
-          "USD threshold for workspace warnings, default 1. Warnings appear strictly below it. Zero hides personal connector low-credit warnings; trial connectors always warn below $0.20. Exhausted credits still block sending. Applies to the signed-in user, including when collaborating.")
+          "Percentage of reported allowance remaining for workspace warnings (0–100), default 20. Warnings appear strictly below it. Zero hides personal connector low-credit warnings; trial connectors always warn below 20%. Providers without a reported allowance have no percentage warning. Exhausted credits still block sending. Applies to the signed-in user, including when collaborating.")
   @PutMapping(path = "/ai-credit-preferences", consumes = JSON, produces = JSON)
   ResponseEntity<Account> updateAiCreditPreferences(
       @Valid @RequestBody AiCreditPreferences preferences);

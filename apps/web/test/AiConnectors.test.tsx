@@ -10,14 +10,15 @@ beforeEach(() => { api = installFakeApi(); });
 it("saves a named key under account settings, hides it, and deletes the connector", async () => {
   const user = userEvent.setup();
   render(<GeneralSettingsPage section="ai-connectors" />);
-  await screen.findByText("No connectors yet. Add your first connection below.");
+  await screen.findByText("No connectors yet. Add your first connection to get started.");
+  await user.click(screen.getByRole("button", { name: "Add AI connector" }));
   await user.type(screen.getByRole("textbox", { name: "Connector name" }), "Work");
   await user.type(screen.getByLabelText("API key"), "sk-private");
   await user.click(screen.getByRole("checkbox", { name: /I acknowledge the third-party AI risks/ }));
   await user.click(screen.getByRole("button", { name: "Save connector" }));
   await screen.findByText("Work");
   expect(api.connectors).toEqual([{ id: "connector-1", name: "Work", provider: "openrouter" }]);
-  expect(screen.getByLabelText("API key")).toHaveValue("");
+  expect(screen.queryByRole("dialog", { name: "Add AI connector" })).not.toBeInTheDocument();
   expect(screen.queryByText("sk-private")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Delete Work" }));
   expect(screen.getByRole("dialog", { name: "Remove AI connector?" })).toHaveTextContent("The API key will stay active in your OpenRouter account");
@@ -31,6 +32,7 @@ it("saves a named key under account settings, hides it, and deletes the connecto
 it("creates a DeepSeek connector in General settings and selects it in workspace Profile", async () => {
   const user = userEvent.setup();
   const { rerender } = render(<GeneralSettingsPage section="ai-connectors" />);
+  await user.click(screen.getByRole("button", { name: "Add AI connector" }));
   await screen.findByRole("option", { name: "DeepSeek" });
   await user.selectOptions(screen.getByRole("combobox", { name: "Model provider" }), "deepseek");
   expect(screen.getByRole("link", { name: "Create a DeepSeek API key" })).toHaveAttribute("href", "https://platform.deepseek.com/api_keys");
@@ -41,7 +43,7 @@ it("creates a DeepSeek connector in General settings and selects it in workspace
   await user.click(screen.getByRole("button", { name: "Save connector" }));
   await screen.findByText("DeepSeek work");
   expect(api.connectors).toEqual([{ id: "connector-1", name: "DeepSeek work", provider: "deepseek" }]);
-  expect(screen.getByLabelText("API key")).toHaveValue("");
+  expect(screen.queryByRole("dialog", { name: "Add AI connector" })).not.toBeInTheDocument();
   const changed = vi.fn();
   rerender(<SettingsPage section="profile" workspace={api.rows[0]} onChanged={changed} onRestart={vi.fn()} onLeave={vi.fn()} />);
   await screen.findByRole("option", { name: "DeepSeek work" });
@@ -73,6 +75,7 @@ it("applies a saved connector and requests a workspace restart", async () => {
 it("requires explicit acknowledgement for pasted keys and OAuth, with policy links", async () => {
   const user = userEvent.setup();
   render(<GeneralSettingsPage section="ai-connectors" />);
+  await user.click(screen.getByRole("button", { name: "Add AI connector" }));
   await user.type(screen.getByRole("textbox", { name: "Connector name" }), "Personal");
   await user.type(screen.getByLabelText("API key"), "sk-private");
   expect(screen.getByRole("button", { name: "Save connector" })).toBeDisabled();
@@ -98,7 +101,7 @@ it("opens dedicated usage pages from the overview and returns to the list", asyn
   await screen.findByRole("region", { name: "Usage for Personal" });
   await screen.findAllByText("$2.50");
   expect(screen.queryByRole("form", { name: "Add AI connector" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("form", { name: "AI credit warnings" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("form", { name: "AI usage warnings" })).not.toBeInTheDocument();
   rerender(<GeneralSettingsPage section="ai-connectors" connectorId="connector-2" />);
   await screen.findByRole("region", { name: "Usage for Work" });
   await screen.findByText("$7.00");
@@ -237,6 +240,7 @@ it("hides Profile from collaborators even when opened by a direct URL", async ()
 it("creates an OpenAI API-key connector from the provider dropdown", async () => {
   const user = userEvent.setup();
   render(<GeneralSettingsPage section="ai-connectors" />);
+  await user.click(screen.getByRole("button", { name: "Add AI connector" }));
   await screen.findByRole("option", { name: "OpenAI API key (experimental)" });
   await user.selectOptions(screen.getByRole("combobox", { name: "Model provider" }), "openai");
   expect(screen.queryByRole("button", { name: "Connect OpenRouter" })).not.toBeInTheDocument();
@@ -247,7 +251,7 @@ it("creates an OpenAI API-key connector from the provider dropdown", async () =>
   await user.click(screen.getByRole("button", { name: "Save connector" }));
   await screen.findByText("AI connector saved. You can now select it in your workspaces.");
   expect(api.connectors).toEqual([{ id: "connector-1", name: "OpenAI work", provider: "openai" }]);
-  expect(screen.getByLabelText("API key")).toHaveValue("");
+  expect(screen.queryByRole("dialog", { name: "Add AI connector" })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Usage for OpenAI work" })).not.toBeInTheDocument();
 });
 
@@ -283,4 +287,24 @@ it("shows ChatGPT connection details and removes it from its detail page", async
   await user.click(screen.getByRole("button", { name: "Remove connector" }));
   await waitFor(() => expect(api.connectors).toHaveLength(0));
   expect(location.pathname).toBe("/settings/ai-connectors");
+});
+
+it("opens creation on demand and clears unsaved credentials when dismissed", async () => {
+  const user = userEvent.setup();
+  render(<GeneralSettingsPage section="ai-connectors" />);
+  expect(screen.queryByRole("form", { name: "Add AI connector" })).not.toBeInTheDocument();
+  const opener = screen.getByRole("button", { name: "Add AI connector" });
+  await user.click(opener);
+  expect(screen.getByRole("dialog", { name: "Add AI connector" })).toBeVisible();
+  await user.type(screen.getByRole("textbox", { name: "Connector name" }), "Unsaved");
+  await user.type(screen.getByLabelText("API key"), "secret-draft");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(opener).toHaveFocus();
+  expect(api.connectors).toHaveLength(0);
+  await user.click(opener);
+  expect(screen.getByLabelText("API key")).toHaveValue("");
+  expect(screen.getByRole("textbox", { name: "Connector name" })).toHaveValue("");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

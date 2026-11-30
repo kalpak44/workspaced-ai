@@ -110,18 +110,26 @@ class WorkspaceAiCreditsTest {
     assertThat(send(member, "GET", "/ai-connectors/" + connector + "/metrics", null).statusCode())
         .isEqualTo(404);
     var saved =
-        send(member, "PUT", "/account/ai-credit-preferences", "{\"warningThresholdUsd\":0.50}");
+        send(member, "PUT", "/account/ai-credit-preferences", "{\"warningThresholdPercent\":5}");
     assertThat(saved.statusCode()).isEqualTo(200);
-    assertThat(json.readTree(saved.body()).get("aiCreditWarningUsd").decimalValue())
-        .isEqualByComparingTo("0.50");
+    assertThat(json.readTree(saved.body()).get("aiUsageWarningPercent").decimalValue())
+        .isEqualByComparingTo("5");
     assertThat(send(member, "GET", path, null).body()).contains("\"low\":false");
     assertThat(send(owner, "GET", path, null).body()).contains("\"low\":true");
     assertThat(
-            send(member, "PUT", "/account/ai-credit-preferences", "{\"warningThresholdUsd\":-1}")
+            send(
+                    member,
+                    "PUT",
+                    "/account/ai-credit-preferences",
+                    "{\"warningThresholdPercent\":-1}")
                 .statusCode())
         .isEqualTo(400);
     assertThat(
-            send(member, "PUT", "/account/ai-credit-preferences", "{\"warningThresholdUsd\":1.001}")
+            send(
+                    member,
+                    "PUT",
+                    "/account/ai-credit-preferences",
+                    "{\"warningThresholdPercent\":1.001}")
                 .statusCode())
         .isEqualTo(400);
     assertThat(send(member, "PUT", "/account/ai-credit-preferences", "{}").statusCode())
@@ -163,16 +171,16 @@ class WorkspaceAiCreditsTest {
   }
 
   @Test
-  void warnsForTrialTokensBelowTwentyCentsInEveryWorkspaceRegardlessOfUserThreshold() {
+  void warnsForTrialBelowTwentyPercentInEveryWorkspaceRegardlessOfUserThreshold() {
     jdbc.update("update ai_connector set trial=true where id=?", connector);
-    jdbc.update("update app_user set ai_credit_warning_usd=0 where id=?", member.getId());
+    jdbc.update("update app_user set ai_usage_warning_percent=0 where id=?", member.getId());
     for (var demo : new boolean[] {false, true}) {
       jdbc.update("update workspace set demo=? where id=?", demo, workspace);
-      remaining("0.20");
+      remaining("2");
       assertThat(credits.status(workspace, member.getId()).low()).isFalse();
-      remaining("0.19");
+      remaining("1.9");
       var status = credits.status(workspace, member.getId());
-      assertThat(status.warningThresholdUsd()).isEqualByComparingTo("0.20");
+      assertThat(status.warningThresholdPercent()).isEqualByComparingTo("20");
       assertThat(status.low()).isTrue();
       assertThat(status.trial()).isTrue();
       assertThat(status.exhausted()).isFalse();
@@ -188,6 +196,67 @@ class WorkspaceAiCreditsTest {
     remaining(null);
     assertThat(credits.status(workspace, owner.getId()).remainingUsd()).isNull();
     assertThat(credits.status(workspace, owner.getId()).exhausted()).isFalse();
+  }
+
+  @Test
+  void warnsStrictlyBelowTheRemainingPercentageAndHonorsPersonalOptOut() {
+    remaining("2");
+    var status = credits.status(workspace, member.getId());
+    assertThat(status.remainingPercent()).isEqualByComparingTo("20");
+    assertThat(status.warningThresholdPercent()).isEqualByComparingTo("20");
+    assertThat(status.low()).isFalse();
+    remaining("1.999");
+    assertThat(credits.status(workspace, member.getId()).low()).isTrue();
+    jdbc.update("update app_user set ai_usage_warning_percent=0 where id=?", member.getId());
+    assertThat(credits.status(workspace, member.getId()).low()).isFalse();
+    remaining("0");
+    assertThat(credits.status(workspace, member.getId()).exhausted()).isTrue();
+  }
+
+  @Test
+  void unknownOrZeroAllowanceDoesNotInventAPercentageButStillBlocksKnownExhaustion() {
+    for (var limit : new BigDecimal[] {null, BigDecimal.ZERO}) {
+      when(metrics.read("private-key"))
+          .thenReturn(
+              new OpenRouterKeyMetrics(
+                  null,
+                  null,
+                  null,
+                  null,
+                  limit,
+                  BigDecimal.ZERO,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null));
+      var status = credits.status(workspace, owner.getId());
+      assertThat(status.remainingPercent()).isNull();
+      assertThat(status.low()).isFalse();
+      assertThat(status.exhausted()).isTrue();
+    }
+  }
+
+  @Test
+  void rejectsPercentageAboveOneHundred() throws Exception {
+    assertThat(
+            send(
+                    member,
+                    "PUT",
+                    "/account/ai-credit-preferences",
+                    "{\"warningThresholdPercent\":100.01}")
+                .statusCode())
+        .isEqualTo(400);
+    assertThat(
+            send(
+                    member,
+                    "PUT",
+                    "/account/ai-credit-preferences",
+                    "{\"warningThresholdPercent\":100}")
+                .statusCode())
+        .isEqualTo(200);
   }
 
   HttpResponse<String> send(UserEntity user, String method, String path, String body)

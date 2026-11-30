@@ -5,7 +5,8 @@ import { useAccount } from "./useAccount";
 
 export interface WorkspaceAiCredits {
   readonly remainingUsd: number | null;
-  readonly warningThresholdUsd: number;
+  readonly remainingPercent: number | null;
+  readonly warningThresholdPercent: number;
   readonly low: boolean;
   readonly exhausted: boolean;
   readonly trial: boolean;
@@ -24,7 +25,7 @@ export function useWorkspaceAiCredits(id: string | null) {
       .then((value: WorkspaceAiCredits) => { if (!abort.signal.aborted) setSnapshot({ id, value }); })
       .catch(() => undefined);
     return () => abort.abort();
-  }, [id, revision, account?.aiCreditWarningUsd]);
+  }, [id, revision, account?.aiUsageWarningPercent]);
   useEffect(() => {
     if (!id) return;
     const interval = setInterval(refresh, 30_000);
