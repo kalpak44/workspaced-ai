@@ -44,15 +44,15 @@ class TerminalServiceTest {
     when(runtime.harness(workspace)).thenReturn(Optional.of(endpoint));
     when(harness.terminalInfo(endpoint, Harness.PROJECT_ROOT, "pty_1"))
         .thenReturn(Optional.empty());
-    assertThatThrownBy(
-            () -> service.connect(workspace, "pty_1", new ByteArrayOutputStream(), () -> {}))
+    var configuration = new ByteArrayOutputStream();
+    assertThatThrownBy(() -> service.connect(workspace, "pty_1", configuration, () -> {}))
         .isInstanceOf(ResponseStatusException.class);
     var exited =
         new TerminalSession("pty_1", "Shell", "/bin/bash", Harness.PROJECT_ROOT, "exited", 123, 0);
     when(harness.terminalInfo(endpoint, Harness.PROJECT_ROOT, "pty_1"))
         .thenReturn(Optional.of(exited));
-    assertThatThrownBy(
-            () -> service.connect(workspace, "pty_1", new ByteArrayOutputStream(), () -> {}))
+    var configuration2 = new ByteArrayOutputStream();
+    assertThatThrownBy(() -> service.connect(workspace, "pty_1", configuration2, () -> {}))
         .isInstanceOf(ResponseStatusException.class)
         .satisfies(
             error ->

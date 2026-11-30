@@ -1,7 +1,5 @@
 package io.github.kalpak44.workspacedai.api.mail;
 
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Address;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Mail;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -78,10 +76,10 @@ public class MailService {
     var sender = template(localPart, null);
     var body = withSignature(text, sender.signature());
     return mailer.send(
-        new Mail(
-            new Address(sender.address(), sender.name()),
-            to.stream().map(Address::of).toList(),
-            replyTo == null || replyTo.isBlank() ? null : Address.of(replyTo),
+        new MailerMail(
+            new MailerAddress(sender.address(), sender.name()),
+            to.stream().map(MailerAddress::of).toList(),
+            replyTo == null || replyTo.isBlank() ? null : MailerAddress.of(replyTo),
             subject,
             layout.text(body, sender.footer()),
             layout.html(subject, markdown.html(body), sender.footer()),

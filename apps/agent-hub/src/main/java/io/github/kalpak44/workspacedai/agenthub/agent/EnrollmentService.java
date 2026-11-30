@@ -44,7 +44,7 @@ public class EnrollmentService {
     // run again, it finds the winner's row and replaces it.
     try {
       return transactions.execute(_ -> issueOnce(vmId));
-    } catch (DataIntegrityViolationException e) {
+    } catch (DataIntegrityViolationException _) {
       return transactions.execute(_ -> issueOnce(vmId));
     }
   }

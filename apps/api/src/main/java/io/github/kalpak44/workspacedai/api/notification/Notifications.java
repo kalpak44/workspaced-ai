@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.notification;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -10,6 +12,11 @@ import java.util.UUID;
 
 /** Every notification the app sends, in one place, so their wording stays alike. */
 public final class Notifications {
+  private static final String ABOUT_PREFIX = "about ";
+  private static final String CONNECT_YOUR_AI_ACCOUNT = "Connect your AI account";
+  private static final String AI_CONNECTORS_PATH = "/settings/ai-connectors";
+  private static final String OPEN_WORKSPACE = "Open workspace";
+  private static final String WORKSPACES_PATH = String.join("/", "", "workspaces", "");
 
   private static final NotificationAction BILLING =
       new NotificationAction("Go to billing", "/billing");
@@ -46,13 +53,15 @@ public final class Notifications {
   }
 
   public static NotificationMessage connectorBudget(
-      String name, java.math.BigDecimal remaining, java.math.BigDecimal cap, int level) {
-    var amount = "$" + remaining.setScale(2, java.math.RoundingMode.DOWN).toPlainString();
-    var limit = "$" + cap.setScale(2, java.math.RoundingMode.DOWN).toPlainString();
+      String name, BigDecimal remaining, BigDecimal cap, int level) {
+    var amount = "$" + remaining.setScale(2, RoundingMode.DOWN).toPlainString();
+    var limit = "$" + cap.setScale(2, RoundingMode.DOWN).toPlainString();
     var title =
-        level == 3
-            ? "AI budget used up: " + name
-            : level == 2 ? "AI budget almost used up: " + name : "AI budget running low: " + name;
+        switch (level) {
+          case 3 -> "AI budget used up: " + name;
+          case 2 -> "AI budget almost used up: " + name;
+          default -> "AI budget running low: " + name;
+        };
     return new NotificationMessage(
         NotificationKind.SYSTEM,
         level == 1 ? NotificationTone.WARNING : NotificationTone.ERROR,
@@ -69,7 +78,7 @@ public final class Notifications {
                 ? "AI requests using this key cannot continue until its budget is available again. "
                 : "Connect your own funded account before this key's budget runs out. ")
             + "Go to General settings → AI connectors to connect OpenRouter or paste another key. Select the new connector in workspace Settings → Secrets, then restart the workspace to use it.",
-        new NotificationAction("Connect your AI account", "/settings/ai-connectors"));
+        new NotificationAction(CONNECT_YOUR_AI_ACCOUNT, AI_CONNECTORS_PATH));
   }
 
   public static NotificationMessage connectorExpired(String name) {
@@ -81,7 +90,7 @@ public final class Notifications {
         "Your AI connector \""
             + name
             + "\" has expired. Go to General settings → AI connectors to connect your OpenRouter account or add a valid key. Select it in workspace Settings → Secrets and restart the workspace to continue using AI.",
-        new NotificationAction("Connect your AI account", "/settings/ai-connectors"));
+        new NotificationAction(CONNECT_YOUR_AI_ACCOUNT, AI_CONNECTORS_PATH));
   }
 
   public static NotificationMessage connectorUnavailable(String name) {
@@ -93,7 +102,7 @@ public final class Notifications {
         "OpenRouter rejected the key for your AI connector \""
             + name
             + "\". It may have expired, been revoked, or been restricted. Go to General settings → AI connectors to connect your account or add a valid key, then select it in workspace Settings → Secrets and restart. This does not mean your workspace has been deleted.",
-        new NotificationAction("Connect your AI account", "/settings/ai-connectors"));
+        new NotificationAction(CONNECT_YOUR_AI_ACCOUNT, AI_CONNECTORS_PATH));
   }
 
   /**
@@ -338,7 +347,7 @@ public final class Notifications {
             + name
             + " was created. Its VM is starting, and the agent is ready for a session in a few"
             + " minutes.",
-        new NotificationAction("Open workspace", "/workspaces/" + id));
+        new NotificationAction(OPEN_WORKSPACE, WORKSPACES_PATH + id));
   }
 
   /** For a workspace deleted because the balance could not pay its next hour, not by the user. */
@@ -387,7 +396,7 @@ public final class Notifications {
             + " and scheduled tasks are permanently deleted. Keep the workspace or save your work before"
             + " then. This trial is not for production. We will notify you before deletion and"
             + " once it has been deleted. Your trial includes a shared AI budget.",
-        new NotificationAction("Open workspace", "/workspaces/" + id));
+        new NotificationAction(OPEN_WORKSPACE, WORKSPACES_PATH + id));
   }
 
   /**
@@ -407,7 +416,7 @@ public final class Notifications {
             + " it is deleted for good with its files, sessions and anything it published, so do"
             + " not keep anything there you need. To keep building afterwards, add funds and"
             + " create a workspace of your own.",
-        new NotificationAction("Open workspace", "/workspaces/" + id));
+        new NotificationAction(OPEN_WORKSPACE, WORKSPACES_PATH + id));
   }
 
   /**
@@ -431,7 +440,7 @@ public final class Notifications {
             + ", with its website, files, sessions, secrets and scheduled tasks. To keep building"
             + " in it, keep it as a workspace of your own: it stays on the same machine with"
             + " nothing lost, and is paid from your balance from then on.",
-        new NotificationAction("Keep this workspace", "/workspaces/" + id + "?keep"));
+        new NotificationAction("Keep this workspace", WORKSPACES_PATH + id + "?keep"));
   }
 
   /** For an owner who has just kept their demo as a workspace of their own. */
@@ -444,7 +453,7 @@ public final class Notifications {
         name
             + " is no longer a demo: it stays on the same machine with everything in it, and is"
             + " paid from your balance by the hour from now on, like any workspace of your own.",
-        new NotificationAction("Open workspace", "/workspaces/" + id));
+        new NotificationAction(OPEN_WORKSPACE, WORKSPACES_PATH + id));
   }
 
   public static NotificationMessage demoEnded(String name) {
@@ -508,7 +517,8 @@ public final class Notifications {
    */
   public static NotificationMessage fundsRunningOut(
       String name, long days, Duration pausedFor, String fee) {
-    var span = days == 0 ? "less than a day" : "about " + days + (days == 1 ? " day" : " days");
+    var dayLabel = days == 1 ? " day" : " days";
+    var span = days == 0 ? "less than a day" : ABOUT_PREFIX + days + dayLabel;
     var when = days == 0 ? "within a day" : "in " + span;
     return new NotificationMessage(
         NotificationKind.BILLING,
@@ -594,7 +604,7 @@ public final class Notifications {
             + " again, so its VM is starting with everything it had. A reactivation fee of "
             + fee
             + " was taken from the balance, and its hours are charged again from now.",
-        new NotificationAction("Open workspace", "/workspaces/" + id));
+        new NotificationAction(OPEN_WORKSPACE, WORKSPACES_PATH + id));
   }
 
   // "about 3 days", in whole days.
@@ -618,7 +628,7 @@ public final class Notifications {
   public static NotificationMessage plansBack(Duration outage) {
     var minutes = Math.max(outage.toMinutes(), 1);
     var lasted =
-        minutes < 120 ? minutes + " minutes" : "about " + Math.round(minutes / 60.0) + " hours";
+        minutes < 120 ? minutes + " minutes" : ABOUT_PREFIX + Math.round(minutes / 60.0) + " hours";
     return new NotificationMessage(
         NotificationKind.SYSTEM,
         NotificationTone.SUCCESS,
@@ -633,6 +643,6 @@ public final class Notifications {
 
   private static String span(Duration duration) {
     var days = Math.max(duration.toDays(), 1);
-    return "about " + days + (days == 1 ? " day" : " days");
+    return ABOUT_PREFIX + days + (days == 1 ? " day" : " days");
   }
 }

@@ -93,7 +93,7 @@ public class HetznerVmInventory implements VmInventory {
       id = UUID.fromString(server.labels().getOrDefault(VM_ID, ""));
       workspaceId = UUID.fromString(server.labels().getOrDefault(WORKSPACE_ID, ""));
       userId = UUID.fromString(server.labels().getOrDefault(USER_ID, ""));
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       log.warn(
           "Hetzner server {} lacks a usable vm-id, workspace-id or user-id label; skipping it",
           server.id());

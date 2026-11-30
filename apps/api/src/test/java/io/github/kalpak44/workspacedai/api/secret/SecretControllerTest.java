@@ -189,7 +189,7 @@ class SecretControllerTest {
         HttpRequest.newBuilder(
                 URI.create(
                     "http://localhost:" + port + "/api/v1/workspaces/" + id + "/secrets" + path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

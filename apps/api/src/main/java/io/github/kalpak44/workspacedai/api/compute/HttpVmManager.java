@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.compute;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -25,6 +27,14 @@ import tools.jackson.databind.json.JsonMapper;
 /** Calls the VM manager over HTTP inside the cluster; it needs no credential, being private. */
 @Component
 public class HttpVmManager implements VmManager {
+  private static final String VALUE = "value";
+  private static final String CONTENT_TYPE = "Content-Type";
+  private static final String VMS_WORKSPACE_ID = "/vms?workspaceId=";
+  private static final String NO_VM_MESSAGE = " has no VM";
+  private static final String WORKSPACE_PREFIX = "workspace ";
+  private static final String APPLICATION_JSON = "application/json";
+  private static final String VMS_PATH = String.join("/", "", "vms", "");
+  private static final String SERVER_TYPE = "serverType";
 
   private static final Logger log = LoggerFactory.getLogger(HttpVmManager.class);
   private static final Duration RECONNECT_DELAY = Duration.ofSeconds(5);
@@ -48,7 +58,7 @@ public class HttpVmManager implements VmManager {
       sizes.add(
           new VmSize(
               null,
-              option.path("serverType").asString(),
+              option.path(SERVER_TYPE).asString(),
               option.path("isDefault").asBoolean(),
               option.path("cores").asInt(),
               option.path("memoryGb").asDouble(),
@@ -90,12 +100,12 @@ public class HttpVmManager implements VmManager {
     var variables = body.putObject("environment");
     environment.forEach(variables::put);
     if (serverType != null && !serverType.isBlank()) {
-      body.put("serverType", serverType.strip());
+      body.put(SERVER_TYPE, serverType.strip());
     }
     var response =
         send(
             request("/vms")
-                .header("Content-Type", "application/json")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))));
     if (response.statusCode() == 400) {
       throw new ServerTypeRejectedException(detail(response));
@@ -112,10 +122,10 @@ public class HttpVmManager implements VmManager {
   /** Lists by workspace rather than trusting a stored id, so a VM orphaned mid-create goes too. */
   @Override
   public void deleteFor(UUID workspaceId) {
-    var listed = send(get("/vms?workspaceId=" + workspaceId));
+    var listed = send(get(VMS_WORKSPACE_ID + workspaceId));
     expect(listed, 200);
     for (var vm : read(listed)) {
-      var deleted = send(request("/vms/" + vm.path("id").asString()).DELETE());
+      var deleted = send(request(VMS_PATH + vm.path("id").asString()).DELETE());
       if (deleted.statusCode() != 404) {
         expect(deleted, 204);
       }
@@ -142,9 +152,9 @@ public class HttpVmManager implements VmManager {
     var vm =
         vmIdOf(workspaceId)
             .orElseThrow(
-                () -> new IllegalStateException("workspace " + workspaceId + " has no VM"));
+                () -> new IllegalStateException(WORKSPACE_PREFIX + workspaceId + NO_VM_MESSAGE));
     var response =
-        send(request("/vms/" + vm + "/" + action).POST(HttpRequest.BodyPublishers.noBody()));
+        send(request(VMS_PATH + vm + "/" + action).POST(HttpRequest.BodyPublishers.noBody()));
     expect(response, 202);
   }
 
@@ -153,11 +163,11 @@ public class HttpVmManager implements VmManager {
     var vm =
         vmIdOf(workspaceId)
             .orElseThrow(
-                () -> new IllegalStateException("workspace " + workspaceId + " has no VM"));
+                () -> new IllegalStateException(WORKSPACE_PREFIX + workspaceId + NO_VM_MESSAGE));
     var response =
         send(
             get(
-                "/vms/"
+                VMS_PATH
                     + vm
                     + "/metrics?range="
                     + URLEncoder.encode(range, StandardCharsets.UTF_8)));
@@ -167,7 +177,7 @@ public class HttpVmManager implements VmManager {
     expect(response, 200);
     try {
       return json.readValue(response.body(), WorkspaceMetrics.class);
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       throw new VmManagerFailedException("sent metrics that do not read as metrics");
     }
   }
@@ -177,12 +187,12 @@ public class HttpVmManager implements VmManager {
     var vm =
         vmIdOf(workspaceId)
             .orElseThrow(
-                () -> new IllegalStateException("workspace " + workspaceId + " has no VM"));
-    var body = json.createObjectNode().put("value", value);
+                () -> new IllegalStateException(WORKSPACE_PREFIX + workspaceId + NO_VM_MESSAGE));
+    var body = json.createObjectNode().put(VALUE, value);
     var response =
         send(
-            request("/vms/" + vm + "/secrets/provider-key")
-                .header("Content-Type", "application/json")
+            request(VMS_PATH + vm + "/secrets/provider-key")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))));
     expect(response, 204);
   }
@@ -195,8 +205,8 @@ public class HttpVmManager implements VmManager {
         json.createObjectNode().put("revision", revision).put("provider", provider).put("key", key);
     expect(
         send(
-            request("/vms/" + vm + "/provider-binding")
-                .header("Content-Type", "application/json")
+            request(VMS_PATH + vm + "/provider-binding")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))),
         202);
   }
@@ -205,7 +215,7 @@ public class HttpVmManager implements VmManager {
   public ProviderReceipt providerReceipt(UUID workspaceId) {
     var vm =
         vmIdOf(workspaceId).orElseThrow(() -> new IllegalStateException("Workspace has no VM"));
-    var response = send(get("/vms/" + vm + "/provider-binding"));
+    var response = send(get(VMS_PATH + vm + "/provider-binding"));
     expect(response, 200);
     return json.readValue(response.body(), ProviderReceipt.class);
   }
@@ -215,14 +225,14 @@ public class HttpVmManager implements VmManager {
     var vm =
         vmIdOf(workspaceId)
             .orElseThrow(
-                () -> new IllegalStateException("workspace " + workspaceId + " has no VM"));
+                () -> new IllegalStateException(WORKSPACE_PREFIX + workspaceId + NO_VM_MESSAGE));
     var body = json.createObjectNode();
     body.put("name", name);
-    body.put("value", value);
+    body.put(VALUE, value);
     var response =
         send(
-            request("/vms/" + vm + "/secrets")
-                .header("Content-Type", "application/json")
+            request(VMS_PATH + vm + "/secrets")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))));
     if (response.statusCode() == 409) {
       throw new VmSecretRefusedException(detail(response));
@@ -236,7 +246,7 @@ public class HttpVmManager implements VmManager {
     if (vm.isEmpty()) {
       return;
     }
-    var path = "/vms/" + vm.get() + "/secrets/" + URLEncoder.encode(name, StandardCharsets.UTF_8);
+    var path = VMS_PATH + vm.get() + "/secrets/" + URLEncoder.encode(name, StandardCharsets.UTF_8);
     var response = send(request(path).DELETE());
     if (response.statusCode() != 404) {
       expect(response, 204);
@@ -247,15 +257,15 @@ public class HttpVmManager implements VmManager {
   public void setSystemVariable(UUID workspaceId, String name, String value) {
     var vm = vmOf(workspaceId);
     var body = json.createObjectNode();
-    body.put("value", value);
+    body.put(VALUE, value);
     var response =
         send(
             request(
-                    "/vms/"
+                    VMS_PATH
                         + vm.path("id").asString()
                         + "/environment/"
                         + URLEncoder.encode(name, StandardCharsets.UTF_8))
-                .header("Content-Type", "application/json")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))));
     expect(response, 204);
   }
@@ -263,7 +273,7 @@ public class HttpVmManager implements VmManager {
   @Override
   public VmFirewall firewallFor(UUID workspaceId) {
     var vm = vmOf(workspaceId);
-    var response = send(get("/vms/" + vm.path("id").asString() + "/firewall"));
+    var response = send(get(VMS_PATH + vm.path("id").asString() + "/firewall"));
     expect(response, 200);
     var address = vm.path("ipv4");
     return new VmFirewall(
@@ -294,8 +304,8 @@ public class HttpVmManager implements VmManager {
     body.set("rules", json.valueToTree(rules));
     var response =
         send(
-            request("/vms/" + vm.path("id").asString() + "/firewall")
-                .header("Content-Type", "application/json")
+            request(VMS_PATH + vm.path("id").asString() + "/firewall")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))));
     if (response.statusCode() == 400) {
       throw new FirewallRuleRejectedException(detail(response));
@@ -307,17 +317,17 @@ public class HttpVmManager implements VmManager {
   private List<FirewallRule> rules(HttpResponse<String> response) {
     try {
       return List.of(json.treeToValue(read(response).path("rules"), FirewallRule[].class));
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       throw new VmManagerFailedException("sent rules that do not read as rules");
     }
   }
 
   private JsonNode vmOf(UUID workspaceId) {
-    var listed = send(get("/vms?workspaceId=" + workspaceId));
+    var listed = send(get(VMS_WORKSPACE_ID + workspaceId));
     expect(listed, 200);
     var vms = read(listed);
     if (vms.isEmpty()) {
-      throw new IllegalStateException("workspace " + workspaceId + " has no VM");
+      throw new IllegalStateException(WORKSPACE_PREFIX + workspaceId + NO_VM_MESSAGE);
     }
     return vms.get(0);
   }
@@ -328,7 +338,7 @@ public class HttpVmManager implements VmManager {
   }
 
   private Optional<String> vmIdOf(UUID workspaceId) {
-    var listed = send(get("/vms?workspaceId=" + workspaceId));
+    var listed = send(get(VMS_WORKSPACE_ID + workspaceId));
     expect(listed, 200);
     var vms = read(listed);
     return vms.isEmpty() ? Optional.empty() : Optional.of(vms.get(0).path("id").asString());
@@ -352,13 +362,13 @@ public class HttpVmManager implements VmManager {
                   stream(listener);
                 } catch (IOException | RuntimeException e) {
                   log.warn("VM manager event stream dropped: {}", e.getMessage());
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                   Thread.currentThread().interrupt();
                   return;
                 }
                 try {
                   Thread.sleep(RECONNECT_DELAY);
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                   Thread.currentThread().interrupt();
                 }
               }
@@ -367,7 +377,7 @@ public class HttpVmManager implements VmManager {
 
   // No request timeout: the stream stays open for as long as the VM manager runs.
   private void stream(Consumer<ProvisionedVm> listener) throws IOException, InterruptedException {
-    var base = properties.url().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(properties.url().toString());
     var request =
         HttpRequest.newBuilder(URI.create(base + "/vms/events"))
             .header("Accept", "text/event-stream")
@@ -402,7 +412,7 @@ public class HttpVmManager implements VmManager {
     return new ProvisionedVm(
         UUID.fromString(vm.path("id").asString()),
         UUID.fromString(vm.path("workspaceId").asString()),
-        vm.path("serverType").asString(),
+        vm.path(SERVER_TYPE).asString(),
         vm.path("status").asString());
   }
 
@@ -414,9 +424,9 @@ public class HttpVmManager implements VmManager {
     if (!properties.isConfigured()) {
       throw new VmManagerUnavailableException("no VM manager is configured", null);
     }
-    var base = properties.url().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(properties.url().toString());
     return HttpRequest.newBuilder(URI.create(base + path))
-        .header("Accept", "application/json")
+        .header("Accept", APPLICATION_JSON)
         .timeout(properties.timeout());
   }
 
@@ -452,7 +462,7 @@ public class HttpVmManager implements VmManager {
   private JsonNode read(HttpResponse<String> response) {
     try {
       return json.readTree(response.body());
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       throw new VmManagerFailedException("sent a body that is not JSON");
     }
   }
@@ -462,7 +472,7 @@ public class HttpVmManager implements VmManager {
     try {
       var detail = json.readTree(response.body()).path("detail");
       return detail.isString() ? detail.asString() : "status " + response.statusCode();
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       return "status " + response.statusCode();
     }
   }

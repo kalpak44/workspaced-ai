@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.cloudflare;
 
+import static io.github.kalpak44.workspacedai.vmmanager.QueryParameters.lastValue;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -73,13 +75,13 @@ public class FakeCloudflare implements AutoCloseable {
         answer(exchange, 200, JSON.createObjectNode().set("result", request));
       }
       case "PATCH" -> {
-        var record = records.get(id);
-        if (record == null) {
+        var dnsRecord = records.get(id);
+        if (dnsRecord == null) {
           answer(exchange, 404, null);
           return;
         }
-        record.setAll((ObjectNode) JSON.readTree(exchange.getRequestBody()));
-        answer(exchange, 200, JSON.createObjectNode().set("result", record));
+        dnsRecord.setAll((ObjectNode) JSON.readTree(exchange.getRequestBody()));
+        answer(exchange, 200, JSON.createObjectNode().set("result", dnsRecord));
       }
       case "DELETE" -> {
         var gone = records.remove(id) == null;
@@ -92,8 +94,8 @@ public class FakeCloudflare implements AutoCloseable {
   private void list(HttpExchange exchange) throws IOException {
     var query = URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
     queries.add(query);
-    var suffix = query.replaceAll(".*name\\.endswith=([^&]*).*", "$1");
-    var page = Integer.parseInt(query.replaceAll(".*[?&]?page=(\\d+).*", "$1"));
+    var suffix = lastValue(query, "name.endswith");
+    var page = Integer.parseInt(lastValue(query, "page"));
     var matching =
         records.values().stream().filter(r -> r.path("name").asString().endsWith(suffix)).toList();
     var size = perPage;

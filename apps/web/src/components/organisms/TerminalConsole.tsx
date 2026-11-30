@@ -30,7 +30,7 @@ export function TerminalConsole({ workspaceId, terminalId, running, onDisconnect
   const [initiallyRunning] = useState(running);
   const [fontSize, setFontSize] = useState(storedFontSize);
   // The open terminal's own controls, for zooming without reconnecting.
-  const view = useRef<{ setFontSize: (size: number) => void } | null>(null);
+  const view = useRef<{ setFontSize: (size: number) => void; } | null>(null);
 
   const zoom = (change: number) => setFontSize((current) => {
     const next = change === 0 ? DEFAULT_FONT_SIZE : Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, current + change));
@@ -45,13 +45,15 @@ export function TerminalConsole({ workspaceId, terminalId, running, onDisconnect
   useEffect(() => {
     if (!host.current || !initiallyRunning) return;
     let disposed = false;
-    let cleanup = () => {};
+    let cleanup = () => { };
     setStatus("connecting");
     void Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]).then(
       ([{ Terminal: XTerm }, { FitAddon }]) => {
         if (disposed || !host.current) return;
-        const terminal = new XTerm({ cursorBlink: true, cursorStyle: "bar", fontFamily: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace', fontSize: storedFontSize(), lineHeight: 1.35, scrollback: 5000,
-          theme: { background: "#09090b", foreground: "#e4e4e7", cursor: "#fafafa", selectionBackground: "#3f3f4680", black: "#27272a", red: "#f87171", green: "#4ade80", yellow: "#facc15", blue: "#60a5fa", magenta: "#c084fc", cyan: "#22d3ee", white: "#e4e4e7", brightBlack: "#71717a", brightRed: "#fca5a5", brightGreen: "#86efac", brightYellow: "#fde047", brightBlue: "#93c5fd", brightMagenta: "#d8b4fe", brightCyan: "#67e8f9", brightWhite: "#fafafa" } });
+        const terminal = new XTerm({
+          cursorBlink: true, cursorStyle: "bar", fontFamily: '"JetBrains Mono", "SFMono-Regular", Consolas, monospace', fontSize: storedFontSize(), lineHeight: 1.35, scrollback: 5000,
+          theme: { background: "#09090b", foreground: "#e4e4e7", cursor: "#fafafa", selectionBackground: "#3f3f4680", black: "#27272a", red: "#f87171", green: "#4ade80", yellow: "#facc15", blue: "#60a5fa", magenta: "#c084fc", cyan: "#22d3ee", white: "#e4e4e7", brightBlack: "#71717a", brightRed: "#fca5a5", brightGreen: "#86efac", brightYellow: "#fde047", brightBlue: "#93c5fd", brightMagenta: "#d8b4fe", brightCyan: "#67e8f9", brightWhite: "#fafafa" }
+        });
         const fit = new FitAddon();
         terminal.loadAddon(fit);
         terminal.open(host.current);
@@ -81,7 +83,16 @@ export function TerminalConsole({ workspaceId, terminalId, running, onDisconnect
         // Ctrl or Cmd with + and - zooms the terminal, and with 0 resets it, instead of the page.
         terminal.attachCustomKeyEventHandler((event) => {
           if (event.type !== "keydown" || !(event.ctrlKey || event.metaKey) || event.altKey) return true;
-          const change = event.key === "=" || event.key === "+" ? 1 : event.key === "-" ? -1 : event.key === "0" ? 0 : null;
+          let change;
+          if (event.key === "=" || event.key === "+") {
+            change = 1;
+          } else if (event.key === "-") {
+            change = -1;
+          } else if (event.key === "0") {
+            change = 0;
+          } else {
+            change = null;
+          }
           if (change === null) return true;
           event.preventDefault();
           zoom(change);
@@ -100,10 +111,34 @@ export function TerminalConsole({ workspaceId, terminalId, running, onDisconnect
     return () => { disposed = true; cleanup(); };
   }, [workspaceId, terminalId, attempt, initiallyRunning, onDisconnect]);
 
+  const connectionMessage = () => {
+    if (!running) {
+      return "Exited";
+    }
+    if (status === "error") {
+      return "Connection failed";
+    }
+    if (status === "closed") {
+      return "Disconnected";
+    }
+    if (status === "connected") {
+      return "Connected";
+    }
+    return "Connecting…";
+  };
+  const connectionClassName = () => {
+    if (running && status === "connected") {
+      return "bg-emerald-500";
+    }
+    if (running && status === "connecting") {
+      return "animate-pulse bg-amber-400";
+    }
+    return "bg-zinc-500";
+  };
   return (
     <section aria-label="Workspace terminal" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950">
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-zinc-800 px-3 text-xs text-zinc-400">
-        <span role="status" className="flex items-center gap-2"><span className={`size-1.5 rounded-full ${running && status === "connected" ? "bg-emerald-500" : running && status === "connecting" ? "animate-pulse bg-amber-400" : "bg-zinc-500"}`} />{!running ? "Exited" : status === "error" ? "Connection failed" : status === "closed" ? "Disconnected" : status === "connected" ? "Connected" : "Connecting…"}</span>
+        <output className="flex items-center gap-2"><span className={`size-1.5 rounded-full ${connectionClassName()}`} />{connectionMessage()}</output>
         <div className="flex items-center gap-1">
           {initiallyRunning && <>
             <IconButton label="Smaller text" title="Smaller text (Ctrl −)" icon={ZoomOut} disabled={fontSize <= MIN_FONT_SIZE} onClick={() => zoom(-1)} />

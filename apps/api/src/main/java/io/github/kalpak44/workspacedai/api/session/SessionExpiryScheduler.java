@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.session;
 
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
+import java.util.UUID;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,15 +34,19 @@ public class SessionExpiryScheduler {
     for (var workspaceId : workspaces.findTtlEnabledIds()) {
       try {
         for (var id : expiry.candidates(workspaceId)) {
-          try {
-            expiry.expire(id);
-          } catch (RuntimeException e) {
-            LOG.warn("Could not expire session {}; will retry", id, e);
-          }
+          expire(id);
         }
       } catch (RuntimeException e) {
         LOG.warn("Could not check session TTL for workspace {}; will retry", workspaceId, e);
       }
+    }
+  }
+
+  private void expire(UUID id) {
+    try {
+      expiry.expire(id);
+    } catch (RuntimeException e) {
+      LOG.warn("Could not expire session {}; will retry", id, e);
     }
   }
 }

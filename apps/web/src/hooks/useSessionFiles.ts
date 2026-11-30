@@ -48,7 +48,7 @@ export function sessionFilePath(href: string): string {
 /** Names the uploaded files under the message, so the agent knows to read them. */
 export function attachmentNote(text: string, paths: readonly string[]): string {
   if (paths.length === 0) return text;
-  return `${text ? `${text}\n\n` : ""}Attached files:\n${paths.map((p) => `- ${p}`).join("\n")}`;
+  return `${text ? ("" + (text) + "\n\n") : ""}Attached files:\n${paths.map((p) => ("- " + (p))).join("\n")}`;
 }
 
 /**
@@ -120,8 +120,8 @@ export function useSessionFiles(workspaceId: string | null, sessionId: string | 
       setAttachments((current) => [...current, { id, name: file.name, status: "uploading", path: null, error: null }]);
       uploadSessionFile(workspaceId, sessionId, file).then(
         (uploaded) => update(id, { status: "ready", path: uploaded.path, name: uploaded.name }),
-        (failure: unknown) =>
-          update(id, { status: "failed", error: failure instanceof ApiError && failure.status === 413 ? "Larger than 100 MB" : "Upload failed" }),
+        (error_: unknown) =>
+          update(id, { status: "failed", error: error_ instanceof ApiError && error_.status === 413 ? "Larger than 100 MB" : "Upload failed" }),
       );
     }
   };
@@ -138,8 +138,8 @@ export function useSessionFiles(workspaceId: string | null, sessionId: string | 
     setLinkError(null);
     linkSessionFile(workspaceId, sessionId, path).then(
       (link) => globalThis.open(link.url, "_blank", "noopener"),
-      (failure: unknown) =>
-        setLinkError(failure instanceof ApiError && failure.status === 404 ? `The file ${path} is not in this session.` : "Could not prepare the download."),
+      (error_: unknown) =>
+        setLinkError(error_ instanceof ApiError && error_.status === 404 ? `The file ${path} is not in this session.` : "Could not prepare the download."),
     );
   }, [workspaceId, sessionId]);
 

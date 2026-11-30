@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Spinner } from "./Spinner";
 
@@ -35,6 +36,8 @@ export function Button({
   autoFocus = false,
   busy = false,
 }: Props) {
+  const element = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (autoFocus) element.current?.focus(); }, [autoFocus]);
   return (
     <button
       data-tour={tourId}
@@ -42,7 +45,7 @@ export function Button({
       type={type === "submit" ? "submit" : "button"}
       onClick={onClick}
       disabled={disabled || busy}
-      autoFocus={autoFocus}
+      ref={element}
       aria-busy={busy}
       className={`inline-flex min-h-9 items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap transition-colors select-none disabled:pointer-events-none disabled:opacity-50 ${VARIANTS[variant]}`}
     >

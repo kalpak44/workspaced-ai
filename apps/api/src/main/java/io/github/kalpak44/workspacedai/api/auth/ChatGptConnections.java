@@ -6,17 +6,15 @@ import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @Service
 public class ChatGptConnections {
-  public record Attempt(
-      UUID id, String url, String instructions, Instant expiresAt, int pollSeconds) {}
-
-  public record Status(String status, UUID connectorId) {}
-
   private final ChatGptLoginRepository logins;
   private final AiConnectorRepository connectors;
   private final WorkspaceRepository workspaces;
@@ -25,7 +23,7 @@ public class ChatGptConnections {
   private final ClusterLocks locks;
   private final SecretBox box;
   private final JsonMapper json;
-  private final org.springframework.transaction.support.TransactionTemplate tx;
+  private final TransactionTemplate tx;
 
   public ChatGptConnections(
       ChatGptLoginRepository logins,
@@ -36,7 +34,7 @@ public class ChatGptConnections {
       ClusterLocks locks,
       AuthProperties properties,
       JsonMapper json,
-      org.springframework.transaction.support.TransactionTemplate tx) {
+      TransactionTemplate tx) {
     this.logins = logins;
     this.connectors = connectors;
     this.workspaces = workspaces;
@@ -67,7 +65,7 @@ public class ChatGptConnections {
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no sign-in attempt"));
   }
 
-  public Attempt start(UUID workspace, String name) {
+  public ChatGptConnectionsAttempt start(UUID workspace, String name) {
     owned(workspace);
     return locks.call(
         "chatgpt-start-" + workspace,
@@ -92,11 +90,11 @@ public class ChatGptConnections {
                           ChatGptDeviceAuth.required(device, "device_auth_id"),
                           "user_code",
                           code)));
-          row.pollSeconds = Math.max(5, Math.min(60, device.path("interval").asInt(5))) + 3;
+          row.pollSeconds = Math.clamp(device.path("interval").asInt(5), 5, 60) + 3;
           row.expiresAt = Instant.now().plusSeconds(600);
           row.nextPollAt = Instant.now().plusSeconds(row.pollSeconds);
           logins.saveAndFlush(row);
-          return new Attempt(
+          return new ChatGptConnectionsAttempt(
               row.id,
               "https://auth.openai.com/codex/device",
               "Enter code: " + code,
@@ -105,23 +103,25 @@ public class ChatGptConnections {
         });
   }
 
-  public Status poll(UUID workspace, UUID id) {
+  public ChatGptConnectionsStatus poll(UUID workspace, UUID id) {
     return locks.call(
         "chatgpt-login-" + id,
         () -> {
           var row = login(workspace, id);
-          if (row.connectorId != null) return new Status("complete", row.connectorId);
-          if (row.encryptedState == null) return new Status("cancelled", null);
+          if (row.connectorId != null)
+            return new ChatGptConnectionsStatus("complete", row.connectorId);
+          if (row.encryptedState == null) return new ChatGptConnectionsStatus("cancelled", null);
           if (!row.expiresAt.isAfter(Instant.now())) {
             row.encryptedState = null;
             logins.saveAndFlush(row);
-            return new Status("expired", null);
+            return new ChatGptConnectionsStatus("expired", null);
           }
-          if (row.nextPollAt.isAfter(Instant.now())) return new Status("pending", null);
+          if (row.nextPollAt.isAfter(Instant.now()))
+            return new ChatGptConnectionsStatus("pending", null);
           row.nextPollAt = Instant.now().plusSeconds(row.pollSeconds);
           logins.saveAndFlush(row);
           var credential = auth.poll(box.open(row.encryptedState).orElseThrow());
-          if (credential == null) return new Status("pending", null);
+          if (credential == null) return new ChatGptConnectionsStatus("pending", null);
           tx.executeWithoutResult(
               _ -> {
                 var saved =
@@ -132,7 +132,7 @@ public class ChatGptConnections {
                 row.encryptedState = null;
                 logins.saveAndFlush(row);
               });
-          return new Status("complete", row.connectorId);
+          return new ChatGptConnectionsStatus("complete", row.connectorId);
         });
   }
 
@@ -146,8 +146,8 @@ public class ChatGptConnections {
         });
   }
 
-  @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60000)
-  @org.springframework.transaction.annotation.Transactional
+  @Scheduled(fixedDelay = 60000)
+  @Transactional
   public void cleanup() {
     logins.deleteByExpiresAtBefore(Instant.now().minusSeconds(3600));
   }

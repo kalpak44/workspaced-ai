@@ -3,6 +3,7 @@ package io.github.kalpak44.workspacedai.api.variable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The .env file as the harness's start script reads it: NAME=value lines, the value taken as it is,
@@ -17,14 +18,8 @@ final class EnvFile {
   static List<Variable> parse(String text) {
     var variables = new LinkedHashMap<String, String>();
     for (var raw : text.split("\n", -1)) {
-      var line = raw.stripLeading();
-      if (line.startsWith("export ")) line = line.substring("export ".length());
-      if (line.isEmpty() || line.startsWith("#")) continue;
-      var equals = line.indexOf('=');
-      if (equals < 0) continue;
-      var name = line.substring(0, equals);
-      if (!name.matches(Variable.NAME_PATTERN) || name.startsWith("OPENCODE_")) continue;
-      variables.putIfAbsent(name, unquote(line.substring(equals + 1)));
+      parseLine(raw)
+          .ifPresent(variable -> variables.putIfAbsent(variable.name(), variable.value()));
     }
     var result = new ArrayList<Variable>();
     variables.forEach((name, value) -> result.add(new Variable(name, value)));
@@ -47,5 +42,17 @@ final class EnvFile {
       return value.substring(1, value.length() - 1);
     }
     return value;
+  }
+
+  private static Optional<Variable> parseLine(String raw) {
+    var line = raw.stripLeading();
+    if (line.startsWith("export ")) line = line.substring("export ".length());
+    if (line.isEmpty() || line.startsWith("#")) return Optional.empty();
+    var equals = line.indexOf('=');
+    if (equals < 0) return Optional.empty();
+    var name = line.substring(0, equals);
+    if (!name.matches(Variable.NAME_PATTERN) || name.startsWith("OPENCODE_"))
+      return Optional.empty();
+    return Optional.of(new Variable(name, unquote(line.substring(equals + 1))));
   }
 }

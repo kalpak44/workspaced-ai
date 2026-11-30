@@ -67,9 +67,10 @@ class EnrollmentServiceTest {
   void enrollsOnceAndUsesTheTokenUp() {
     var token = service.issue(vm).token();
     service.enroll(vm, token, agent.publicKey());
-    assertThat(store.keys.get(vm)).isEqualTo(agent.rawPublicKey());
+    assertThat(store.keys).containsEntry(vm, agent.rawPublicKey());
     assertThat(store.tokens).doesNotContainKey(vm);
-    assertThatThrownBy(() -> service.enroll(vm, token, agent.publicKey()))
+    var publicKey2 = agent.publicKey();
+    assertThatThrownBy(() -> service.enroll(vm, token, publicKey2))
         .isInstanceOf(AlreadyEnrolledException.class);
     assertThatThrownBy(() -> service.issue(vm)).isInstanceOf(AlreadyEnrolledException.class);
   }
@@ -78,12 +79,16 @@ class EnrollmentServiceTest {
   void refusesAReplacedExpiredOrForeignToken() {
     var replaced = service.issue(vm).token();
     var token = service.issue(vm).token();
-    assertThatThrownBy(() -> service.enroll(vm, replaced, agent.publicKey()))
+    var publicKey3 = agent.publicKey();
+    assertThatThrownBy(() -> service.enroll(vm, replaced, publicKey3))
         .isInstanceOf(EnrollmentRefusedException.class);
-    assertThatThrownBy(() -> service.enroll(UUID.randomUUID(), token, agent.publicKey()))
+    var unknownId = UUID.randomUUID();
+    var publicKey4 = agent.publicKey();
+    assertThatThrownBy(() -> service.enroll(unknownId, token, publicKey4))
         .isInstanceOf(EnrollmentRefusedException.class);
     clock.advance(Duration.ofMinutes(30));
-    assertThatThrownBy(() -> service.enroll(vm, token, agent.publicKey()))
+    var publicKey5 = agent.publicKey();
+    assertThatThrownBy(() -> service.enroll(vm, token, publicKey5))
         .isInstanceOf(EnrollmentRefusedException.class);
     assertThat(store.keys).isEmpty();
   }

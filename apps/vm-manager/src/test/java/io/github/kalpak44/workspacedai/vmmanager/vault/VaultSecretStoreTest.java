@@ -207,7 +207,7 @@ class VaultSecretStoreTest {
             JsonMapper.builder().build(),
             clock);
 
-    assertThatThrownBy(() -> store.read(vm, SECRETS).keySet())
+    assertThatThrownBy(() -> store.read(vm, SECRETS))
         .isInstanceOf(VaultException.class)
         .hasMessageContaining("403");
   }
@@ -228,7 +228,7 @@ class VaultSecretStoreTest {
             JsonMapper.builder().build(),
             clock);
 
-    assertThatThrownBy(() -> store.read(vm, SECRETS).keySet())
+    assertThatThrownBy(() -> store.read(vm, SECRETS))
         .isInstanceOf(VaultException.NotConfigured.class);
   }
 }

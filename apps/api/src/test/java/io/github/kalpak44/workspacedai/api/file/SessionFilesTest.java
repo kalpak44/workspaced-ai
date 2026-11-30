@@ -219,7 +219,7 @@ class SessionFilesTest {
   private HttpResponse<String> send(String method, String path, String body) throws Exception {
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header(
                 "Content-Type",
                 method.equals("PUT") ? "application/octet-stream" : "application/json")

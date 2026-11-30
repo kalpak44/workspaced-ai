@@ -2,12 +2,14 @@ package io.github.kalpak44.workspacedai.api.workspace;
 
 import io.github.kalpak44.workspacedai.api.compute.ComputeProvider;
 import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /** A workspace as stored; its status lives in the runtime, not the database. */
@@ -50,15 +52,14 @@ public class WorkspaceEntity {
   @Column(name = "ai_connector_id")
   private UUID aiConnectorId;
 
-  @jakarta.persistence.Embedded private ProviderChange providerChange = new ProviderChange();
+  @Embedded private ProviderChange providerChange = new ProviderChange();
 
   public ProviderChange getProviderChange() {
     return providerChange;
   }
 
   public void activateProvider(UUID connector, String provider) {
-    if (!modelProvider.equals(provider) || !java.util.Objects.equals(aiConnectorId, connector))
-      model = null;
+    if (!modelProvider.equals(provider) || !Objects.equals(aiConnectorId, connector)) model = null;
     aiConnectorId = connector;
     modelProvider = provider;
   }

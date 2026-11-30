@@ -5,7 +5,7 @@ import { type FirewallRule, useFirewall } from "../../hooks/useFirewall";
 import { Button, IconButton, Spinner, Tag, TextField } from "../atoms";
 import { ConfirmDeleteDialog, Modal, ModalBody, ModalFooter, SettingsSection } from "../molecules";
 
-interface Props { readonly workspaceId: string }
+interface Props { readonly workspaceId: string; }
 
 // What a website needs open; whatever the workspace serves on them answers on the domain.
 const WEB_PORTS = [
@@ -25,7 +25,7 @@ export function DomainsPanel({ workspaceId }: Props) {
   const firewall = useFirewall(workspaceId);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<WorkspaceDomain | null>(null);
-  const [leftover, setLeftover] = useState<{ name: string; records: readonly DnsRecord[] } | null>(null);
+  const [leftover, setLeftover] = useState<{ name: string; records: readonly DnsRecord[]; } | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -65,10 +65,14 @@ export function DomainsPanel({ workspaceId }: Props) {
     report(failure ?? "", "Ports 80 and 443 are open.");
   };
 
-  return <SettingsSection title="Domains" description="Point a domain you own, or a name under it, at this workspace.">
-    {domains === null ? (error
-      ? <div className="space-y-3"><p role="alert" className="text-sm text-rose-600">{error}</p><Button label="Retry" variant="secondary" onClick={retry} /></div>
-      : <Spinner label="Loading the domains" className="size-5 text-zinc-400" />) : <>
+  const renderDomains = () => {
+    if (domains === null) {
+      if (error) {
+        return <div className="space-y-3"><p role="alert" className="text-sm text-rose-600">{error}</p><Button label="Retry" variant="secondary" onClick={retry} /></div>;
+      }
+      return <Spinner label="Loading the domains" className="size-5 text-zinc-400" />;
+    }
+    return <>
       {domains.length === 0
         ? <p className="text-sm text-zinc-500">No domains yet. A site you run in the workspace can answer on your own domain.</p>
         : <ul aria-label="Domains" className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
@@ -83,9 +87,12 @@ export function DomainsPanel({ workspaceId }: Props) {
       </div>}
 
       <div><Button label="Add domain" icon={Plus} onClick={() => { setAdding(true); setProblem(""); setNotice(""); }} /></div>
-    </>}
+    </>;
+  };
+  return <SettingsSection title="Domains" description="Point a domain you own, or a name under it, at this workspace.">
+    {renderDomains()}
     {problem && <p role="alert" className="text-sm text-rose-600">{problem}</p>}
-    {notice && <p role="status" className="text-sm text-zinc-500">{notice}</p>}
+    {notice && <output className="block text-sm text-zinc-500">{notice}</output>}
 
     {adding && <AddDomainDialog busy={busy} onClose={() => setAdding(false)} onAdd={async (name) => {
       const failure = await attach(name);
@@ -143,7 +150,7 @@ function DomainItem({ domain, busy, onCancel, onRemove, onCopied }: ItemProps) {
   </li>;
 }
 
-function Records({ records, onCopied }: { readonly records: readonly DnsRecord[]; readonly onCopied: () => void }) {
+function Records({ records, onCopied }: { readonly records: readonly DnsRecord[]; readonly onCopied: () => void; }) {
   const copy = (text: string) => { void navigator.clipboard?.writeText(text); onCopied(); };
   return <ul aria-label="DNS records" className="space-y-2">
     {records.map((record) => <li key={`${record.type}-${record.host}-${record.value}`}

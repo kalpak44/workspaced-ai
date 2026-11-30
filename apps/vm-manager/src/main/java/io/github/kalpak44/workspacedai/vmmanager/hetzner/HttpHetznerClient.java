@@ -30,16 +30,20 @@ import tools.jackson.databind.node.ArrayNode;
 /** Calls the Hetzner Cloud API over HTTP with the project token. */
 @Component
 public class HttpHetznerClient implements HetznerClient {
+  static final String FIREWALL_FIELD = "firewall";
+  static final String DIRECTION = "direction";
+  static final String PROTOCOL = "protocol";
+  static final String SERVERS_PATH = String.join("/", "", "servers", "");
 
-  private static final String LABELS = "labels";
-  private static final String RULES = "rules";
+  static final String LABELS_FIELD = "labels";
+  static final String RULES = "rules";
   // The snapshot label the image build sets once its VMs filter inbound traffic themselves.
-  private static final String HOST_FIREWALL = "host";
+  static final String HOST_FIREWALL = "host";
 
   // Hetzner drops outbound traffic no rule allows once a firewall has one, so these allow all of
   // it but direct SMTP (25, 465): a VM sending spam gets the whole project suspended. Submission
   // on 587 stays open for apps that send through a mail provider. Users never see or set these.
-  private static final List<List<String>> OUTBOUND =
+  static final List<List<String>> OUTBOUND_RULES =
       List.of(
           List.of("tcp", "1-24"),
           List.of("tcp", "26-464"),
@@ -115,9 +119,9 @@ public class HttpHetznerClient implements HetznerClient {
     body.put("start_after_create", true);
     var keys = body.putArray("ssh_keys");
     spec.sshKeys().forEach(keys::add);
-    var labels = body.putObject(LABELS);
+    var labels = body.putObject(LABELS_FIELD);
     spec.labels().forEach(labels::put);
-    body.putArray("firewalls").addObject().put("firewall", spec.firewall());
+    body.putArray("firewalls").addObject().put(FIREWALL_FIELD, spec.firewall());
     if (spec.userData() != null) {
       body.put("user_data", spec.userData());
     }
@@ -134,27 +138,27 @@ public class HttpHetznerClient implements HetznerClient {
   @Override
   public void deleteServer(long id) {
     try {
-      send("/servers/" + id, HttpRequest.BodyPublishers.noBody(), "DELETE", 200);
-    } catch (Gone _) {
+      send(SERVERS_PATH + id, HttpRequest.BodyPublishers.noBody(), "DELETE", 200);
+    } catch (HttpHetznerClientGone _) {
       // Already deleted, by an earlier attempt or by hand.
     }
   }
 
   @Override
   public void shutdownServer(long id) {
-    send("/servers/" + id + "/actions/shutdown", HttpRequest.BodyPublishers.noBody(), "POST", 201);
+    send(SERVERS_PATH + id + "/actions/shutdown", HttpRequest.BodyPublishers.noBody(), "POST", 201);
   }
 
   @Override
   public void powerOnServer(long id) {
-    send("/servers/" + id + "/actions/poweron", HttpRequest.BodyPublishers.noBody(), "POST", 201);
+    send(SERVERS_PATH + id + "/actions/poweron", HttpRequest.BodyPublishers.noBody(), "POST", 201);
   }
 
   @Override
   public long createFirewall(String name, Map<String, String> labels) {
     var body = json.createObjectNode();
     body.put("name", name);
-    var labelNode = body.putObject(LABELS);
+    var labelNode = body.putObject(LABELS_FIELD);
     labels.forEach(labelNode::put);
     outbound(body.putArray(RULES));
     var created =
@@ -163,7 +167,7 @@ public class HttpHetznerClient implements HetznerClient {
             HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)),
             "POST",
             201);
-    return created.path("firewall").path("id").asLong();
+    return created.path(FIREWALL_FIELD).path("id").asLong();
   }
 
   @Override
@@ -185,8 +189,8 @@ public class HttpHetznerClient implements HetznerClient {
     var array = body.putArray(RULES);
     for (var rule : rules) {
       var node = array.addObject();
-      node.put("direction", "in");
-      node.put("protocol", rule.protocol());
+      node.put(DIRECTION, "in");
+      node.put(PROTOCOL, rule.protocol());
       if (rule.port() != null) {
         node.put("port", rule.port());
       }
@@ -204,11 +208,11 @@ public class HttpHetznerClient implements HetznerClient {
         201);
   }
 
-  private static void outbound(ArrayNode rules) {
-    for (var allowed : OUTBOUND) {
+  static void outbound(ArrayNode rules) {
+    for (var allowed : OUTBOUND_RULES) {
       var node = rules.addObject();
-      node.put("direction", "out");
-      node.put("protocol", allowed.getFirst());
+      node.put(DIRECTION, "out");
+      node.put(PROTOCOL, allowed.getFirst());
       if (allowed.size() > 1) {
         node.put("port", allowed.get(1));
       }
@@ -222,7 +226,7 @@ public class HttpHetznerClient implements HetznerClient {
   public void deleteFirewall(long id) {
     try {
       send("/firewalls/" + id, HttpRequest.BodyPublishers.noBody(), "DELETE", 204);
-    } catch (Gone _) {
+    } catch (HttpHetznerClientGone _) {
       // Already deleted, by an earlier attempt or by hand.
     }
   }
@@ -236,7 +240,7 @@ public class HttpHetznerClient implements HetznerClient {
             + URLEncoder.encode(end.toString(), StandardCharsets.UTF_8)
             + "&step="
             + step.toSeconds();
-    var series = get("/servers/" + id + "/metrics?" + query).path("metrics").path("time_series");
+    var series = get(SERVERS_PATH + id + "/metrics?" + query).path("metrics").path("time_series");
     var stamps = new TreeSet<Instant>();
     var points = new LinkedHashMap<String, Map<Instant, Double>>();
     series
@@ -263,7 +267,7 @@ public class HttpHetznerClient implements HetznerClient {
   }
 
   // Hetzner sends each value as a string, and "NaN" where it has no sample.
-  private static Double sample(JsonNode value) {
+  static Double sample(JsonNode value) {
     try {
       var parsed = Double.parseDouble(value.asString());
       return Double.isFinite(parsed) ? parsed : null;
@@ -291,7 +295,7 @@ public class HttpHetznerClient implements HetznerClient {
     var newest = images.get(0);
     return new BootImage(
         newest.path("id").asString(),
-        HOST_FIREWALL.equals(newest.path(LABELS).path("firewall").asString()));
+        HOST_FIREWALL.equals(newest.path(LABELS_FIELD).path(FIREWALL_FIELD).asString()));
   }
 
   @Override
@@ -348,7 +352,7 @@ public class HttpHetznerClient implements HetznerClient {
     try {
       var response = http.send(request, BodyHandlers.ofString());
       if (response.statusCode() == 404) {
-        throw new Gone(method + " " + path);
+        throw new HttpHetznerClientGone(method + " " + path);
       }
       if (response.statusCode() != expectedStatus) {
         throw new HetznerException(
@@ -365,20 +369,13 @@ public class HttpHetznerClient implements HetznerClient {
     }
   }
 
-  /** A 404: only a delete treats it as success, everywhere else it is a failure like any other. */
-  private static final class Gone extends HetznerException {
-    Gone(String request) {
-      super("Hetzner answered 404 on " + request);
-    }
-  }
-
   // Zero once there is no next page.
-  private static int nextPage(JsonNode body) {
+  static int nextPage(JsonNode body) {
     var next = body.path("meta").path("pagination").path("next_page");
     return next.isNumber() ? next.asInt() : 0;
   }
 
-  private static String ipv4(JsonNode server) {
+  static String ipv4(JsonNode server) {
     var ip = server.path("public_net").path("ipv4").path("ip");
     return ip.isString() ? ip.asString() : null;
   }
@@ -402,16 +399,16 @@ public class HttpHetznerClient implements HetznerClient {
     }
   }
 
-  private static Map<String, String> labels(JsonNode resource) {
+  static Map<String, String> labels(JsonNode resource) {
     var labels = new HashMap<String, String>();
     resource
-        .path(LABELS)
+        .path(LABELS_FIELD)
         .properties()
         .forEach(e -> labels.put(e.getKey(), e.getValue().asString()));
     return Map.copyOf(labels);
   }
 
-  private static Server server(JsonNode server) {
+  static Server server(JsonNode server) {
     return new Server(
         server.path("id").asLong(),
         server.path("name").asString(),
@@ -424,13 +421,13 @@ public class HttpHetznerClient implements HetznerClient {
   }
 
   // Outbound rules are the fixed ones, so only inbound ones are read back.
-  private static Firewall firewall(JsonNode firewall) {
+  static Firewall firewall(JsonNode firewall) {
     var rules = new ArrayList<FirewallRule>();
     firewall
         .path(RULES)
         .forEach(
             rule -> {
-              if (!"in".equals(rule.path("direction").asString())) {
+              if (!"in".equals(rule.path(DIRECTION).asString())) {
                 return;
               }
               var sources = new ArrayList<String>();
@@ -439,7 +436,7 @@ public class HttpHetznerClient implements HetznerClient {
               var description = rule.path("description");
               rules.add(
                   new FirewallRule(
-                      rule.path("protocol").asString(),
+                      rule.path(PROTOCOL).asString(),
                       port.isString() ? port.asString() : null,
                       List.copyOf(sources),
                       description.isString() ? description.asString() : null));
@@ -453,7 +450,7 @@ public class HttpHetznerClient implements HetznerClient {
         firewall.path("applied_to").size());
   }
 
-  private static ServerType serverType(JsonNode type) {
+  static ServerType serverType(JsonNode type) {
     var prices = new ArrayList<ServerType.Price>();
     type.path("prices").forEach(price -> prices.add(price(price)));
     // An older answer has no flag, and sold out is only what Hetzner says outright.
@@ -478,7 +475,7 @@ public class HttpHetznerClient implements HetznerClient {
         List.copyOf(soldOutIn));
   }
 
-  private static ServerType.Price price(JsonNode price) {
+  static ServerType.Price price(JsonNode price) {
     return new ServerType.Price(
         price.path("location").asString(),
         amount(price.path("price_monthly").path("net")),
@@ -486,7 +483,7 @@ public class HttpHetznerClient implements HetznerClient {
   }
 
   // Hetzner sends prices as strings with ten decimals; cents are what anyone reads.
-  private static BigDecimal amount(JsonNode value) {
+  static BigDecimal amount(JsonNode value) {
     return new BigDecimal(value.asString()).setScale(2, RoundingMode.HALF_UP);
   }
 }

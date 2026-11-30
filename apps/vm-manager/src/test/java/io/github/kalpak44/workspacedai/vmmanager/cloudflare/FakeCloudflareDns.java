@@ -46,17 +46,17 @@ public class FakeCloudflareDns implements CloudflareDns {
 
   @Override
   public void update(String id, String content) {
-    var record = records.get(id);
-    fail(record.name());
-    writes.add("update " + record.type() + " " + record.name());
-    records.put(id, new DnsRecord(id, record.type(), record.name(), content));
+    var dnsRecord = records.get(id);
+    fail(dnsRecord.name());
+    writes.add("update " + dnsRecord.type() + " " + dnsRecord.name());
+    records.put(id, new DnsRecord(id, dnsRecord.type(), dnsRecord.name(), content));
   }
 
   @Override
   public void delete(String id) {
-    var record = records.get(id);
-    fail(record.name());
-    writes.add("delete " + record.type() + " " + record.name());
+    var dnsRecord = records.get(id);
+    fail(dnsRecord.name());
+    writes.add("delete " + dnsRecord.type() + " " + dnsRecord.name());
     records.remove(id);
   }
 

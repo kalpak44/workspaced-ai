@@ -9,10 +9,12 @@ import io.github.kalpak44.workspacedai.vmmanager.hetzner.Firewall;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FirewallRule;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -141,7 +143,7 @@ class VmFirewallServiceTest {
   @Test
   void capsTheRulesAndTheirSources() {
     var many = Collections.nCopies(51, rule("tcp", "80", List.of()));
-    var sources = java.util.stream.IntStream.range(0, 21).mapToObj(i -> "10.0.0." + i).toList();
+    var sources = IntStream.range(0, 21).mapToObj(i -> "10.0.0." + i).toList();
 
     assertThatThrownBy(() -> VmFirewallService.validate(many))
         .isInstanceOf(FirewallRuleRefusedException.class);
@@ -217,7 +219,7 @@ class VmFirewallServiceTest {
     var id = vm().id();
     service.report(id, new FirewallReport("applied", List.of(rule("invalid", "80", List.of()))));
     assertThat(service.applicationStatus(id)).isEqualTo("unknown");
-    service.report(id, new FirewallReport("applied", java.util.Arrays.asList((FirewallRule) null)));
+    service.report(id, new FirewallReport("applied", Arrays.asList((FirewallRule) null)));
     assertThat(service.applicationStatus(id)).isEqualTo("unknown");
   }
 

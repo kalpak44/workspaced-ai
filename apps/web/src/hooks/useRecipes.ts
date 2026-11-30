@@ -95,9 +95,9 @@ export function useRecipe(id: string) {
     setError(null);
     api.fetchRecipe(id).then(
       (loaded) => active && setRecipe(loaded),
-      (failure: unknown) => {
+      (error_: unknown) => {
         if (!active) return;
-        if (failure instanceof ApiError && failure.status === 404) setMissing(true);
+        if (error_ instanceof ApiError && error_.status === 404) setMissing(true);
         else setError("Could not load the recipe.");
       },
     );
@@ -130,8 +130,8 @@ export function useRecipe(id: string) {
 export async function createRecipe(input: api.RecipeInput): Promise<api.Recipe | string> {
   try {
     return await api.createRecipe(input);
-  } catch (failure) {
-    if (failure instanceof ApiError && failure.detail) return failure.detail;
+  } catch (error_) {
+    if (error_ instanceof ApiError && error_.detail) return error_.detail;
     return "Could not save the recipe.";
   }
 }
@@ -192,7 +192,7 @@ export async function deleteRecipe(id: string): Promise<boolean> {
 export async function startRecipeSession(
   workspaceId: string,
   prompt: string,
-  draft?: { readonly name: string; readonly content: string },
+  draft?: { readonly name: string; readonly content: string; },
   recipeId?: string,
 ): Promise<boolean> {
   try {

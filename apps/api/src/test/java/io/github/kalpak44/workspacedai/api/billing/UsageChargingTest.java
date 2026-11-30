@@ -15,7 +15,8 @@ import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.compute.VmSize;
 import io.github.kalpak44.workspacedai.api.mail.Mailer;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Mail;
+import io.github.kalpak44.workspacedai.api.mail.MailerAddress;
+import io.github.kalpak44.workspacedai.api.mail.MailerMail;
 import io.github.kalpak44.workspacedai.api.notification.Notification;
 import io.github.kalpak44.workspacedai.api.notification.NotificationService;
 import io.github.kalpak44.workspacedai.api.notification.NotificationTone;
@@ -207,7 +208,7 @@ class UsageChargingTest {
         .singleElement()
         .satisfies(
             mail -> {
-              assertThat(mail.to()).extracting(Mailer.Address::email).containsExactly(email);
+              assertThat(mail.to()).extracting(MailerAddress::email).containsExactly(email);
               assertThat(mail.subject()).isEqualTo(notice.title());
               assertThat(mail.text()).contains("5.00 EUR reactivation fee", "[Add funds](");
               assertThat(mail.html()).contains("cid:logo");
@@ -232,7 +233,7 @@ class UsageChargingTest {
     assertThat(notifications.list(user).getFirst())
         .extracting(Notification::title, Notification::summary)
         .containsExactly("Workspace deleted", name + " was deleted: the balance ran out.");
-    assertThat(mails()).extracting(Mail::subject).endsWith("Workspace deleted");
+    assertThat(mails()).extracting(MailerMail::subject).endsWith("Workspace deleted");
   }
 
   @Test
@@ -254,7 +255,7 @@ class UsageChargingTest {
     assertThat(balance()).isEqualTo(HOURLY);
     assertThat(runtime.statuses(Set.of(workspace))).containsEntry(workspace, WorkspaceStatus.READY);
     assertThat(notifications.list(user).getFirst().title()).endsWith("is running again");
-    assertThat(mails()).extracting(Mail::subject).noneMatch(s -> s.endsWith("running again"));
+    assertThat(mails()).extracting(MailerMail::subject).noneMatch(s -> s.endsWith("running again"));
   }
 
   @Test
@@ -313,7 +314,7 @@ class UsageChargingTest {
 
     assertThat(mails())
         .singleElement()
-        .extracting(Mail::subject)
+        .extracting(MailerMail::subject)
         .asString()
         .endsWith("will be paused in about 3 days");
 
@@ -332,7 +333,11 @@ class UsageChargingTest {
     reminder.remind(now);
     reminder.remind(now.plus(Duration.ofDays(1)));
     assertThat(reminders()).hasSize(2);
-    assertThat(mails()).singleElement().extracting(Mail::subject).asString().endsWith("3 days");
+    assertThat(mails())
+        .singleElement()
+        .extracting(MailerMail::subject)
+        .asString()
+        .endsWith("3 days");
 
     // Crossing a milestone during the day is told of at once, in the app and by mail.
     fund(-HOURLY * 24);
@@ -343,7 +348,7 @@ class UsageChargingTest {
 
     assertThat(reminders()).hasSize(5);
     assertThat(mails())
-        .extracting(Mail::subject)
+        .extracting(MailerMail::subject)
         .hasSize(3)
         .last()
         .asString()
@@ -370,7 +375,11 @@ class UsageChargingTest {
     fund(-(balance() - HOURLY / 2));
     charger.charge(
         workspace, usage.findById(workspace).orElseThrow().getChargedUntil().plusSeconds(3600));
-    assertThat(mails()).extracting(Mail::subject).singleElement().asString().endsWith("is paused");
+    assertThat(mails())
+        .extracting(MailerMail::subject)
+        .singleElement()
+        .asString()
+        .endsWith("is paused");
   }
 
   @Test
@@ -407,12 +416,15 @@ class UsageChargingTest {
   }
 
   private List<String> deletionMails() {
-    return mails().stream().map(Mail::subject).filter(s -> s.contains("will be deleted")).toList();
+    return mails().stream()
+        .map(MailerMail::subject)
+        .filter(s -> s.contains("will be deleted"))
+        .toList();
   }
 
   @Test
   void neverChargesAnAdmin() throws Exception {
-    var workspace = created(create(TestUsers.bearer(port)));
+    var workspace = created(create(TestUsers.adminBearer()));
 
     assertThat(usage.findById(workspace)).isEmpty();
   }
@@ -441,8 +453,8 @@ class UsageChargingTest {
   }
 
   // The mail this test's user was sent; a reminder also reaches users earlier tests left behind.
-  private List<Mail> mails() {
-    var mail = ArgumentCaptor.forClass(Mail.class);
+  private List<MailerMail> mails() {
+    var mail = ArgumentCaptor.forClass(MailerMail.class);
     verify(mailer, atLeast(0)).send(mail.capture());
     return mail.getAllValues().stream()
         .filter(m -> m.to().stream().anyMatch(to -> to.email().equals(email)))

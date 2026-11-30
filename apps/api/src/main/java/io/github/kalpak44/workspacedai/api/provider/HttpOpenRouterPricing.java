@@ -12,7 +12,6 @@ import java.util.HashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,7 +20,6 @@ import tools.jackson.databind.json.JsonMapper;
  * Reads OpenRouter's public model list, which needs no key. Prices change rarely and every chat
  * turn asks for them, so a list is reused for an hour; a failed read is retried on the next ask.
  */
-@Component
 public class HttpOpenRouterPricing implements OpenRouterPricing {
   private static final Logger log = LoggerFactory.getLogger(HttpOpenRouterPricing.class);
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
@@ -54,7 +52,7 @@ public class HttpOpenRouterPricing implements OpenRouterPricing {
       readAt = now;
     } catch (IOException | IllegalArgumentException | JacksonException e) {
       log.warn("Could not read OpenRouter's model prices: {}", e.toString());
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
     }
     return cached;

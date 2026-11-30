@@ -22,7 +22,7 @@ const NOTES = {
 type Section = "profile" | "ai-connectors" | "referrals" | "mail" | "funnel";
 
 /** Account settings; the open section is in the URL, so a link can open Mail directly. */
-export function GeneralSettingsPage({ section: requested, connectorId }: { readonly section?: string; readonly connectorId?: string }) {
+export function GeneralSettingsPage({ section: requested, connectorId }: { readonly section?: string; readonly connectorId?: string; }) {
   const section: Section = (requested === "mail" || requested === "ai-connectors" || requested === "referrals" || requested === "funnel") ? requested : "profile";
   // Replaced rather than pushed, so Back leaves settings instead of stepping through sections.
   const setSection = (id: Section) => navigate({ name: "general-settings", section: id }, { replace: true });
@@ -86,12 +86,12 @@ export function GeneralSettingsPage({ section: requested, connectorId }: { reado
 
   return (
     <>
-    <PageHeader title="General settings" description={NOTES[section]} />
-    <ContextLayout contained sidebar={
-      <SectionNav label="Settings sections" current={section} onSelect={(id) => { setSection(id); setNotice(""); }}
-        sections={[{ id: "profile", label: "Profile", Icon: UserRound }, { id: "ai-connectors", label: "AI connectors", Icon: Plug }, { id: "referrals", label: "Referrals", Icon: Gift }, ...(isAdmin ? [{ id: "mail", label: "Mail", Icon: Mail }, { id: "funnel", label: "Funnel", Icon: Funnel }] as const : [])]} />
-    }>
-      <div className="w-full">
+      <PageHeader title="General settings" description={NOTES[section]} />
+      <ContextLayout contained sidebar={
+        <SectionNav label="Settings sections" current={section} onSelect={(id) => { setSection(id); setNotice(""); }}
+          sections={[{ id: "profile", label: "Profile", Icon: UserRound }, { id: "ai-connectors", label: "AI connectors", Icon: Plug }, { id: "referrals", label: "Referrals", Icon: Gift }, ...(isAdmin ? [{ id: "mail", label: "Mail", Icon: Mail }, { id: "funnel", label: "Funnel", Icon: Funnel }] as const : [])]} />
+      }>
+        <div className="w-full">
           <div className="min-w-0 flex-1">
             <div hidden={section !== "profile"} className="space-y-6">
               <section aria-label="Profile" className="card overflow-hidden">
@@ -129,7 +129,7 @@ export function GeneralSettingsPage({ section: requested, connectorId }: { reado
                 {(resetSentTo || resetError) && <div className="animate-fade-in px-5 py-4 sm:px-6">
                   {resetError
                     ? <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{resetError}</p>
-                    : <p role="status" className="text-sm text-zinc-600 dark:text-zinc-300">A reset link is on its way to {resetSentTo}. It opens a page where you choose the new password.</p>}
+                    : <output className="block text-sm text-zinc-600 dark:text-zinc-300">A reset link is on its way to {resetSentTo}. It opens a page where you choose the new password.</output>}
                 </div>}
               </section>
               <section aria-label="Two-factor authentication" className="card overflow-hidden">
@@ -158,14 +158,14 @@ export function GeneralSettingsPage({ section: requested, connectorId }: { reado
             {section === "funnel" && isAdmin && <FunnelPanel />}
             <Toast message={notice} />
           </div>
-      </div>
-    </ContextLayout>
+        </div>
+      </ContextLayout>
     </>
   );
 }
 
 /** A card's title row, with an optional control on its right. */
-function CardHeader({ title, description, action }: { readonly title: string; readonly description: string; readonly action?: ReactNode }) {
+function CardHeader({ title, description, action }: { readonly title: string; readonly description: string; readonly action?: ReactNode; }) {
   return (
     <div className="flex items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4 sm:px-6 dark:border-zinc-800">
       <div className="min-w-0">
@@ -178,7 +178,7 @@ function CardHeader({ title, description, action }: { readonly title: string; re
 }
 
 /** One setting: what it is on the left, the control on the right; stacked on a phone. */
-function SettingRow({ title, hint, children }: { readonly title: ReactNode; readonly hint: string; readonly children: ReactNode }) {
+function SettingRow({ title, hint, children }: { readonly title: ReactNode; readonly hint: string; readonly children: ReactNode; }) {
   return (
     <div className="grid gap-3 px-5 py-5 sm:px-6 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] md:gap-8">
       <div>

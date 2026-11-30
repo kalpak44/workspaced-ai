@@ -27,6 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class HttpAuth0Users implements Auth0Users {
+  private static final String CONTENT_TYPE = "Content-Type";
+  private static final String APPLICATION_JSON = "application/json";
 
   private static final Logger LOG = LoggerFactory.getLogger(HttpAuth0Users.class);
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
@@ -74,7 +76,7 @@ public class HttpAuth0Users implements Auth0Users {
     read(
         call(
             authorized("users/" + encode(subject))
-                .header("Content-Type", "application/json")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .method("PATCH", HttpRequest.BodyPublishers.ofString(body))));
   }
 
@@ -85,13 +87,13 @@ public class HttpAuth0Users implements Auth0Users {
     read(
         call(
             authorized("jobs/verification-email")
-                .header("Content-Type", "application/json")
+                .header(CONTENT_TYPE, APPLICATION_JSON)
                 .POST(HttpRequest.BodyPublishers.ofString(body))));
   }
 
   private HttpRequest.Builder authorized(String path) {
     return HttpRequest.newBuilder(URI.create(properties.managementApi() + path))
-        .header("Accept", "application/json")
+        .header("Accept", APPLICATION_JSON)
         .timeout(TIMEOUT);
   }
 
@@ -146,7 +148,7 @@ public class HttpAuth0Users implements Auth0Users {
         // From the tenant's own domain: the Management API refuses a token the custom domain
         // issued, as having the wrong issuer.
         HttpRequest.newBuilder(URI.create(properties.managementApi()).resolve("/oauth/token"))
-            .header("Content-Type", "application/json")
+            .header(CONTENT_TYPE, APPLICATION_JSON)
             .timeout(TIMEOUT)
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();
@@ -178,11 +180,12 @@ public class HttpAuth0Users implements Auth0Users {
    */
   private JsonNode read(HttpResponse<String> response) {
     if (response.statusCode() / 100 != 2) {
-      LOG.warn(
-          "Auth0 answered {} {} to {}",
-          response.statusCode(),
-          errorCode(response.body()),
-          response.request().uri().getPath());
+      if (LOG.isWarnEnabled())
+        LOG.warn(
+            "Auth0 answered {} {} to {}",
+            response.statusCode(),
+            errorCode(response.body()),
+            response.request().uri().getPath());
       throw unavailable(null);
     }
     return response.body().isBlank() ? json.createObjectNode() : json.readTree(response.body());
@@ -191,8 +194,7 @@ public class HttpAuth0Users implements Auth0Users {
   private String errorCode(String body) {
     try {
       var answer = json.readTree(body);
-      var code =
-          answer.path("errorCode").isString() ? answer.path("errorCode") : answer.path("error");
+      var code = answer.path(answer.path("errorCode").isString() ? "errorCode" : "error");
       return code.isString() ? code.asString() : "";
     } catch (RuntimeException _) {
       return "";

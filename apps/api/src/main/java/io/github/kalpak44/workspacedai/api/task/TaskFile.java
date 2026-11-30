@@ -58,7 +58,9 @@ public record TaskFile(
       switch (key) {
         case "cron" -> cron = value;
         case "timezone", "time_zone", "tz" -> timeZone = value;
-        default -> {}
+        default -> {
+          // Unknown front-matter fields do not affect a scheduled task.
+        }
       }
     }
     return new TaskFile(name, "", "", text);

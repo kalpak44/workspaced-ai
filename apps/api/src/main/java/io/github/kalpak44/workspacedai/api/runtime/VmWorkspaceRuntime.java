@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.runtime;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.api.compute.ComputeProvider;
 import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
@@ -138,7 +140,7 @@ public class VmWorkspaceRuntime implements WorkspaceRuntime {
             vm ->
                 new HarnessEndpoint(
                     URI.create(
-                        agentHub.url().toString().replaceAll("/+$", "")
+                        withoutTrailingSlashes(agentHub.url().toString())
                             + "/internal/vms/"
                             + vm
                             + "/harness"),
@@ -155,7 +157,7 @@ public class VmWorkspaceRuntime implements WorkspaceRuntime {
       var found = vmManager.vmIdFor(workspaceId);
       found.ifPresent(vm -> vmIds.put(workspaceId, vm));
       return found;
-    } catch (VmManagerUnavailableException | VmManagerFailedException e) {
+    } catch (VmManagerUnavailableException | VmManagerFailedException _) {
       return Optional.empty();
     }
   }

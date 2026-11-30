@@ -3,8 +3,6 @@ package io.github.kalpak44.workspacedai.agenthub.tunnel;
 import io.github.kalpak44.workspacedai.agenthub.AgentHubProperties;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -21,15 +19,10 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class WorkerRegistry {
 
-  private static final class Pool {
-    final Deque<Worker> idle = new ArrayDeque<>();
-    int open;
-  }
-
   // One lock for every VM: a handful of VMs and a few calls a second never contend on it.
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition added = lock.newCondition();
-  private final Map<UUID, Pool> pools = new HashMap<>();
+  private final Map<UUID, WorkerRegistryPool> pools = new HashMap<>();
   private final Duration wait;
   private final int maxWorkers;
 
@@ -44,7 +37,7 @@ public class WorkerRegistry {
   boolean add(Worker worker) {
     lock.lock();
     try {
-      var pool = pools.computeIfAbsent(worker.vmId(), _ -> new Pool());
+      var pool = pools.computeIfAbsent(worker.vmId(), _ -> new WorkerRegistryPool());
       if (pool.open >= maxWorkers) {
         return false;
       }
@@ -98,7 +91,7 @@ public class WorkerRegistry {
       try {
         worker.start(listener, head);
         return worker;
-      } catch (IOException e) {
+      } catch (IOException _) {
         worker.close(CloseStatus.SERVER_ERROR);
       }
     }
@@ -108,19 +101,20 @@ public class WorkerRegistry {
   private Worker take(UUID vmId, long deadline) {
     lock.lock();
     try {
+      long left = deadline - System.nanoTime();
       while (true) {
         var pool = pools.get(vmId);
         var worker = pool == null ? null : pool.idle.pollLast();
         if (worker != null) {
           return worker;
         }
-        var left = deadline - System.nanoTime();
+        left = Math.min(left, deadline - System.nanoTime());
         if (left <= 0) {
           throw TunnelException.notConnected();
         }
         left = added.awaitNanos(left);
       }
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       throw TunnelException.notConnected();
     } finally {

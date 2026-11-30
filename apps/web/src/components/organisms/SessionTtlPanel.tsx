@@ -21,13 +21,18 @@ export function SessionTtlPanel({ workspaceId }: Props) {
   }, [settings]);
   const changed = settings !== null && (enabled !== settings.sessionTtlEnabled || hours !== settings.sessionTtlHours);
 
-  return (
-    <SettingsSection title="Session TTL" description="Choose how long inactive sessions in this workspace should be kept after your last interaction.">
-      {loading ? <Spinner label="Loading session settings" className="size-5 text-zinc-400" /> : !settings ? <div className="space-y-3">
+  const renderSettings = () => {
+    if (loading) {
+      return <Spinner label="Loading session settings" className="size-5 text-zinc-400" />;
+    }
+    if (!settings) {
+      return <div className="space-y-3">
         <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
         <Button label="Retry" variant="secondary" onClick={retry} />
-      </div> : <>
-      <div role="group" aria-label="Session TTL" className="flex gap-1 self-start rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800">
+      </div>;
+    }
+    return <>
+      <fieldset aria-label="Session TTL" className="flex gap-1 self-start rounded-md bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800">
         {([true, false] as const).map((option) => (
           <button key={String(option)} type="button" disabled={saving} aria-pressed={enabled === option}
             onClick={() => { setEnabled(option); setNotice(""); }}
@@ -35,7 +40,7 @@ export function SessionTtlPanel({ workspaceId }: Props) {
             {option ? "Enabled" : "Disabled"}
           </button>
         ))}
-      </div>
+      </fieldset>
       <form aria-label="Session TTL settings" className="flex flex-col gap-3 rounded-md bg-zinc-50 p-4 dark:bg-zinc-900/60"
         onSubmit={async (event) => {
           event.preventDefault();
@@ -57,8 +62,12 @@ export function SessionTtlPanel({ workspaceId }: Props) {
           <Button label="Save session settings" type="submit" busy={saving} disabled={!changed} />
         </div>
       </form>
-      </>}
-      {notice && <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">{notice}</p>}
+    </>;
+  };
+  return (
+    <SettingsSection title="Session TTL" description="Choose how long inactive sessions in this workspace should be kept after your last interaction.">
+      {renderSettings()}
+      {notice && <output className="block text-sm text-zinc-500 dark:text-zinc-400">{notice}</output>}
     </SettingsSection>
   );
 }

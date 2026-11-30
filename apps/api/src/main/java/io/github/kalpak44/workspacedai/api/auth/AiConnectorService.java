@@ -1,12 +1,15 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
+import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.provider.ModelProvider;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterKeyMetrics;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterMetrics;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.ApiKeyRejectedException;
+import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -17,10 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class AiConnectorService {
   private final ProviderBindings bindings;
-  private final io.github.kalpak44.workspacedai.api.harness.Harness harness;
-
-  public record Connector(
-      UUID id, String name, String provider, boolean trial, String authType, UUID workspaceId) {}
+  private final Harness harness;
 
   private final AiConnectorRepository repository;
   private final ApiKeyCheck check;
@@ -34,7 +34,7 @@ public class AiConnectorService {
 
   public AiConnectorService(
       AiConnectorRepository repository,
-      io.github.kalpak44.workspacedai.api.harness.Harness harness,
+      Harness harness,
       ApiKeyCheck check,
       AuthProperties properties,
       WorkspaceRepository workspaces,
@@ -57,8 +57,8 @@ public class AiConnectorService {
     box = new SecretBox(properties.jwtSecret(), "workspaced-ai-connectors");
   }
 
-  private Connector view(AiConnectorEntity row) {
-    return new Connector(
+  private AiConnectorServiceConnector view(AiConnectorEntity row) {
+    return new AiConnectorServiceConnector(
         row.getId(),
         row.getName(),
         row.getProvider(),
@@ -67,16 +67,16 @@ public class AiConnectorService {
         row.getWorkspaceId());
   }
 
-  public List<Connector> list() {
+  public List<AiConnectorServiceConnector> list() {
     trials.tryEnsure(CurrentUser.id());
     return repository.findAllByOwnerIdOrderByNameAscIdAsc(CurrentUser.id()).stream()
-        .sorted(java.util.Comparator.comparing(AiConnectorEntity::isTrial).reversed())
+        .sorted(Comparator.comparing(AiConnectorEntity::isTrial).reversed())
         .map(this::view)
         .toList();
   }
 
   @Transactional
-  public Connector create(String name, String providerId, String key) {
+  public AiConnectorServiceConnector create(String name, String providerId, String key) {
     var provider = provider(providerId);
     bindings.requireEnabled(providerId);
     validate(provider, key);
@@ -158,13 +158,13 @@ public class AiConnectorService {
   }
 
   @Transactional(readOnly = true)
-  public Connector selected(UUID workspaceId) {
+  public AiConnectorServiceConnector selected(UUID workspaceId) {
     var id = workspace(workspaceId).getAiConnectorId();
     return id == null ? null : view(owned(id));
   }
 
   @Transactional
-  public Connector select(UUID workspaceId, UUID connectorId) {
+  public AiConnectorServiceConnector select(UUID workspaceId, UUID connectorId) {
     users.findLockedById(CurrentUser.id()).orElseThrow();
     var workspace = workspace(workspaceId);
     var selected = owned(connectorId);
@@ -172,7 +172,7 @@ public class AiConnectorService {
     return view(owned(connectorId));
   }
 
-  public ProviderBindings.Status bindingStatus(UUID id) {
+  public ProviderBindingsStatus bindingStatus(UUID id) {
     return bindings.status(id);
   }
 
@@ -184,14 +184,14 @@ public class AiConnectorService {
     workspace.setAiConnectorId(connectorId);
   }
 
-  private io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity workspace(UUID id) {
+  private WorkspaceEntity workspace(UUID id) {
     return workspaces
         .findById(id)
         .filter(w -> w.getOwnerId().equals(CurrentUser.id()))
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "no workspace"));
   }
 
-  private static ModelProvider provider(String id) {
+  static ModelProvider provider(String id) {
     return ModelProvider.byId(id)
         .orElseThrow(
             () -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "unknown model provider"));

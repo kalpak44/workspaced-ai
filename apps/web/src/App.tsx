@@ -6,9 +6,9 @@ export function App() {
   const { state } = useAccount();
   if (state.status === "checking") {
     return (
-      <div role="status" aria-label="Loading" className="flex min-h-dvh items-center justify-center">
+      <output aria-label="Loading" className="flex min-h-dvh items-center justify-center">
         <Spinner />
-      </div>
+      </output>
     );
   }
   if (state.status === "signed-out") {

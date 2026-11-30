@@ -9,8 +9,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 class HttpHetznerClientTest {
@@ -91,17 +93,18 @@ class HttpHetznerClientTest {
 
   @Test
   void neverCallsHetznerWithoutAToken() {
-    assertThatThrownBy(() -> client(" ").serverTypes())
-        .isInstanceOf(HetznerException.NotConfigured.class);
-    assertThatThrownBy(() -> client(null).serverTypes())
-        .isInstanceOf(HetznerException.NotConfigured.class);
+    var client2 = client(" ");
+    assertThatThrownBy(client2::serverTypes).isInstanceOf(HetznerException.NotConfigured.class);
+    var client3 = client(null);
+    assertThatThrownBy(client3::serverTypes).isInstanceOf(HetznerException.NotConfigured.class);
     assertThat(hetzner.requests).hasValue(0);
   }
 
   @Test
   void reportsAFailedAnswer() {
     hetzner.status = 401;
-    assertThatThrownBy(() -> client("bad").serverTypes())
+    var client4 = client("bad");
+    assertThatThrownBy(client4::serverTypes)
         .isInstanceOf(HetznerException.class)
         .isNotInstanceOf(HetznerException.NotConfigured.class)
         .hasMessageContaining("401");
@@ -226,15 +229,15 @@ class HttpHetznerClientTest {
   }
 
   // Hetzner allows only what an outbound rule names, so every other port must be named.
-  private static void assertSmtpClosed(tools.jackson.databind.JsonNode rules) {
-    var open = new java.util.TreeSet<Integer>();
-    var protocols = new java.util.TreeSet<String>();
+  private static void assertSmtpClosed(JsonNode rules) {
+    var open = new TreeSet<Integer>();
+    var protocols = new TreeSet<String>();
     for (var rule : rules) {
       if (!"out".equals(rule.path("direction").asString())) {
         continue;
       }
       assertThat(rule.path("destination_ips"))
-          .extracting(tools.jackson.databind.JsonNode::asString)
+          .extracting(JsonNode::asString)
           .containsExactly("0.0.0.0/0", "::/0");
       protocols.add(rule.path("protocol").asString());
       if ("tcp".equals(rule.path("protocol").asString())) {

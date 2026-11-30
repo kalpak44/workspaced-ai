@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.vm;
 
 import java.time.Instant;
+import java.util.Set;
 
 /** Untrusted agent input. Only bounded enum-like values are allowed into fleet logs. */
 public record SupervisorReport(
@@ -9,10 +10,10 @@ public record SupervisorReport(
     return version(installed)
         && (desired == null || desired.isEmpty() || version(desired))
         && state != null
-        && java.util.Set.of("paused", "current", "failed", "staged", "checking", "rolled_back")
+        && Set.of("paused", "current", "failed", "staged", "checking", "rolled_back")
             .contains(state)
         && (failure == null
-            || java.util.Set.of(
+            || Set.of(
                     "unsupported architecture",
                     "invalid release pin",
                     "release URL must use HTTPS",

@@ -22,13 +22,13 @@ record Schedule(CronExpression cron, ZoneId zone) {
   static String error(String cron, String timeZone) {
     try {
       expression(cron);
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException _) {
       return "the cron expression is not valid: use five fields (minute, hour, day of month, month,"
           + " day of week) or a macro such as @daily";
     }
     try {
       ZoneId.of(timeZone == null ? "" : timeZone.strip());
-    } catch (DateTimeException e) {
+    } catch (DateTimeException _) {
       return "the time zone is not valid: use one such as Europe/Sofia";
     }
     return null;

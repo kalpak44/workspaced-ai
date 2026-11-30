@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.domain;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -88,7 +90,7 @@ public class DomainConnect {
       }
       var template =
           URI.create(
-              apiUrl.replaceAll("/+$", "")
+              withoutTrailingSlashes(apiUrl)
                   + "/v2/domainTemplates/providers/"
                   + properties.providerId()
                   + "/services/"
@@ -103,7 +105,7 @@ public class DomainConnect {
     } catch (DnsLookupException | IllegalArgumentException | IOException | JacksonException e) {
       log.info("{} gets no Domain Connect: {}", zone, e.getMessage());
       return Optional.empty();
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       return Optional.empty();
     }

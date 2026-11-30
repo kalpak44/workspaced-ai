@@ -2,6 +2,8 @@ package io.github.kalpak44.workspacedai.api.billing;
 
 import io.github.kalpak44.workspacedai.api.notification.NotificationService;
 import io.github.kalpak44.workspacedai.api.notification.Notifications;
+import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,7 +51,7 @@ class AutoTopUps {
   }
 
   void run() {
-    var users = new java.util.LinkedHashSet<UUID>();
+    var users = new LinkedHashSet<UUID>();
     topUps
         .findAllByAutomaticTrueAndStatus(TopUpStatus.PENDING)
         .forEach(t -> users.add(t.getUserId()));
@@ -66,21 +68,18 @@ class AutoTopUps {
 
   /** Charges the user's card if their balance is low, or finishes a charge left pending. */
   void topUp(UUID user) {
-    var topUp = pendingOrNew(user);
-    if (topUp != null) {
-      charge(topUp);
-    }
+    pendingOrNew(user).ifPresent(this::charge);
   }
 
   // The account stays locked while the top-up is stored, so two runs never start two at once.
-  private TopUpEntity pendingOrNew(UUID user) {
+  private Optional<TopUpEntity> pendingOrNew(UUID user) {
     return transactions.execute(
         _ -> {
           var account = ledger.account(user);
           var pending =
               topUps.findFirstByUserIdAndAutomaticTrueAndStatus(user, TopUpStatus.PENDING);
           if (pending.isPresent()) {
-            return pending.get();
+            return pending;
           }
           var below = account.getAutoTopUpBelowCents();
           var amount = account.getAutoTopUpAmountCents();
@@ -90,9 +89,9 @@ class AutoTopUps {
               || below == null
               || amount == null
               || account.getBalanceMicros() >= below * Ledger.MICROS_PER_CENT) {
-            return null;
+            return Optional.empty();
           }
-          return topUps.save(TopUpEntity.automatic(UUID.randomUUID(), user, amount));
+          return Optional.of(topUps.save(TopUpEntity.automatic(UUID.randomUUID(), user, amount)));
         });
   }
 

@@ -1,10 +1,10 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.api.*;
+import io.github.kalpak44.workspacedai.api.JpaFixtures;
 import io.github.kalpak44.workspacedai.api.harness.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.*;
@@ -17,7 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(
@@ -29,7 +28,7 @@ class AiUsageTest {
   @Autowired WorkspaceRepository workspaces;
   @Autowired WorkspaceSessionRepository sessions;
   @Autowired UserRepository users;
-  @Autowired JdbcTemplate jdbc;
+  @Autowired JpaFixtures fixtures;
   @MockitoBean Harness harness;
   @MockitoBean WorkspaceRuntime runtime;
   @LocalServerPort int port;
@@ -64,21 +63,21 @@ class AiUsageTest {
                 "ses_test"));
     connector = UUID.randomUUID();
     // Snapshot IDs need not keep connector rows alive after disconnect.
-    jdbc.update("UPDATE workspace SET ai_connector_id=NULL WHERE id=?", workspace.getId());
+    fixtures.update("UPDATE workspace SET ai_connector_id=NULL WHERE id=?", workspace.getId());
     when(runtime.harness(workspace.getId())).thenReturn(Optional.of(endpoint));
     when(harness.usageHistory(endpoint, "ses_test")).thenReturn(List.of());
   }
 
   void binding(String provider, UUID id) {
     // Set a real connector because the workspace FK enforces it, with no credential use.
-    jdbc.update(
+    fixtures.update(
         "INSERT INTO ai_connector(id,owner_id,name,provider,encrypted_key,trial) VALUES (?,?,?,?,?,false) ON CONFLICT (id) DO NOTHING",
         id,
         owner.getId(),
         "Test",
         provider,
         "inert-sealed-fixture");
-    jdbc.update(
+    fixtures.update(
         "UPDATE workspace SET model_provider=?,ai_connector_id=? WHERE id=?",
         provider,
         id,
@@ -116,7 +115,7 @@ class AiUsageTest {
               assertThat(t.workspaceName()).isEqualTo("Usage workspace");
             });
     assertThat(usage.totals(owner.getId()))
-        .extracting(AiUsage.Total::connectorId)
+        .extracting(AiUsageTotal::connectorId)
         .containsExactlyInAnyOrder(connector, nextConnector, thirdConnector);
   }
 

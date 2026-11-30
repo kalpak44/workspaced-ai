@@ -82,20 +82,22 @@ export function useSessions(workspaceId: string | null) {
     setDeleting((current) => new Set([...current, ...ids]));
     const queue = [...ids];
     let failed = 0;
-    const worker = async () => {
-      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-        try {
-          await deleteSession(workspaceId, id);
-          setSessions((current) => current.filter((s) => s.id !== id));
-        } catch {
-          failed++;
-        }
-        setDeleting((current) => {
-          const next = new Set(current);
-          next.delete(id);
-          return next;
-        });
+    const worker = async (): Promise<void> => {
+      const id = queue.shift();
+      if (id === undefined) return;
+
+      try {
+        await deleteSession(workspaceId, id);
+        setSessions((current) => current.filter((s) => s.id !== id));
+      } catch {
+        failed++;
       }
+      setDeleting((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+      return worker();
     };
     await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
     if (failed > 0) {

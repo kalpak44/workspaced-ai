@@ -11,7 +11,7 @@ export type OpenRouterConnectStatus = "idle" | "waiting" | "exchanging" | "conne
 export function useOpenRouterConnect(onKey: (key: string) => void) {
   const [status, setStatus] = useState<OpenRouterConnectStatus>("idle");
   // Only the latest attempt's code is accepted; a retry makes every earlier one stale.
-  const attempt = useRef<{ verifier: string; state: string } | null>(null);
+  const attempt = useRef<{ verifier: string; state: string; } | null>(null);
   const keyHandler = useRef(onKey);
 
   useEffect(() => {
@@ -50,18 +50,15 @@ export function useOpenRouterConnect(onKey: (key: string) => void) {
     }
     setStatus("waiting");
     keyLabel()
-      .then((label) => {
+      .then(async (label) => {
         if (label === null) {
           popup.close();
           setStatus("idle");
           return;
         }
-        return authorizeOpenRouter(`${globalThis.location.origin}${OPENROUTER_CALLBACK_PATH}`, label, options).then(
-          ({ url, verifier, state }) => {
-            attempt.current = { verifier, state };
-            popup.location.href = url;
-          },
-        );
+        const { url, verifier, state } = await authorizeOpenRouter(`${globalThis.location.origin}${OPENROUTER_CALLBACK_PATH}`, label, options);
+        attempt.current = { verifier, state };
+        popup.location.href = url;
       })
       .catch(() => {
         popup.close();

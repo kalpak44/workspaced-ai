@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.kalpak44.workspacedai.agenthub.TestCallers;
 import io.github.kalpak44.workspacedai.agenthub.TestDatabase;
 import jakarta.persistence.EntityManager;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -15,6 +14,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -90,8 +91,8 @@ class JpaAgentStoreTest {
                     }));
     await(locked);
     var writer = CompletableFuture.runAsync(() -> store.deleteToken(vm));
-    Thread.sleep(Duration.ofMillis(300));
-    assertThat(writer).isNotDone();
+    Assertions.assertThatThrownBy(() -> writer.get(300, TimeUnit.MILLISECONDS))
+        .isInstanceOf(TimeoutException.class);
 
     release.countDown();
     holder.get(10, TimeUnit.SECONDS);

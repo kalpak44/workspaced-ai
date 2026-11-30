@@ -54,7 +54,7 @@ export function useTourInteraction(step: number, workspaceId?: string): void {
       const escape = keyboard?.key === 'Escape';
       const typing = fields.has(target as HTMLInputElement);
       const editing = typing && (['beforeinput', 'paste', 'drop'].includes(event.type)
-        || (keyboard && (keyboard.key === 'Enter' || keyboard.key === 'Backspace' || keyboard.key === 'Delete' || (keyboard.key.length === 1 && !keyboard.ctrlKey && !keyboard.metaKey))));
+        || keyboardEditsText(keyboard));
       const permitted = permits(target) || (!!labelled && permits(labelled))
         || (!!submitter && permits(submitter));
       if (shortcut || escape || editing || !permitted) {
@@ -75,4 +75,10 @@ export function useTourInteraction(step: number, workspaceId?: string): void {
       fields.forEach((readOnly, element) => { element.readOnly = readOnly; });
     };
   }, [step, workspaceId]);
+}
+
+function keyboardEditsText(keyboard: KeyboardEvent | null): boolean {
+  if (!keyboard) return false;
+  return ['Enter', 'Backspace', 'Delete'].includes(keyboard.key)
+    || (keyboard.key.length === 1 && !keyboard.ctrlKey && !keyboard.metaKey);
 }

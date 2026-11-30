@@ -23,7 +23,7 @@ const OFF =
 /** A row of toggle chips that narrows a list; it scrolls sideways on a phone instead of wrapping. */
 export function FilterChips<T extends string>({ label, allLabel, options, value, onChange }: Props<T>) {
   return (
-    <div role="group" aria-label={label}
+    <fieldset aria-label={label}
       className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden">
       <button type="button" aria-pressed={value === null} onClick={() => onChange(null)} className={`${CHIP} ${value === null ? ON : OFF}`}>
         {allLabel}
@@ -35,6 +35,6 @@ export function FilterChips<T extends string>({ label, allLabel, options, value,
           {option.label}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }

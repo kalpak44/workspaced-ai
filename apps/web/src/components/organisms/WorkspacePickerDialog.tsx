@@ -1,5 +1,5 @@
 import { Check, Layers, type LucideIcon, Search } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type SubmitEvent, useId, useState } from "react";
 import type { Workspace } from "../../hooks/useWorkspaces";
 import { Button } from "../atoms";
 import { Modal, ModalBody, ModalFooter, WorkspaceStatusIcon } from "../molecules";
@@ -40,7 +40,7 @@ export function WorkspacePickerDialog({ title, description, workspaces, actionLa
   const shown = workspaces.filter((workspace) => workspace.name.toLowerCase().includes(query.trim().toLowerCase()));
   const ready = selected !== null && (!note?.required || text.trim() !== "");
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!ready || selected === null) return;
     setBusy(true);
@@ -69,6 +69,15 @@ export function WorkspacePickerDialog({ title, description, workspaces, actionLa
                 {shown.map((workspace) => {
                   const available = workspace.status === "READY";
                   const checked = workspace.id === selected;
+                  const renderContent1 = () => {
+                    if (available) {
+                      return "Running";
+                    }
+                    if (workspace.status === "FAILED") {
+                      return "Not running";
+                    }
+                    return "Starting…";
+                  };
                   return (
                     <li key={workspace.id}>
                       <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-zinc-200 px-4 py-3 hover:border-zinc-400 has-checked:border-zinc-900 has-checked:bg-zinc-50 has-focus-visible:ring-2 has-focus-visible:ring-zinc-400 has-disabled:cursor-not-allowed has-disabled:opacity-60 dark:border-zinc-700 dark:hover:border-zinc-500 dark:has-checked:border-zinc-200 dark:has-checked:bg-zinc-800/60">
@@ -79,7 +88,7 @@ export function WorkspacePickerDialog({ title, description, workspaces, actionLa
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate text-sm font-medium">{workspace.name}</span>
                           <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                            {available ? "Running" : workspace.status === "FAILED" ? "Not running" : "Starting…"}
+                            {renderContent1()}
                           </span>
                         </span>
                         <WorkspaceStatusIcon status={workspace.status} />

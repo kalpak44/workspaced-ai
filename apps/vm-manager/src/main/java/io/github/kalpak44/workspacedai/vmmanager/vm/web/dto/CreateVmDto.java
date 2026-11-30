@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.vm.web.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -37,7 +38,7 @@ public record CreateVmDto(
                     + "system secret OPENROUTER_API_KEY; ignored when the workspace already has a VM",
             example = "sk-or-v1-…",
             maxLength = 1000)
-        @jakarta.validation.constraints.Pattern(regexp = "(?s).*\\S.*")
+        @Pattern(regexp = "(?s).*\\S.*")
         @Size(max = 1000)
         String openRouterApiKey,
     @Schema(
@@ -54,8 +55,7 @@ public record CreateVmDto(
                 @NotNull @Size(max = 65536) String>
             environment) {
 
-  @jakarta.validation.constraints.AssertTrue(
-      message = "A provider key is required unless this is ChatGPT setup")
+  @AssertTrue(message = "A provider key is required unless this is ChatGPT setup")
   public boolean isProviderConfigured() {
     return openRouterApiKey != null
         || "openai-chatgpt".equals(environment.get("WORKSPACED_AI_PROVIDER"));

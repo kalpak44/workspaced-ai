@@ -1,11 +1,14 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,7 +24,7 @@ public class ChatGptDeviceAuth {
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public ChatGptDeviceAuth(JsonMapper json) {
     this(json, URI.create("https://auth.openai.com"));
   }
@@ -60,7 +63,7 @@ public class ChatGptDeviceAuth {
     var encoded =
         form.entrySet().stream()
             .map(e -> encode(e.getKey()) + "=" + encode(e.getValue()))
-            .collect(java.util.stream.Collectors.joining("&"));
+            .collect(Collectors.joining("&"));
     var tokens = parse(post("/oauth/token", encoded, true).body());
     var access = required(tokens, "access_token");
     var metadata = new HashMap<String, String>();
@@ -76,7 +79,7 @@ public class ChatGptDeviceAuth {
           metadata.put("accountID", account);
           break;
         }
-      } catch (RuntimeException ignored) {
+      } catch (RuntimeException _) {
         /* The token itself remains opaque to the connector. */
       }
     }
@@ -105,7 +108,7 @@ public class ChatGptDeviceAuth {
   private JsonNode parse(String body) {
     try {
       return json.readTree(body);
-    } catch (RuntimeException invalid) {
+    } catch (RuntimeException _) {
       throw unavailable();
     }
   }
@@ -128,9 +131,9 @@ public class ChatGptDeviceAuth {
           && (response.statusCode() == 403 || response.statusCode() == 404)) return response;
       if (response.statusCode() < 200 || response.statusCode() >= 300) throw unavailable();
       return response;
-    } catch (java.io.IOException e) {
+    } catch (IOException _) {
       throw unavailable();
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       throw unavailable();
     }

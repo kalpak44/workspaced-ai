@@ -28,9 +28,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class FirewallRequests {
 
   private static final Pattern OPEN =
-      Pattern.compile("open (?:(icmp)|([0-9]+(?:-[0-9]+)?)(?:/(tcp|udp))?)(?: (\\S+))?");
+      Pattern.compile("open (?:(icmp)|(\\d+(?:-\\d+)?)(?:/(tcp|udp))?)(?: (\\S+))?");
   private static final Pattern CLOSE =
-      Pattern.compile("close (?:(icmp)|([0-9]+(?:-[0-9]+)?)(?:/(tcp|udp))?)");
+      Pattern.compile("close (?:(icmp)|(\\d+(?:-\\d+)?)(?:/(tcp|udp))?)");
 
   private static final Logger LOG = LoggerFactory.getLogger(FirewallRequests.class);
 

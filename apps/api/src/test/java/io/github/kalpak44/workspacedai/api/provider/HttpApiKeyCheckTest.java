@@ -51,9 +51,11 @@ class HttpApiKeyCheckTest {
 
   @Test
   void neverReadsAProviderFailureAsARefusal() {
-    assertThatThrownBy(() -> check.accepts(url(500), "sk-or-1"))
+    var url2 = url(500);
+    assertThatThrownBy(() -> check.accepts(url2, "sk-or-1"))
         .isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> check.accepts(url(429), "sk-or-1"))
+    var url3 = url(429);
+    assertThatThrownBy(() -> check.accepts(url3, "sk-or-1"))
         .isInstanceOf(IllegalStateException.class);
   }
 

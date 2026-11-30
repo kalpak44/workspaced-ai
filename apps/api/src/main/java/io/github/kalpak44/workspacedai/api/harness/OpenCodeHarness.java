@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.harness;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceTerminal;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -24,12 +26,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -45,22 +47,48 @@ import tools.jackson.databind.node.ObjectNode;
 /** Talks only to the OpenCode V2 HTTP API. */
 @Component
 public class OpenCodeHarness implements Harness {
+  static final String DELETE_VALUE = "DELETE";
+  static final String CURSOR_QUERY = "&cursor=";
+  static final String ASCENDING_ORDER_QUERY = "&order=asc";
+  static final String CURSOR = "cursor";
+  static final String INPUT = "input";
+  static final String REASONING = "reasoning";
+  static final String COMPLETED = "completed";
+  static final String MODEL = "model";
+  static final String PROVIDER_ID = "providerID";
+  static final String MODEL_VALUE = "/model";
+  static final String RM_F = "rm -f -- ";
+  static final String FS_READ_PATH = String.join("/", "", "api", "fs", "read", "");
+  static final String MKDIR_COMMAND = "mkdir -p -- ";
+  static final String RUNNING = "running";
+  static final String ERROR_FIELD = "error";
+  static final String CONTENT = "content";
+  static final String MESSAGE_FIELD = "message";
+  static final String SESSION_PATH = String.join("/", "", "api", "session", "");
+  static final String API_PTY = "/api/pty/";
+  static final String CONTENT_TYPE = "Content-Type";
+  static final String COMMAND = "command";
+  static final String STATUS = "status";
+  static final String FORM_CREATED = "form.created";
+  static final String TITLE = "title";
+  static final String ASSISTANT_MESSAGE_ID = "assistantMessageID";
+  static final String ASSISTANT = "assistant";
 
-  private static final Logger LOG = LoggerFactory.getLogger(OpenCodeHarness.class);
-  private static final String USER = "opencode";
+  static final Logger LOG = LoggerFactory.getLogger(OpenCodeHarness.class);
+  static final String USER = "opencode";
   // What the agent hub knows this API by; it never reaches the VM.
-  private static final String CALLER_TOKEN = "X-Agent-Hub-Token";
-  private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
-  private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
-  private static final Duration SHELL_TIMEOUT = Duration.ofSeconds(30);
-  private static final Duration SHELL_POLL = Duration.ofMillis(200);
+  static final String CALLER_TOKEN = "X-Agent-Hub-Token";
+  static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+  static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+  static final Duration SHELL_TIMEOUT = Duration.ofSeconds(30);
+  static final Duration SHELL_POLL = Duration.ofMillis(200);
   // A file moves at the speed of the user's connection, not the harness's.
-  private static final Duration TRANSFER_TIMEOUT = Duration.ofMinutes(10);
-  private static final String CONFIG_DIRECTORY = HOME + "/.config/opencode";
-  private static final String MCP_CONFIG = "opencode.jsonc";
-  private static final String MARKDOWN = ".md";
-  private static final Pattern INSTRUCTION_NAME = Pattern.compile(INSTRUCTION_NAME_PATTERN);
-  private static final String EVENT_TYPES =
+  static final Duration TRANSFER_TIMEOUT = Duration.ofMinutes(10);
+  static final String CONFIG_DIRECTORY = HOME + "/.config/opencode";
+  static final String MCP_CONFIG = "opencode.jsonc";
+  static final String MARKDOWN = ".md";
+  static final Pattern INSTRUCTION_NAME = Pattern.compile(INSTRUCTION_NAME_PATTERN);
+  static final String EVENT_TYPES =
       String.join(
           ",",
           "session.renamed",
@@ -81,7 +109,7 @@ public class OpenCodeHarness implements Harness {
           "session.tool.progress",
           "session.tool.success",
           "session.tool.failed",
-          "form.created",
+          FORM_CREATED,
           "form.replied",
           "form.cancelled");
 
@@ -131,7 +159,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void removeOpenAiConnection(HarnessEndpoint endpoint, String id) {
-    call(endpoint, "DELETE", "/api/credential/" + encode(id), null);
+    call(endpoint, DELETE_VALUE, "/api/credential/" + encode(id), null);
   }
 
   @Override
@@ -153,11 +181,11 @@ public class OpenCodeHarness implements Harness {
     var result = new LinkedHashMap<String, HarnessSession>();
     String cursor = null;
     do {
-      var path = "/api/session?limit=100&parentID=null";
+      var path = String.join("/", "", "api", "session") + "?limit=100&parentID=null";
       if (cursor != null) {
-        path += "&cursor=" + encode(cursor);
+        path += CURSOR_QUERY + encode(cursor);
       } else {
-        path += "&order=asc";
+        path += ASCENDING_ORDER_QUERY;
       }
       var page = call(endpoint, "GET", path, null);
       var fresh = false;
@@ -170,13 +198,13 @@ public class OpenCodeHarness implements Harness {
                     id,
                     new HarnessSession(
                         id,
-                        text(session, "title"),
+                        text(session, TITLE),
                         text(session.path("location"), "directory"),
                         created == null ? Instant.now() : instant(created),
                         updated == null ? null : instant(updated)))
                 == null;
       }
-      cursor = fresh ? nullableText(page.path("cursor"), "next") : null;
+      cursor = fresh ? nullableText(page.path(CURSOR), "next") : null;
     } while (cursor != null);
     return List.copyOf(result.values());
   }
@@ -186,7 +214,7 @@ public class OpenCodeHarness implements Harness {
     var body = new LinkedHashMap<String, Object>();
     body.put("location", Map.of("directory", directory));
     if (title != null) {
-      body.put("title", title);
+      body.put(TITLE, title);
     }
     return text(call(endpoint, "POST", "/api/session", body).path("data"), "id");
   }
@@ -210,18 +238,17 @@ public class OpenCodeHarness implements Harness {
   @Override
   public String sessionAgent(HarnessEndpoint endpoint, String sessionId) {
     return text(
-        call(endpoint, "GET", "/api/session/" + encode(sessionId), null).path("data"), "agent");
+        call(endpoint, "GET", SESSION_PATH + encode(sessionId), null).path("data"), "agent");
   }
 
   @Override
   public void switchAgent(HarnessEndpoint endpoint, String sessionId, String agentId) {
-    call(
-        endpoint, "POST", "/api/session/" + encode(sessionId) + "/agent", Map.of("agent", agentId));
+    call(endpoint, "POST", SESSION_PATH + encode(sessionId) + "/agent", Map.of("agent", agentId));
   }
 
   @Override
   public void deleteSession(HarnessEndpoint endpoint, String directory, String sessionId) {
-    var response = send(request(endpoint, "/api/session/" + encode(sessionId)).DELETE());
+    var response = send(request(endpoint, SESSION_PATH + encode(sessionId)).DELETE());
     if (response.statusCode() != 404) {
       check(response);
     }
@@ -229,7 +256,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void createDirectory(HarnessEndpoint endpoint, String directory) {
-    shell(endpoint, "mkdir -p -- " + quote(directory));
+    shell(endpoint, MKDIR_COMMAND + quote(directory));
   }
 
   @Override
@@ -245,11 +272,11 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void uploadFile(HarnessEndpoint endpoint, String path, InputStream content, long length) {
-    shell(endpoint, "mkdir -p -- " + quote(Path.of(path).getParent().toString()));
+    shell(endpoint, MKDIR_COMMAND + quote(Path.of(path).getParent().toString()));
     var request =
         request(endpoint, "/api/experimental/fs/write?path=" + encode(path))
             .timeout(TRANSFER_TIMEOUT)
-            .header("Content-Type", "application/octet-stream")
+            .header(CONTENT_TYPE, "application/octet-stream")
             .POST(
                 BodyPublishers.fromPublisher(BodyPublishers.ofInputStream(() -> content), length));
     check(send(request));
@@ -263,7 +290,7 @@ public class OpenCodeHarness implements Harness {
             .map(segment -> encode(segment).replace("+", "%20"))
             .collect(Collectors.joining("/"));
     var request =
-        request(endpoint, withLocation("/api/fs/read/" + segments, directory))
+        request(endpoint, withLocation(FS_READ_PATH + segments, directory))
             .timeout(TRANSFER_TIMEOUT)
             .GET()
             .build();
@@ -288,7 +315,7 @@ public class OpenCodeHarness implements Harness {
     return Optional.of(new HarnessFile(response.body(), length));
   }
 
-  private static void close(InputStream stream) {
+  static void close(InputStream stream) {
     try {
       stream.close();
     } catch (IOException e) {
@@ -310,11 +337,11 @@ public class OpenCodeHarness implements Harness {
                 endpoint,
                 "POST",
                 withLocation("/api/shell", PROJECT_ROOT),
-                Map.of("command", command, "timeout", SHELL_TIMEOUT.toMillis()))
+                Map.of(COMMAND, command, "timeout", SHELL_TIMEOUT.toMillis()))
             .path("data");
     var id = text(info, "id");
     var deadline = Instant.now().plus(SHELL_TIMEOUT).plus(CONNECT_TIMEOUT);
-    while ("running".equals(text(info, "status"))) {
+    while (RUNNING.equals(text(info, STATUS))) {
       if (Instant.now().isAfter(deadline)) {
         throw new HarnessUnavailableException("the workspace did not finish: " + command);
       }
@@ -329,13 +356,13 @@ public class OpenCodeHarness implements Harness {
               .path("data");
     }
     var exit = number(info, "exit");
-    if (!"exited".equals(text(info, "status")) || exit == null) {
+    if (!"exited".equals(text(info, STATUS)) || exit == null) {
       throw new HarnessUnavailableException("the workspace could not run: " + command);
     }
     return exit.intValue();
   }
 
-  private static String quote(String value) {
+  static String quote(String value) {
     return "'" + value.replace("'", "'\\''") + "'";
   }
 
@@ -344,20 +371,18 @@ public class OpenCodeHarness implements Harness {
     var result = new ArrayList<ChatMessage>();
     String cursor = null;
     do {
-      var path = "/api/session/" + encode(sessionId) + "/message?limit=100";
+      var path = SESSION_PATH + encode(sessionId) + "/message?limit=100";
       if (cursor != null) {
-        path += "&cursor=" + encode(cursor);
+        path += CURSOR_QUERY + encode(cursor);
       } else {
-        path += "&order=asc";
+        path += ASCENDING_ORDER_QUERY;
       }
       var page = call(endpoint, "GET", path, null);
       for (var message : page.path("data")) {
         var mapped = message(message);
-        if (mapped != null) {
-          result.add(mapped);
-        }
+        if (mapped != null) result.add(mapped);
       }
-      cursor = nullableText(page.path("cursor"), "next");
+      cursor = nullableText(page.path(CURSOR), "next");
     } while (cursor != null);
     return result;
   }
@@ -366,45 +391,17 @@ public class OpenCodeHarness implements Harness {
   public List<UsageMessage> usageHistory(HarnessEndpoint endpoint, String sessionId) {
     var result = new ArrayList<UsageMessage>();
     String cursor = null;
-    var cursors = new java.util.HashSet<String>();
+    var cursors = new HashSet<String>();
     var deadline = Instant.now().plusSeconds(30);
     do {
       var path =
-          "/api/session/"
+          SESSION_PATH
               + encode(sessionId)
               + "/message?limit=100"
-              + (cursor == null ? "&order=asc" : "&cursor=" + encode(cursor));
+              + (cursor == null ? ASCENDING_ORDER_QUERY : CURSOR_QUERY + encode(cursor));
       var page = call(endpoint, "GET", path, null);
-      for (var message : page.path("data")) {
-        var tokens = message.path("tokens");
-        var values =
-            List.of(
-                tokens.path("input"),
-                tokens.path("output"),
-                tokens.path("reasoning"),
-                tokens.path("cache").path("read"),
-                tokens.path("cache").path("write"));
-        boolean valid =
-            values.stream()
-                .allMatch(v -> v.isIntegralNumber() && v.canConvertToLong() && v.asLong() >= 0);
-        var completed = message.path("time").path("completed");
-        result.add(
-            new UsageMessage(
-                text(message, "id"),
-                text(message, "type"),
-                text(message.path("model"), "providerID"),
-                text(message.path("model"), "id"),
-                completed.isNumber() && completed.asLong() >= 0 ? completed.asLong() : null,
-                valid
-                    ? new UsageMessage.Tokens(
-                        values.get(0).asLong(),
-                        values.get(1).asLong(),
-                        values.get(2).asLong(),
-                        values.get(3).asLong(),
-                        values.get(4).asLong())
-                    : null));
-      }
-      cursor = nullableText(page.path("cursor"), "next");
+      for (var message : page.path("data")) result.add(usageMessage(message));
+      cursor = nullableText(page.path(CURSOR), "next");
       if (cursor != null && (!cursors.add(cursor) || Instant.now().isAfter(deadline)))
         throw new HarnessUnavailableException(
             "Usage history pagination did not converge; collection deferred");
@@ -415,23 +412,23 @@ public class OpenCodeHarness implements Harness {
   @Override
   public boolean busy(HarnessEndpoint endpoint, String sessionId) {
     var time =
-        call(endpoint, "GET", "/api/session/" + encode(sessionId), null).path("data").path("time");
+        call(endpoint, "GET", SESSION_PATH + encode(sessionId), null).path("data").path("time");
     return time.hasNonNull("busy")
         && (!time.hasNonNull("idle") || time.path("busy").asLong() > time.path("idle").asLong());
   }
 
   @Override
   public Optional<String> title(HarnessEndpoint endpoint, String directory, String sessionId) {
-    var response = call(endpoint, "GET", "/api/session/" + encode(sessionId), null);
-    return Optional.ofNullable(text(response.path("data"), "title"));
+    var response = call(endpoint, "GET", SESSION_PATH + encode(sessionId), null);
+    return Optional.ofNullable(text(response.path("data"), TITLE));
   }
 
   @Override
   public List<AgentForm> forms(HarnessEndpoint endpoint, String sessionId) {
     var result = new ArrayList<AgentForm>();
     for (var form :
-        call(endpoint, "GET", "/api/session/" + encode(sessionId) + "/form", null).path("data")) {
-      result.add(new AgentForm(text(form, "id"), text(form, "title"), form.path("fields")));
+        call(endpoint, "GET", SESSION_PATH + encode(sessionId) + "/form", null).path("data")) {
+      result.add(new AgentForm(text(form, "id"), text(form, TITLE), form.path("fields")));
     }
     return result;
   }
@@ -442,7 +439,7 @@ public class OpenCodeHarness implements Harness {
     call(
         endpoint,
         "POST",
-        "/api/session/" + encode(sessionId) + "/form/" + encode(formId) + "/reply",
+        SESSION_PATH + encode(sessionId) + "/form/" + encode(formId) + "/reply",
         Map.of("answer", answer));
   }
 
@@ -456,14 +453,15 @@ public class OpenCodeHarness implements Harness {
     call(
         endpoint,
         "POST",
-        "/api/session/" + encode(sessionId) + "/model",
-        Map.of("model", Map.of("providerID", model.providerId(), "id", model.modelId())));
+        SESSION_PATH + encode(sessionId) + MODEL_VALUE,
+        Map.of(MODEL, Map.of(PROVIDER_ID, model.providerId(), "id", model.modelId())));
     replyForm(endpoint, sessionId, formId, answer);
   }
 
   @Override
   public void cancelForm(HarnessEndpoint endpoint, String sessionId, String formId) {
-    call(endpoint, "DELETE", "/api/session/" + encode(sessionId) + "/form/" + encode(formId), null);
+    call(
+        endpoint, DELETE_VALUE, SESSION_PATH + encode(sessionId) + "/form/" + encode(formId), null);
   }
 
   @Override
@@ -484,13 +482,13 @@ public class OpenCodeHarness implements Harness {
       call(
           endpoint,
           "POST",
-          "/api/session/" + encode(sessionId) + "/model",
-          Map.of("model", Map.of("providerID", model.providerId(), "id", model.modelId())));
+          SESSION_PATH + encode(sessionId) + MODEL_VALUE,
+          Map.of(MODEL, Map.of(PROVIDER_ID, model.providerId(), "id", model.modelId())));
     }
     call(
         endpoint,
         "POST",
-        "/api/session/" + encode(sessionId) + "/prompt",
+        SESSION_PATH + encode(sessionId) + "/prompt",
         inputId == null ? Map.of("text", text) : Map.of("text", text, "id", inputId));
   }
 
@@ -514,13 +512,13 @@ public class OpenCodeHarness implements Harness {
       String text,
       ModelRef model,
       String inputId) {
-    var path = "/api/session/" + encode(sessionId);
+    var path = SESSION_PATH + encode(sessionId);
     if (model != null) {
       call(
           endpoint,
           "POST",
-          path + "/model",
-          Map.of("model", Map.of("providerID", model.providerId(), "id", model.modelId())));
+          path + MODEL_VALUE,
+          Map.of(MODEL, Map.of(PROVIDER_ID, model.providerId(), "id", model.modelId())));
     }
     call(endpoint, "POST", path + "/revert/stage", Map.of("messageID", messageId, "files", false));
     call(endpoint, "POST", path + "/revert/commit", Map.of());
@@ -532,7 +530,7 @@ public class OpenCodeHarness implements Harness {
     var response = call(endpoint, "GET", withLocation("/api/model", PROJECT_ROOT), null);
     var models = new ArrayList<ModelOption>();
     for (var model : response.path("data")) {
-      if (!providerId.equals(text(model, "providerID"))
+      if (!providerId.equals(text(model, PROVIDER_ID))
           || !model.path("enabled").asBoolean(true)
           || !model.path("capabilities").path("tools").asBoolean(false)) {
         continue;
@@ -544,7 +542,7 @@ public class OpenCodeHarness implements Harness {
               text(model, "id"),
               text(model, "name"),
               longNumber(model.path("limit"), "context"),
-              number(cost, "input"),
+              number(cost, INPUT),
               number(cost, "output")));
     }
     models.sort(Comparator.comparing(ModelOption::name, String.CASE_INSENSITIVE_ORDER));
@@ -558,7 +556,7 @@ public class OpenCodeHarness implements Harness {
     var statuses = new TreeMap<String, String>();
     for (var server :
         call(endpoint, "GET", withLocation("/api/mcp", PROJECT_ROOT), null).path("data")) {
-      statuses.put(text(server, "name"), text(server.path("status"), "status"));
+      statuses.put(text(server, "name"), text(server.path(STATUS), STATUS));
     }
     return statuses;
   }
@@ -584,10 +582,10 @@ public class OpenCodeHarness implements Harness {
 
   static Map<String, Object> mcpConfig(McpServerConfig server) {
     return switch (server) {
-      case McpServerConfig.Remote remote ->
-          Map.of("type", "remote", "url", remote.url(), "headers", remote.headers());
-      case McpServerConfig.Local local ->
-          Map.of("type", "local", "command", local.command(), "environment", local.environment());
+      case McpServerConfig.Remote(var url, var headers) ->
+          Map.of("type", "remote", "url", url, "headers", headers);
+      case McpServerConfig.Local(var command, var environment) ->
+          Map.of("type", "local", COMMAND, command, "environment", environment);
     };
   }
 
@@ -603,7 +601,7 @@ public class OpenCodeHarness implements Harness {
     }
     call(
         endpoint,
-        "DELETE",
+        DELETE_VALUE,
         withLocation("/api/experimental/mcp/" + encode(name), PROJECT_ROOT),
         null);
   }
@@ -653,7 +651,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void deleteInstructions(HarnessEndpoint endpoint, String name) {
-    shell(endpoint, "rm -f -- " + quote(INSTRUCTIONS_DIRECTORY + "/" + instructionFile(name)));
+    shell(endpoint, RM_F + quote(INSTRUCTIONS_DIRECTORY + "/" + instructionFile(name)));
     reload(endpoint);
   }
 
@@ -674,7 +672,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void writeVariables(HarnessEndpoint endpoint, String content) {
-    shell(endpoint, "mkdir -p -- " + quote(Path.of(VARIABLES_FILE).getParent().toString()));
+    shell(endpoint, MKDIR_COMMAND + quote(Path.of(VARIABLES_FILE).getParent().toString()));
     writeFile(endpoint, VARIABLES_FILE, content);
   }
 
@@ -695,7 +693,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void deleteTask(HarnessEndpoint endpoint, String name) {
-    shell(endpoint, "rm -f -- " + quote(TASKS_DIRECTORY + "/" + instructionFile(name)));
+    shell(endpoint, RM_F + quote(TASKS_DIRECTORY + "/" + instructionFile(name)));
   }
 
   @Override
@@ -715,7 +713,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void deleteRecipeDraft(HarnessEndpoint endpoint, String name) {
-    shell(endpoint, "rm -f -- " + quote(RECIPES_DIRECTORY + "/" + instructionFile(name)));
+    shell(endpoint, RM_F + quote(RECIPES_DIRECTORY + "/" + instructionFile(name)));
   }
 
   private void writeMarkdown(
@@ -723,13 +721,13 @@ public class OpenCodeHarness implements Harness {
     var file = instructionFile(name);
     // A workspace from before the folder existed has none yet.
     if (!markdownFiles(endpoint, directory).contains(name)) {
-      shell(endpoint, "mkdir -p -- " + quote(directory));
+      shell(endpoint, MKDIR_COMMAND + quote(directory));
     }
     writeFile(endpoint, directory + "/" + file, content);
   }
 
   /** Refuses any name that is not a plain file name, so no other path can be reached. */
-  private static String instructionFile(String name) {
+  static String instructionFile(String name) {
     if (name == null || !INSTRUCTION_NAME.matcher(name).matches()) {
       throw new IllegalArgumentException("not an instruction or task file name: " + name);
     }
@@ -744,7 +742,7 @@ public class OpenCodeHarness implements Harness {
   @Override
   public void answerFirewallRequest(HarnessEndpoint endpoint, String result) {
     writeFile(endpoint, FIREWALL_DIRECTORY + "/result", result + "\n");
-    shell(endpoint, "rm -f -- " + quote(FIREWALL_DIRECTORY + "/request"));
+    shell(endpoint, RM_F + quote(FIREWALL_DIRECTORY + "/request"));
   }
 
   @Override
@@ -754,7 +752,7 @@ public class OpenCodeHarness implements Harness {
 
   /** The file's text, or empty when it does not exist. */
   private Optional<String> readFile(HarnessEndpoint endpoint, String directory, String name) {
-    var response = send(request(endpoint, withLocation("/api/fs/read/" + name, directory)).GET());
+    var response = send(request(endpoint, withLocation(FS_READ_PATH + name, directory)).GET());
     return response.statusCode() == 404 ? Optional.empty() : Optional.of(check(response).body());
   }
 
@@ -762,14 +760,14 @@ public class OpenCodeHarness implements Harness {
     check(
         send(
             request(endpoint, "/api/experimental/fs/write?path=" + encode(path))
-                .header("Content-Type", "application/octet-stream")
+                .header(CONTENT_TYPE, "application/octet-stream")
                 .POST(BodyPublishers.ofString(content))));
   }
 
   /** An object, empty while the file does not exist yet. */
   private ObjectNode readConfig(HarnessEndpoint endpoint) {
     var response =
-        send(request(endpoint, withLocation("/api/fs/read/" + MCP_CONFIG, CONFIG_DIRECTORY)).GET());
+        send(request(endpoint, withLocation(FS_READ_PATH + MCP_CONFIG, CONFIG_DIRECTORY)).GET());
     if (response.statusCode() == 404) {
       return json.createObjectNode();
     }
@@ -792,7 +790,7 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void abort(HarnessEndpoint endpoint, String directory, String sessionId) {
-    call(endpoint, "POST", "/api/session/" + encode(sessionId) + "/interrupt", Map.of());
+    call(endpoint, "POST", SESSION_PATH + encode(sessionId) + "/interrupt", Map.of());
   }
 
   @Override
@@ -837,7 +835,7 @@ public class OpenCodeHarness implements Harness {
   @Override
   public Optional<TerminalSession> terminalInfo(
       HarnessEndpoint endpoint, String directory, String id) {
-    var response = send(request(endpoint, withLocation("/api/pty/" + encode(id), directory)).GET());
+    var response = send(request(endpoint, withLocation(API_PTY + encode(id), directory)).GET());
     if (response.statusCode() == 404) {
       return Optional.empty();
     }
@@ -846,20 +844,19 @@ public class OpenCodeHarness implements Harness {
 
   @Override
   public void deleteTerminal(HarnessEndpoint endpoint, String directory, String id) {
-    var response =
-        send(request(endpoint, withLocation("/api/pty/" + encode(id), directory)).DELETE());
+    var response = send(request(endpoint, withLocation(API_PTY + encode(id), directory)).DELETE());
     if (response.statusCode() != 404) {
       check(response);
     }
   }
 
-  private static TerminalSession terminalSession(JsonNode node) {
+  static TerminalSession terminalSession(JsonNode node) {
     return new TerminalSession(
         text(node, "id"),
-        text(node, "title"),
-        text(node, "command"),
+        text(node, TITLE),
+        text(node, COMMAND),
         text(node, "cwd"),
-        text(node, "status"),
+        text(node, STATUS),
         node.path("pid").asLong(),
         node.path("exitCode").isNumber() ? node.path("exitCode").asInt() : null);
   }
@@ -872,15 +869,7 @@ public class OpenCodeHarness implements Harness {
                 endpoint,
                 "POST",
                 withLocation("/api/pty", directory),
-                Map.of(
-                    "command",
-                    "/bin/bash",
-                    "args",
-                    List.of("-l"),
-                    "cwd",
-                    directory,
-                    "title",
-                    title))
+                Map.of(COMMAND, "/bin/bash", "args", List.of("-l"), "cwd", directory, TITLE, title))
             .path("data");
     return terminalSession(created);
   }
@@ -897,15 +886,15 @@ public class OpenCodeHarness implements Harness {
             send(
                 request(
                         endpoint,
-                        withLocation("/api/pty/" + encode(ptyId) + "/connect-token", directory))
+                        withLocation(API_PTY + encode(ptyId) + "/connect-token", directory))
                     .header("x-opencode-ticket", "1")
-                    .header("Content-Type", "application/json")
+                    .header(CONTENT_TYPE, "application/json")
                     .POST(BodyPublishers.ofString("{}"))));
     var ticket = text(json.readTree(tokenResponse.body()).path("data"), "ticket");
     var socketUri =
         websocket(
             endpoint.baseUrl(),
-            withLocation("/api/pty/" + encode(ptyId) + "/connect", directory)
+            withLocation(API_PTY + encode(ptyId) + "/connect", directory)
                 + "&ticket="
                 + encode(ticket));
     var closed = new AtomicBoolean();
@@ -913,7 +902,10 @@ public class OpenCodeHarness implements Harness {
     try {
       var builder = http.newWebSocketBuilder().connectTimeout(CONNECT_TIMEOUT);
       callerToken(endpoint).ifPresent(token -> builder.header(CALLER_TOKEN, token));
-      socket = builder.buildAsync(socketUri, new TerminalListener(output, closed, onExit)).join();
+      socket =
+          builder
+              .buildAsync(socketUri, new OpenCodeHarnessTerminalListener(output, closed, onExit))
+              .join();
     } catch (RuntimeException error) {
       throw new HarnessUnavailableException("could not connect to the terminal", error);
     }
@@ -928,7 +920,7 @@ public class OpenCodeHarness implements Harness {
         call(
             endpoint,
             "PUT",
-            withLocation("/api/pty/" + encode(ptyId), directory),
+            withLocation(API_PTY + encode(ptyId), directory),
             Map.of("size", Map.of("cols", columns, "rows", rows)));
       }
 
@@ -955,27 +947,7 @@ public class OpenCodeHarness implements Harness {
     var reader =
         Thread.ofVirtual()
             .name("opencode-v2-events")
-            .start(
-                () -> {
-                  try {
-                    var response = http.send(request, BodyHandlers.ofInputStream());
-                    body.set(response.body());
-                    if (response.statusCode() / 100 != 2) {
-                      throw new IOException("event stream answered " + response.statusCode());
-                    }
-                    read(response.body(), onEvent, closed);
-                  } catch (IOException e) {
-                    if (!closed.get()) {
-                      LOG.info("OpenCode V2 event stream ended: {}", e.getMessage());
-                    }
-                  } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                  } finally {
-                    if (!closed.get()) {
-                      onEnd.run();
-                    }
-                  }
-                });
+            .start(() -> readEvents(request, body, onEvent, closed, onEnd));
     return () -> {
       if (closed.compareAndSet(false, true)) {
         var stream = body.get();
@@ -1009,42 +981,42 @@ public class OpenCodeHarness implements Harness {
   static List<HarnessEventEnvelope> events(JsonNode event, Map<String, ChatPart> tools) {
     var type = text(event, "type");
     var data = event.path("data");
-    var sessionId = text("form.created".equals(type) ? data.path("form") : data, "sessionID");
+    var sessionId = text(FORM_CREATED.equals(type) ? data.path("form") : data, "sessionID");
     if (type == null || sessionId == null) {
       return List.of();
     }
     var result = new ArrayList<HarnessEvent>();
     switch (type) {
-      case "form.created", "form.replied", "form.cancelled" -> result.add(new HarnessEvent.Forms());
-      case "session.renamed" -> result.add(new HarnessEvent.Title(text(data, "title")));
+      case FORM_CREATED, "form.replied", "form.cancelled" -> result.add(new HarnessEvent.Forms());
+      case "session.renamed" -> result.add(new HarnessEvent.Title(text(data, TITLE)));
       case "session.inbox.delivered", "session.revert.committed" ->
           result.add(new HarnessEvent.Refresh());
       case "session.execution.started" -> result.add(new HarnessEvent.Status(true));
       case "session.execution.succeeded", "session.execution.interrupted" ->
           result.add(new HarnessEvent.Status(false));
       case "session.execution.failed" -> {
-        result.add(new HarnessEvent.Error(error(data.path("error"))));
+        result.add(new HarnessEvent.Error(error(data.path(ERROR_FIELD))));
         result.add(new HarnessEvent.Status(false));
       }
       case "session.text.started", "session.reasoning.started" -> {
-        var messageId = text(data, "assistantMessageID");
-        var partType = type.contains("reasoning") ? "reasoning" : "text";
-        result.add(new HarnessEvent.Message(messageId, "assistant"));
+        var messageId = text(data, ASSISTANT_MESSAGE_ID);
+        var partType = partType(type);
+        result.add(new HarnessEvent.Message(messageId, ASSISTANT));
         result.add(
             new HarnessEvent.Part(
                 messageId, new ChatPart(partId(partType, data), partType, "", null, null)));
       }
       case "session.text.delta", "session.reasoning.delta" -> {
-        var partType = type.contains("reasoning") ? "reasoning" : "text";
+        var partType = partType(type);
         result.add(
             new HarnessEvent.Delta(
-                text(data, "assistantMessageID"), partId(partType, data), text(data, "delta")));
+                text(data, ASSISTANT_MESSAGE_ID), partId(partType, data), text(data, "delta")));
       }
       case "session.text.ended", "session.reasoning.ended" -> {
-        var partType = type.contains("reasoning") ? "reasoning" : "text";
+        var partType = partType(type);
         result.add(
             new HarnessEvent.Part(
-                text(data, "assistantMessageID"),
+                text(data, ASSISTANT_MESSAGE_ID),
                 new ChatPart(partId(partType, data), partType, text(data, "text"), null, null)));
       }
       case "session.tool.input.started" -> {
@@ -1052,21 +1024,21 @@ public class OpenCodeHarness implements Harness {
         var name = text(data, "name");
         var part = new ChatPart(id, "tool", name, name, "pending");
         tools.put(id, part);
-        result.add(new HarnessEvent.Part(text(data, "assistantMessageID"), part));
+        result.add(new HarnessEvent.Part(text(data, ASSISTANT_MESSAGE_ID), part));
       }
       case "session.tool.called", "session.tool.progress" -> {
         var id = text(data, "id");
-        var input = data.path("input").isObject() ? data.path("input") : null;
-        var part = tool(tools.get(id), id).with("running", input, null);
+        var input = data.path(INPUT).isObject() ? data.path(INPUT) : null;
+        var part = tool(tools.get(id), id).with(RUNNING, input, null);
         tools.put(id, part);
-        result.add(new HarnessEvent.Part(text(data, "assistantMessageID"), part));
+        result.add(new HarnessEvent.Part(text(data, ASSISTANT_MESSAGE_ID), part));
       }
       case "session.tool.success", "session.tool.failed" -> {
         var id = text(data, "id");
         var failed = type.endsWith("failed");
-        var output = output(data.path("content"), failed ? data.path("error") : null);
-        var part = tool(tools.remove(id), id).with(failed ? "error" : "completed", null, output);
-        result.add(new HarnessEvent.Part(text(data, "assistantMessageID"), part));
+        var output = output(data.path(CONTENT), failed ? data.path(ERROR_FIELD) : null);
+        var part = tool(tools.remove(id), id).with(failed ? ERROR_FIELD : COMPLETED, null, output);
+        result.add(new HarnessEvent.Part(text(data, ASSISTANT_MESSAGE_ID), part));
       }
       default -> {
         return List.of();
@@ -1084,23 +1056,23 @@ public class OpenCodeHarness implements Harness {
           "user",
           List.of(new ChatPart(id + ":text", "text", text(message, "text"), null, null)));
     }
-    if (!"assistant".equals(type)) {
+    if (!ASSISTANT.equals(type)) {
       return null;
     }
     var parts = new ArrayList<ChatPart>();
     var ordinal = 0;
-    for (var content : message.path("content")) {
+    for (var content : message.path(CONTENT)) {
       var mapped = part(id, ordinal++, content);
       if (mapped != null) {
         parts.add(mapped);
       }
     }
-    return new ChatMessage(id, "assistant", parts);
+    return new ChatMessage(id, ASSISTANT, parts);
   }
 
-  private static ChatPart part(String messageId, int ordinal, JsonNode content) {
+  static ChatPart part(String messageId, int ordinal, JsonNode content) {
     var type = text(content, "type");
-    if ("text".equals(type) || "reasoning".equals(type)) {
+    if ("text".equals(type) || REASONING.equals(type)) {
       return new ChatPart(
           messageId + ":" + type + ":" + ordinal, type, text(content, "text"), null, null);
     }
@@ -1109,29 +1081,27 @@ public class OpenCodeHarness implements Harness {
     }
     var name = text(content, "name");
     var state = content.path("state");
-    var status = text(state, "status");
+    var status = text(state, STATUS);
     if ("streaming".equals(status)) {
       status = "pending";
     }
-    var input = state.path("input").isObject() ? state.path("input") : null;
-    var finished = "completed".equals(status) || "error".equals(status);
-    var output =
-        finished
-            ? output(state.path("content"), "error".equals(status) ? state.path("error") : null)
-            : null;
+    var input = state.path(INPUT).isObject() ? state.path(INPUT) : null;
+    var finished = COMPLETED.equals(status) || ERROR_FIELD.equals(status);
+    var error = ERROR_FIELD.equals(status) ? state.path(ERROR_FIELD) : null;
+    var output = finished ? output(state.path(CONTENT), error) : null;
     return new ChatPart(text(content, "id"), "tool", name, name, status, input, output);
   }
 
   /** A tool part this stream has not seen start, as when it was opened mid-call. */
-  private static ChatPart tool(ChatPart known, String id) {
-    return known != null ? known : new ChatPart(id, "tool", null, null, "running");
+  static ChatPart tool(ChatPart known, String id) {
+    return known != null ? known : new ChatPart(id, "tool", null, null, RUNNING);
   }
 
   /**
    * The text a tool returned, then the error it failed with, if any; files it returned are left
    * out. Cut to {@link ChatPart#MAX_OUTPUT} characters, keeping the end, where errors usually are.
    */
-  private static String output(JsonNode content, JsonNode error) {
+  static String output(JsonNode content, JsonNode error) {
     var output = new StringBuilder();
     for (var item : content) {
       var text = text(item, "text");
@@ -1139,8 +1109,8 @@ public class OpenCodeHarness implements Harness {
         output.append(output.isEmpty() ? "" : "\n").append(text);
       }
     }
-    if (error != null && text(error, "message") != null) {
-      output.append(output.isEmpty() ? "" : "\n").append(text(error, "message"));
+    if (error != null && text(error, MESSAGE_FIELD) != null) {
+      output.append(output.isEmpty() ? "" : "\n").append(text(error, MESSAGE_FIELD));
     }
     if (output.length() > ChatPart.MAX_OUTPUT) {
       return "…" + output.substring(output.length() - ChatPart.MAX_OUTPUT + 1);
@@ -1148,8 +1118,8 @@ public class OpenCodeHarness implements Harness {
     return output.toString();
   }
 
-  private static String partId(String type, JsonNode data) {
-    return text(data, "assistantMessageID") + ":" + type + ":" + data.path("ordinal").asInt();
+  static String partId(String type, JsonNode data) {
+    return text(data, ASSISTANT_MESSAGE_ID) + ":" + type + ":" + data.path("ordinal").asInt();
   }
 
   private JsonNode call(HarnessEndpoint endpoint, String method, String path, Object body) {
@@ -1161,7 +1131,7 @@ public class OpenCodeHarness implements Harness {
         check(
             send(
                 request(endpoint, path)
-                    .header("Content-Type", "application/json")
+                    .header(CONTENT_TYPE, "application/json")
                     .method(method, publisher)));
     return response.body() == null || response.body().isBlank()
         ? json.nullNode()
@@ -1183,7 +1153,7 @@ public class OpenCodeHarness implements Harness {
   }
 
   // Absent outside a cluster, where the hub refuses the call and says so.
-  private static Optional<String> callerToken(HarnessEndpoint endpoint) {
+  static Optional<String> callerToken(HarnessEndpoint endpoint) {
     if (endpoint.callerToken() == null) {
       return Optional.empty();
     }
@@ -1205,118 +1175,116 @@ public class OpenCodeHarness implements Harness {
     }
   }
 
-  private static HttpResponse<String> check(HttpResponse<String> response) {
+  static HttpResponse<String> check(HttpResponse<String> response) {
     if (response.statusCode() / 100 != 2) {
       throw new HarnessUnavailableException("OpenCode V2 answered " + response.statusCode());
     }
     return response;
   }
 
-  private static String withLocation(String path, String directory) {
+  static String withLocation(String path, String directory) {
     return path + (path.contains("?") ? "&" : "?") + "location%5Bdirectory%5D=" + encode(directory);
   }
 
-  private static String encode(String value) {
+  static String encode(String value) {
     return URLEncoder.encode(value, StandardCharsets.UTF_8);
   }
 
   // Keeps the base's own path, which is the tunnel's prefix for a harness on a VM.
   static URI websocket(URI base, String path) {
     var scheme = "https".equals(base.getScheme()) ? "wss" : "ws";
-    var prefix = base.getRawPath() == null ? "" : base.getRawPath().replaceAll("/+$", "");
+    var prefix = base.getRawPath() == null ? "" : withoutTrailingSlashes(base.getRawPath());
     return URI.create(scheme + "://" + base.getAuthority() + prefix + path);
   }
 
-  private static Instant instant(Number millis) {
+  static Instant instant(Number millis) {
     return Instant.ofEpochMilli(millis.longValue());
   }
 
-  private static Long longNumber(JsonNode node, String field) {
+  static Long longNumber(JsonNode node, String field) {
     var value = node.get(field);
     return value == null || !value.isNumber() ? null : value.asLong();
   }
 
-  private static Double number(JsonNode node, String field) {
+  static Double number(JsonNode node, String field) {
     var value = node.get(field);
     return value == null || !value.isNumber() ? null : value.asDouble();
   }
 
-  private static String nullableText(JsonNode node, String field) {
+  static String nullableText(JsonNode node, String field) {
     var value = node.get(field);
     return value == null || value.isNull() ? null : value.asString();
   }
 
-  private static String text(JsonNode node, String field) {
+  static String text(JsonNode node, String field) {
     return nullableText(node, field);
   }
 
-  private static String error(JsonNode error) {
-    var message = text(error, "message");
+  static String error(JsonNode error) {
+    var message = text(error, MESSAGE_FIELD);
     if (message == null) {
-      message = text(error.path("data"), "message");
+      message = text(error.path("data"), MESSAGE_FIELD);
     }
     return message == null ? "The reply failed" : message;
   }
 
-  private static final class TerminalListener implements WebSocket.Listener {
-    private final OutputStream output;
-    private final AtomicBoolean closed;
-    private final Runnable onExit;
+  private static UsageMessage usageMessage(JsonNode message) {
 
-    private TerminalListener(OutputStream output, AtomicBoolean closed, Runnable onExit) {
-      this.output = output;
-      this.closed = closed;
-      this.onExit = onExit;
-    }
+    var tokens = message.path("tokens");
+    var values =
+        List.of(
+            tokens.path(INPUT),
+            tokens.path("output"),
+            tokens.path(REASONING),
+            tokens.path("cache").path("read"),
+            tokens.path("cache").path("write"));
+    boolean valid =
+        values.stream()
+            .allMatch(v -> v.isIntegralNumber() && v.canConvertToLong() && v.asLong() >= 0);
+    var completed = message.path("time").path(COMPLETED);
+    return new UsageMessage(
+        text(message, "id"),
+        text(message, "type"),
+        text(message.path(MODEL), PROVIDER_ID),
+        text(message.path(MODEL), "id"),
+        completed.isNumber() && completed.asLong() >= 0 ? completed.asLong() : null,
+        valid
+            ? new UsageMessage.Tokens(
+                values.get(0).asLong(),
+                values.get(1).asLong(),
+                values.get(2).asLong(),
+                values.get(3).asLong(),
+                values.get(4).asLong())
+            : null);
+  }
 
-    @Override
-    public void onOpen(WebSocket webSocket) {
-      webSocket.request(1);
-    }
+  private static String partType(String eventType) {
+    return eventType.contains(REASONING) ? REASONING : "text";
+  }
 
-    @Override
-    public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-      write(data.toString().getBytes(StandardCharsets.UTF_8));
-      webSocket.request(1);
-      return null;
-    }
+  private void readEvents(
+      HttpRequest request,
+      AtomicReference<InputStream> body,
+      Consumer<HarnessEventEnvelope> onEvent,
+      AtomicBoolean closed,
+      Runnable onEnd) {
 
-    @Override
-    public CompletionStage<?> onBinary(WebSocket webSocket, ByteBuffer data, boolean last) {
-      var bytes = new byte[data.remaining()];
-      data.get(bytes);
-      if (bytes.length == 0 || bytes[0] != 0) {
-        write(bytes);
+    try {
+      var response = http.send(request, BodyHandlers.ofInputStream());
+      body.set(response.body());
+      if (response.statusCode() / 100 != 2) {
+        throw new IOException("event stream answered " + response.statusCode());
       }
-      webSocket.request(1);
-      return null;
-    }
-
-    @Override
-    public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-      exited();
-      return null;
-    }
-
-    @Override
-    public void onError(WebSocket webSocket, Throwable error) {
-      exited();
-    }
-
-    private void write(byte[] bytes) {
-      try {
-        synchronized (output) {
-          output.write(bytes);
-          output.flush();
-        }
-      } catch (IOException e) {
-        throw new HarnessUnavailableException("could not relay terminal output", e);
+      read(response.body(), onEvent, closed);
+    } catch (IOException e) {
+      if (!closed.get()) {
+        LOG.info("OpenCode V2 event stream ended: {}", e.getMessage());
       }
-    }
-
-    private void exited() {
-      if (closed.compareAndSet(false, true)) {
-        onExit.run();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    } finally {
+      if (!closed.get()) {
+        onEnd.run();
       }
     }
   }

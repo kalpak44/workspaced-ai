@@ -76,15 +76,18 @@ class HttpOpenRouterMetricsTest {
   @Test
   void distinguishesRejectedKeysAndRateLimitingFromProviderFailures() {
     status = 401;
-    assertThatThrownBy(() -> client.read(url(), "key")).isInstanceOf(ApiKeyRejectedException.class);
+    var url2 = url();
+    assertThatThrownBy(() -> client.read(url2, "key")).isInstanceOf(ApiKeyRejectedException.class);
     status = 429;
-    assertThatThrownBy(() -> client.read(url(), "key"))
+    var url3 = url();
+    assertThatThrownBy(() -> client.read(url3, "key"))
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             e -> assertThat(e.getStatusCode().value()).isEqualTo(429));
     status = 500;
     body = "private-key";
-    assertThatThrownBy(() -> client.read(url(), "key"))
+    var url4 = url();
+    assertThatThrownBy(() -> client.read(url4, "key"))
         .isInstanceOf(ProviderUnreachableException.class)
         .hasMessageNotContaining("private-key");
   }
@@ -92,11 +95,13 @@ class HttpOpenRouterMetricsTest {
   @Test
   void sanitizesMalformedProviderResponses() {
     body = "not json private-key";
-    assertThatThrownBy(() -> client.read(url(), "key"))
+    var url5 = url();
+    assertThatThrownBy(() -> client.read(url5, "key"))
         .isInstanceOf(ProviderUnreachableException.class)
         .hasMessageNotContaining("private-key");
     body = "{}";
-    assertThatThrownBy(() -> client.read(url(), "key"))
+    var url6 = url();
+    assertThatThrownBy(() -> client.read(url6, "key"))
         .isInstanceOf(ProviderUnreachableException.class);
   }
 }

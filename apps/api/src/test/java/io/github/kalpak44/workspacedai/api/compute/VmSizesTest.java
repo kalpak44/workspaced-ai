@@ -119,7 +119,7 @@ class VmSizesTest {
     var name = "vera-" + UUID.randomUUID();
     users.save(TestUsers.newUser(name));
 
-    var admin = JSON.readTree(list(TestUsers.bearer(port)).body()).get(0);
+    var admin = JSON.readTree(list(TestUsers.adminBearer()).body()).get(0);
     assertThat(admin.get("monthlyNet").decimalValue()).isEqualByComparingTo("5.49");
     assertThat(admin.get("monthlyGross").decimalValue()).isEqualByComparingTo("6.59");
 
@@ -141,7 +141,7 @@ class VmSizesTest {
   }
 
   private HttpResponse<String> list() throws Exception {
-    return list(TestUsers.bearer(port));
+    return list(TestUsers.adminBearer());
   }
 
   private HttpResponse<String> list(String authorization) throws Exception {

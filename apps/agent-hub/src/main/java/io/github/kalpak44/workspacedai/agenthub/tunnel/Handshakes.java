@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.agenthub.tunnel;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.websocket.Session;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -37,7 +38,7 @@ final class Handshakes {
     }
   }
 
-  static jakarta.servlet.http.HttpServletRequest servlet(ServerHttpRequest request) {
+  static HttpServletRequest servlet(ServerHttpRequest request) {
     return ((ServletServerHttpRequest) request).getServletRequest();
   }
 

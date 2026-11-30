@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.domain;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -61,7 +63,7 @@ public class DomainConnectSigner {
         .append("&state=")
         .append(encode(state));
     // The signature covers the query as sent, every value already encoded, sig and key aside.
-    return provider.syncUrl().replaceAll("/+$", "")
+    return withoutTrailingSlashes(provider.syncUrl())
         + "/v2/domainTemplates/providers/"
         + properties.providerId()
         + "/services/"

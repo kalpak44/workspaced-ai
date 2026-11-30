@@ -42,7 +42,7 @@ class Ledger {
     if (entries.existsByKindAndReference(kind, reference)) {
       return false;
     }
-    var account = account(user);
+    var account = lockedAccount(user);
     entries.save(new LedgerEntryEntity(user, micros, kind, reference));
     account.add(micros);
     return true;
@@ -51,6 +51,10 @@ class Ledger {
   /** The user's account, locked to the end of the transaction and created on first use. */
   @Transactional(propagation = Propagation.MANDATORY)
   public BillingAccountEntity account(UUID user) {
+    return lockedAccount(user);
+  }
+
+  private BillingAccountEntity lockedAccount(UUID user) {
     return accounts
         .findLockedByUserId(user)
         .orElseGet(

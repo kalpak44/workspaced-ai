@@ -36,8 +36,14 @@ class MailLayoutTest {
   void endsThePlainTextWithTheFooter() {
     assertThat(layout.text("Hi\n\n", "Replies are not read."))
         .isEqualTo(
-            "Hi\n\n-- \nReplies are not read.\nworkspaced-ai · https://workspaced.online\n"
-                + "Support: https://workspaced.online/support\n");
+            """
+        Hi
+
+        --\s
+        Replies are not read.
+        workspaced-ai · https://workspaced.online
+        Support: https://workspaced.online/support
+        """);
     assertThat(layout.text("Hi", " ")).startsWith("Hi\n\n-- \nworkspaced-ai");
   }
 

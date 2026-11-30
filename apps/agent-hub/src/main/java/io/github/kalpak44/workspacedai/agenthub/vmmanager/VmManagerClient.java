@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.agenthub.vmmanager;
 
 import java.util.UUID;
+import tools.jackson.databind.JsonNode;
 
 /** The VM manager as this app uses it: what a VM's agent reports about itself, and asks for. */
 public interface VmManagerClient {
@@ -23,16 +24,12 @@ public interface VmManagerClient {
    */
   Heartbeat heartbeat(UUID vmId, VmMemory memory);
 
-  default Heartbeat heartbeat(
-      UUID vmId, VmMemory memory, tools.jackson.databind.JsonNode supervisor) {
+  default Heartbeat heartbeat(UUID vmId, VmMemory memory, JsonNode supervisor) {
     return heartbeat(vmId, memory);
   }
 
   default Heartbeat heartbeat(
-      UUID vmId,
-      VmMemory memory,
-      tools.jackson.databind.JsonNode supervisor,
-      tools.jackson.databind.JsonNode firewallReport) {
+      UUID vmId, VmMemory memory, JsonNode supervisor, JsonNode firewallReport) {
     return heartbeat(vmId, memory, supervisor);
   }
 

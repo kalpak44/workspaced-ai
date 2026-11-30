@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.api.workspace;
 
+import io.github.kalpak44.workspacedai.api.auth.AiConnectorService;
 import io.github.kalpak44.workspacedai.api.auth.CurrentUser;
 import io.github.kalpak44.workspacedai.api.provider.ModelProvider;
 import java.util.List;
@@ -17,12 +18,10 @@ public class WorkspaceController implements WorkspaceApi {
 
   private final WorkspaceService service;
   private final WorkspaceEvents events;
-  private final io.github.kalpak44.workspacedai.api.auth.AiConnectorService connectors;
+  private final AiConnectorService connectors;
 
   public WorkspaceController(
-      WorkspaceService service,
-      WorkspaceEvents events,
-      io.github.kalpak44.workspacedai.api.auth.AiConnectorService connectors) {
+      WorkspaceService service, WorkspaceEvents events, AiConnectorService connectors) {
     this.service = service;
     this.events = events;
     this.connectors = connectors;
@@ -64,29 +63,7 @@ public class WorkspaceController implements WorkspaceApi {
           HttpStatus.BAD_REQUEST,
           "ChatGPT setup requires OpenAI without an API key or saved connector, on a paid workspace");
     }
-    var workspace =
-        Boolean.TRUE.equals(request.useChatGptPlan())
-            ? service.createChatGpt(
-                CurrentUser.id(),
-                request.trimmedName(),
-                request.serverTypeOrNull(),
-                request.timeZoneOrUtc())
-            : apiKey == null
-                ? service.createDraft(
-                    CurrentUser.id(),
-                    request.trimmedName(),
-                    provider,
-                    request.serverTypeOrNull(),
-                    request.timeZoneOrUtc(),
-                    request.wantsDemo())
-                : service.create(
-                    CurrentUser.id(),
-                    request.trimmedName(),
-                    provider,
-                    apiKey,
-                    request.serverTypeOrNull(),
-                    request.timeZoneOrUtc(),
-                    request.wantsDemo());
+    var workspace = createWorkspace(request, apiKey, provider);
     if (request.connectorId() != null) connectors.remember(workspace.id(), request.connectorId());
     var location =
         ServletUriComponentsBuilder.fromCurrentRequest()
@@ -169,5 +146,33 @@ public class WorkspaceController implements WorkspaceApi {
 
   private static ResponseStatusException notFound(UUID id) {
     return new ResponseStatusException(HttpStatus.NOT_FOUND, "no workspace " + id);
+  }
+
+  private Workspace createWorkspace(
+      CreateWorkspaceRequest request, String apiKey, ModelProvider provider) {
+    if (Boolean.TRUE.equals(request.useChatGptPlan())) {
+      return service.createChatGpt(
+          CurrentUser.id(),
+          request.trimmedName(),
+          request.serverTypeOrNull(),
+          request.timeZoneOrUtc());
+    }
+    if (apiKey == null) {
+      return service.createDraft(
+          CurrentUser.id(),
+          request.trimmedName(),
+          provider,
+          request.serverTypeOrNull(),
+          request.timeZoneOrUtc(),
+          request.wantsDemo());
+    }
+    return service.create(
+        CurrentUser.id(),
+        request.trimmedName(),
+        provider,
+        apiKey,
+        request.serverTypeOrNull(),
+        request.timeZoneOrUtc(),
+        request.wantsDemo());
   }
 }

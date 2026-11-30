@@ -48,7 +48,8 @@ class HttpAgentHubTest {
     requests.add(
         exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath() + " " + body);
     var post = exchange.getRequestMethod().equals("POST");
-    var code = status != 0 ? status : post ? 201 : 204;
+    var successCode = post ? 201 : 204;
+    var code = status == 0 ? successCode : status;
     var bytes =
         (post ? "{\"token\":\"t0k3n\",\"expiresAt\":\"2026-11-14T10:30:00Z\"}" : "")
             .getBytes(StandardCharsets.UTF_8);
@@ -134,8 +135,9 @@ class HttpAgentHubTest {
   @Test
   void reportsAHubItCannotReach() {
     var hub = hub(URI.create("http://localhost:1/api/v1"));
+    var unknownId = UUID.randomUUID();
 
-    assertThatThrownBy(() -> hub.bootstrap(UUID.randomUUID()))
+    assertThatThrownBy(() -> hub.bootstrap(unknownId))
         .isInstanceOf(AgentHubException.class)
         .hasMessageContaining("could not reach");
   }

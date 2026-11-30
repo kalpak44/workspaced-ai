@@ -4,9 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Address;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.InlineImage;
-import io.github.kalpak44.workspacedai.api.mail.Mailer.Mail;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -23,15 +20,15 @@ import tools.jackson.databind.json.JsonMapper;
 class MailjetMailerTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
-  private static final Mail MAIL =
-      new Mail(
-          new Address("support@workspaced.online", "workspaced support"),
-          List.of(Address.of("ada@example.com")),
-          Address.of("sales@workspaced.online"),
+  private static final MailerMail MAIL =
+      new MailerMail(
+          new MailerAddress("support@workspaced.online", "workspaced support"),
+          List.of(MailerAddress.of("ada@example.com")),
+          MailerAddress.of("sales@workspaced.online"),
           "Hello",
           "Hi **Ada**",
           "<p>Hi <strong>Ada</strong></p>",
-          List.of(new InlineImage("logo", "image/png", "logo.png", new byte[] {1, 2, 3})));
+          List.of(new MailerInlineImage("logo", "image/png", "logo.png", new byte[] {1, 2, 3})));
 
   final List<String> bodies = new CopyOnWriteArrayList<>();
   final List<String> authorizations = new CopyOnWriteArrayList<>();
@@ -97,7 +94,9 @@ class MailjetMailerTest {
     status = 200;
     answer = "{\"Messages\":[{\"Status\":\"success\",\"To\":[{\"MessageID\":1}]}]}";
     mailer("public")
-        .send(new Mail(MAIL.from(), MAIL.to(), null, MAIL.subject(), MAIL.text(), null, List.of()));
+        .send(
+            new MailerMail(
+                MAIL.from(), MAIL.to(), null, MAIL.subject(), MAIL.text(), null, List.of()));
     var message = JSON.readTree(bodies.getFirst()).get("Messages").get(0);
     assertThat(message.has("HTMLPart")).isFalse();
     assertThat(message.has("ReplyTo")).isFalse();
@@ -110,7 +109,8 @@ class MailjetMailerTest {
     answer =
         "{\"Messages\":[{\"Status\":\"error\",\"Errors\":[{\"ErrorMessage\":"
             + "\"The sender is not verified\"}]}]}";
-    assertThatThrownBy(() -> mailer("public").send(MAIL))
+    var mailer2 = mailer("public");
+    assertThatThrownBy(() -> mailer2.send(MAIL))
         .isInstanceOf(MailFailedException.class)
         .hasMessageContaining("The sender is not verified");
   }
@@ -119,7 +119,8 @@ class MailjetMailerTest {
   void givesMailjetsReasonForARefusedKey() {
     status = 401;
     answer = "{\"ErrorMessage\":\"API key authentication/authorization failure\"}";
-    assertThatThrownBy(() -> mailer("public").send(MAIL))
+    var mailer3 = mailer("public");
+    assertThatThrownBy(() -> mailer3.send(MAIL))
         .isInstanceOf(MailFailedException.class)
         .hasMessageContaining("authorization failure");
   }
@@ -128,13 +129,14 @@ class MailjetMailerTest {
   void isUnavailableWhileMailjetIsDown() {
     status = 503;
     answer = "";
-    assertThatThrownBy(() -> mailer("public").send(MAIL))
-        .isInstanceOf(MailUnavailableException.class);
+    var mailer4 = mailer("public");
+    assertThatThrownBy(() -> mailer4.send(MAIL)).isInstanceOf(MailUnavailableException.class);
   }
 
   @Test
   void sendsNothingWithoutAnAccount() {
-    assertThatThrownBy(() -> mailer("").send(MAIL)).isInstanceOf(MailUnavailableException.class);
+    var mailer5 = mailer("");
+    assertThatThrownBy(() -> mailer5.send(MAIL)).isInstanceOf(MailUnavailableException.class);
     assertThat(bodies).isEmpty();
   }
 }

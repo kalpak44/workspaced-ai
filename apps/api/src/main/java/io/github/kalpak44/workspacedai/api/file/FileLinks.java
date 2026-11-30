@@ -14,6 +14,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -25,12 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
 public class FileLinks {
 
   static final Duration TTL = Duration.ofMinutes(15);
-  private static final String ALGORITHM = "HmacSHA256";
-  private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
-  private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
-
-  /** What a token names; the session must still exist when it is used. */
-  record Grant(UUID workspaceId, UUID sessionId, String path, Instant expiresAt) {}
+  static final String ALGORITHM = "HmacSHA256";
+  static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
+  static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
   private final SecretKeySpec key;
   private final JsonMapper json;
@@ -51,7 +49,7 @@ public class FileLinks {
   String sign(UUID workspaceId, UUID sessionId, String path, Instant expiresAt) {
     var payload =
         ENCODER.encodeToString(
-            json.writeValueAsBytes(new Grant(workspaceId, sessionId, path, expiresAt)));
+            json.writeValueAsBytes(new FileLinksGrant(workspaceId, sessionId, path, expiresAt)));
     return payload + "." + ENCODER.encodeToString(mac(payload));
   }
 
@@ -60,7 +58,7 @@ public class FileLinks {
   }
 
   /** Empty for a token that is malformed, forged or expired. */
-  Optional<Grant> verify(String token) {
+  Optional<FileLinksGrant> verify(String token) {
     var dot = token.indexOf('.');
     if (dot < 1) {
       return Optional.empty();
@@ -70,9 +68,9 @@ public class FileLinks {
       if (!MessageDigest.isEqual(mac(payload), DECODER.decode(token.substring(dot + 1)))) {
         return Optional.empty();
       }
-      var grant = json.readValue(DECODER.decode(payload), Grant.class);
+      var grant = json.readValue(DECODER.decode(payload), FileLinksGrant.class);
       return grant.expiresAt().isAfter(clock.instant()) ? Optional.of(grant) : Optional.empty();
-    } catch (IllegalArgumentException | tools.jackson.core.JacksonException e) {
+    } catch (IllegalArgumentException | JacksonException _) {
       return Optional.empty();
     }
   }

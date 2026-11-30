@@ -102,8 +102,8 @@ class FunnelTest {
   void isForAdminsOnly() throws Exception {
     var user = users.save(TestUsers.newUser("funnel-" + UUID.randomUUID()));
     assertThat(get("/admin/funnel", TestUsers.bearer(user))).isEqualTo(403);
-    assertThat(get("/admin/funnel", TestUsers.bearer(port))).isEqualTo(200);
-    assertThat(get("/admin/funnel?from=2026-02-01&to=2026-01-01", TestUsers.bearer(port)))
+    assertThat(get("/admin/funnel", TestUsers.adminBearer())).isEqualTo(200);
+    assertThat(get("/admin/funnel?from=2026-02-01&to=2026-01-01", TestUsers.adminBearer()))
         .isEqualTo(400);
   }
 

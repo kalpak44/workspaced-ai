@@ -13,7 +13,7 @@ export function RatingInput({ value, onChange, disabled = false }: Props) {
   const [hover, setHover] = useState<number | null>(null);
   const shown = hover ?? value ?? 0;
   return (
-    <div role="radiogroup" aria-label="Your rating" className="flex items-center" onMouseLeave={() => setHover(null)}>
+    <div tabIndex={0} role="radiogroup" aria-label="Your rating" className="flex items-center" onMouseLeave={() => setHover(null)}>
       {[1, 2, 3, 4, 5].map((stars) => (
         <button
           key={stars}

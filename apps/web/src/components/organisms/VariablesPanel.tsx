@@ -62,7 +62,7 @@ function SystemVariables({ workspace, onChanged }: Pick<Props, "workspace" | "on
         <TimeZoneField id="workspace-time-zone" value={zone} disabled={saving} onChange={setZone} />
         <p className="text-xs text-zinc-500 dark:text-zinc-400">The agent reads and tells times in this zone, and new scheduled tasks start in it.</p>
         <div className="flex items-center justify-end gap-3">
-          {notice && <p role="status" className="text-sm text-zinc-500 dark:text-zinc-400">{notice}</p>}
+          {notice && <output className="block text-sm text-zinc-500 dark:text-zinc-400">{notice}</output>}
           <Button label="Save time zone" type="submit" busy={saving} disabled={!changed} />
         </div>
       </form>
@@ -70,7 +70,7 @@ function SystemVariables({ workspace, onChanged }: Pick<Props, "workspace" | "on
   );
 }
 
-function FileVariables({ workspaceId, onSaved }: { readonly workspaceId: string; readonly onSaved: () => void }) {
+function FileVariables({ workspaceId, onSaved }: { readonly workspaceId: string; readonly onSaved: () => void; }) {
   const { variables, stopped, error, loading, retry, save } = useVariables(workspaceId);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
@@ -155,7 +155,7 @@ function FileVariables({ workspaceId, onSaved }: { readonly workspaceId: string;
           <Button label="Save" busy={busy} disabled={!changed || invalid} onClick={() => void submit()} />
         </div>
       </div>
-      <p role="status" className="min-h-5 text-sm text-zinc-500 dark:text-zinc-400">{notice}</p>
+      <output className="block min-h-5 text-sm text-zinc-500 dark:text-zinc-400">{notice}</output>
     </SettingsSection>
   );
 }

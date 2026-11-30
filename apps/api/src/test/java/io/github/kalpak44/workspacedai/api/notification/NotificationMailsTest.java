@@ -3,24 +3,36 @@ package io.github.kalpak44.workspacedai.api.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.github.kalpak44.workspacedai.api.JpaFixtures;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
+import io.github.kalpak44.workspacedai.api.auth.Auth0Users;
+import io.github.kalpak44.workspacedai.api.auth.AuthProperties;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
+import io.github.kalpak44.workspacedai.api.mail.MailProperties;
+import io.github.kalpak44.workspacedai.api.mail.MailService;
 import io.github.kalpak44.workspacedai.api.mail.Mailer;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** As production runs it: the mail goes out on a thread of its own. */
@@ -35,12 +47,12 @@ class NotificationMailsTest {
   @MockitoBean Mailer mailer;
   @Autowired NotificationRepository repository;
   @Autowired NotificationMails delivery;
-  @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
-  @Autowired io.github.kalpak44.workspacedai.api.auth.Auth0Users auth0;
-  @Autowired io.github.kalpak44.workspacedai.api.auth.AuthProperties auth;
-  @Autowired io.github.kalpak44.workspacedai.api.mail.MailService mail;
-  @Autowired io.github.kalpak44.workspacedai.api.mail.MailProperties mailProperties;
-  @Autowired org.springframework.transaction.PlatformTransactionManager manager;
+  @Autowired JpaFixtures fixtures;
+  @Autowired Auth0Users auth0;
+  @Autowired AuthProperties auth;
+  @Autowired MailService mail;
+  @Autowired MailProperties mailProperties;
+  @Autowired PlatformTransactionManager manager;
 
   @Test
   void sendsTheNotificationWithoutWaitingForTheMailService() throws Exception {
@@ -95,11 +107,11 @@ class NotificationMailsTest {
 
     delivery.deliver(intent.id());
     assertThat(
-            jdbc.queryForObject(
+            fixtures.queryForObject(
                 "SELECT mail_pending FROM notification WHERE id=?", Boolean.class, intent.id()))
         .isTrue();
     assertThat(
-            jdbc.queryForObject(
+            fixtures.queryForObject(
                 "SELECT mail_attempts FROM notification WHERE id=?", Integer.class, intent.id()))
         .isEqualTo(1);
     // Not retried before backoff, even by a different application instance.
@@ -107,13 +119,13 @@ class NotificationMailsTest {
         new NotificationMails(users, auth0, mail, auth, mailProperties, repository, manager);
     try {
       restarted.deliver(intent.id());
-      verify(mailer, org.mockito.Mockito.times(1)).send(any());
+      verify(mailer, times(1)).send(any());
       makeDue(intent.id());
       restarted.retry();
       restarted.retry();
-      verify(mailer, org.mockito.Mockito.times(2)).send(any());
+      verify(mailer, times(2)).send(any());
       assertThat(
-              jdbc.queryForObject(
+              fixtures.queryForObject(
                   "SELECT mail_pending FROM notification WHERE id=?", Boolean.class, intent.id()))
           .isFalse();
       assertThat(notifications.list(user)).hasSize(1);
@@ -131,18 +143,14 @@ class NotificationMailsTest {
     repository.save(notification);
     // Simulate a process dying after claiming its durable row, before sending.
     transactions.executeWithoutResult(
-        _ ->
-            repository
-                .findLockedById(intent.id())
-                .orElseThrow()
-                .claimMail(java.time.Instant.now()));
+        _ -> repository.findLockedById(intent.id()).orElseThrow().claimMail(Instant.now()));
     delivery.deliver(intent.id());
-    verify(mailer, org.mockito.Mockito.never()).send(any());
+    verify(mailer, never()).send(any());
     makeDue(intent.id());
     delivery.retry();
-    verify(mailer, org.mockito.Mockito.times(1)).send(any());
+    verify(mailer, times(1)).send(any());
     assertThat(
-            jdbc.queryForObject(
+            fixtures.queryForObject(
                 "SELECT mail_pending FROM notification WHERE id=?", Boolean.class, intent.id()))
         .isFalse();
   }
@@ -163,12 +171,12 @@ class NotificationMailsTest {
               release.await(10, TimeUnit.SECONDS);
               return "sent";
             });
-    try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var first = executor.submit(() -> delivery.deliver(intent.id()));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         delivery.deliver(intent.id());
-        verify(mailer, org.mockito.Mockito.times(1)).send(any());
+        verify(mailer, times(1)).send(any());
       } finally {
         release.countDown();
       }
@@ -185,21 +193,18 @@ class NotificationMailsTest {
     repository.save(notification);
     delivery.retry();
     delivery.retry();
-    verify(mailer, org.mockito.Mockito.times(1)).send(any());
+    verify(mailer, times(1)).send(any());
     assertThat(notifications.list(user)).hasSize(1);
   }
 
   private void makeDue(UUID id) {
-    jdbc.update(
+    fixtures.update(
         "UPDATE notification SET mail_next_attempt_at=? WHERE id=?",
-        java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(1)),
+        Instant.now().minusSeconds(1),
         id);
   }
 
-  private static void await(AtomicBoolean done) throws InterruptedException {
-    for (var i = 0; i < 50 && !done.get(); i++) {
-      TimeUnit.MILLISECONDS.sleep(100);
-    }
-    assertThat(done).isTrue();
+  private static void await(AtomicBoolean done) {
+    Awaitility.await().atMost(Duration.ofSeconds(5)).untilTrue(done);
   }
 }

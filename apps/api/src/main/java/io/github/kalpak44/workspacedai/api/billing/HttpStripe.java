@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.billing;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -25,6 +27,12 @@ import tools.jackson.databind.json.JsonMapper;
 /** Calls Stripe's REST API, which takes form-encoded bodies and answers JSON. */
 @Component
 public class HttpStripe implements Stripe {
+  private static final String FALSE_VALUE = "false";
+  private static final String INVOICE = "invoice";
+  private static final String CUSTOMER = "customer";
+  private static final String CURRENCY = "currency";
+  private static final String STATUS = "status";
+  private static final String V1_INVOICES = "/v1/invoices/";
 
   // Above Stripe's 30-minute floor; an abandoned checkout stops showing as pending within it.
   private static final Duration CHECKOUT_LIFETIME = Duration.ofMinutes(60);
@@ -55,8 +63,8 @@ public class HttpStripe implements Stripe {
     var form = new LinkedHashMap<String, String>();
     form.put("mode", "payment");
     // Keep the quoted currency and total; localized prices add Stripe conversion fees.
-    form.put("adaptive_pricing[enabled]", "false");
-    form.put("customer", customerId);
+    form.put("adaptive_pricing[enabled]", FALSE_VALUE);
+    form.put(CUSTOMER, customerId);
     form.put("client_reference_id", topUpId.toString());
     form.put("metadata[top_up_id]", topUpId.toString());
     form.put("line_items[0][quantity]", "1");
@@ -91,24 +99,26 @@ public class HttpStripe implements Stripe {
     for (var rate : rates) {
       if (VAT.equals(rate.path("display_name").asString())
           && rate.path("percentage").decimalValue().compareTo(percent) == 0) {
-        return vatRateId = rate.path("id").asString();
+        vatRateId = rate.path("id").asString();
+        return vatRateId;
       }
     }
     var form = new LinkedHashMap<String, String>();
     form.put("display_name", VAT);
     form.put("percentage", percent.toPlainString());
-    form.put("inclusive", "false");
+    form.put("inclusive", FALSE_VALUE);
     // Two top-ups racing to create the rate get the same one back.
     var key = "vat-rate-" + percent.toPlainString();
-    return vatRateId = read(send(post("/v1/tax_rates", form, key))).path("id").asString();
+    vatRateId = read(send(post("/v1/tax_rates", form, key))).path("id").asString();
+    return vatRateId;
   }
 
   @Override
   public CheckoutSession createCardSetup(String customerId, String successUrl, URI cancelUrl) {
     var form = new LinkedHashMap<String, String>();
     form.put("mode", "setup");
-    form.put("customer", customerId);
-    form.put("currency", properties.currency());
+    form.put(CUSTOMER, customerId);
+    form.put(CURRENCY, properties.currency());
     form.put("payment_method_types[0]", "card");
     form.put("metadata[purpose]", "auto-top-up");
     form.put("success_url", successUrl);
@@ -127,7 +137,7 @@ public class HttpStripe implements Stripe {
                         + encode(sessionId)
                         + "?expand[]=setup_intent.payment_method")));
     var method = session.path("setup_intent").path("payment_method");
-    if (!"complete".equals(session.path("status").asString()) || !method.isObject()) {
+    if (!"complete".equals(session.path(STATUS).asString()) || !method.isObject()) {
       return Optional.empty();
     }
     var card = method.path("card");
@@ -138,7 +148,7 @@ public class HttpStripe implements Stripe {
             + " •••• "
             + card.path("last4").asString("");
     return Optional.of(
-        new SavedCard(session.path("customer").asString(), method.path("id").asString(), label));
+        new SavedCard(session.path(CUSTOMER).asString(), method.path("id").asString(), label));
   }
 
   /**
@@ -151,10 +161,10 @@ public class HttpStripe implements Stripe {
       String customerId, String paymentMethodId, UUID topUpId, long amountCents) {
     var key = "top-up-" + topUpId;
     var invoiceForm = new LinkedHashMap<String, String>();
-    invoiceForm.put("customer", customerId);
+    invoiceForm.put(CUSTOMER, customerId);
     invoiceForm.put("collection_method", "charge_automatically");
-    invoiceForm.put("auto_advance", "false");
-    invoiceForm.put("currency", properties.currency());
+    invoiceForm.put("auto_advance", FALSE_VALUE);
+    invoiceForm.put(CURRENCY, properties.currency());
     invoiceForm.put("default_payment_method", paymentMethodId);
     invoiceForm.put("pending_invoice_items_behavior", "exclude");
     invoiceForm.put("description", "Automatic balance top-up");
@@ -162,22 +172,22 @@ public class HttpStripe implements Stripe {
     var invoice = read(send(post("/v1/invoices", invoiceForm, key + "-invoice"))).path("id");
     var id = encode(invoice.asString());
     var item = new LinkedHashMap<String, String>();
-    item.put("customer", customerId);
-    item.put("invoice", invoice.asString());
-    item.put("currency", properties.currency());
+    item.put(CUSTOMER, customerId);
+    item.put(INVOICE, invoice.asString());
+    item.put(CURRENCY, properties.currency());
     item.put("amount", Long.toString(amountCents));
     item.put("description", "Balance top-up");
     item.put("tax_rates[0]", vatRate());
     read(send(post("/v1/invoiceitems", item, key + "-item")));
-    read(send(post("/v1/invoices/" + id + "/finalize", Map.of(), key + "-finalize")));
+    read(send(post(V1_INVOICES + id + "/finalize", Map.of(), key + "-finalize")));
     var pay = new LinkedHashMap<String, String>();
     pay.put("off_session", "true");
     pay.put("payment_method", paymentMethodId);
     try {
-      return invoice(read(send(post("/v1/invoices/" + id + "/pay", pay, key + "-pay"))));
+      return invoice(read(send(post(V1_INVOICES + id + "/pay", pay, key + "-pay"))));
     } catch (StripeFailedException e) {
       try {
-        send(post("/v1/invoices/" + id + "/void", Map.of(), key + "-void"));
+        send(post(V1_INVOICES + id + "/void", Map.of(), key + "-void"));
       } catch (RuntimeException voidFailed) {
         // An open invoice nobody pays is untidy, not wrong: auto_advance keeps Stripe from it.
         e.addSuppressed(voidFailed);
@@ -188,7 +198,7 @@ public class HttpStripe implements Stripe {
 
   @Override
   public Optional<AutomaticInvoice> automaticInvoice(String invoiceId) {
-    var response = send(get("/v1/invoices/" + encode(invoiceId)));
+    var response = send(get(V1_INVOICES + encode(invoiceId)));
     return response.statusCode() == 404 ? Optional.empty() : automatic(read(response));
   }
 
@@ -204,12 +214,9 @@ public class HttpStripe implements Stripe {
                           + encode(customerId)
                           + (cursor == null ? "" : "&starting_after=" + encode(cursor)))));
       var data = page.path("data");
-      for (var row : data) {
-        var found =
-            automatic(row)
-                .filter(i -> i.topUpId().equals(topUpId) && i.customerId().equals(customerId));
-        if (found.isPresent()) return found;
-      }
+      var found = automaticInvoice(data, topUpId, customerId);
+      if (found.isPresent()) return found;
+
       if (!page.path("has_more").asBoolean()) return Optional.empty();
       var next = data.isEmpty() ? null : text(data.get(data.size() - 1).path("id"));
       if (next == null || next.equals(cursor))
@@ -219,12 +226,12 @@ public class HttpStripe implements Stripe {
   }
 
   private static Optional<AutomaticInvoice> automatic(JsonNode node) {
-    var customer = text(node.path("customer"));
+    var customer = text(node.path(CUSTOMER));
     var topUp = text(node.path("metadata").path("top_up_id"));
     if (customer == null || topUp == null) return Optional.empty();
     try {
       return Optional.of(new AutomaticInvoice(UUID.fromString(topUp), customer, invoice(node)));
-    } catch (IllegalArgumentException malformed) {
+    } catch (IllegalArgumentException _) {
       return Optional.empty();
     }
   }
@@ -249,10 +256,10 @@ public class HttpStripe implements Stripe {
     return new ChargedInvoice(
         invoice.path("id").asString(),
         text(invoice.path("number")),
-        invoice.path("status").asString(),
+        invoice.path(STATUS).asString(),
         invoice.path("subtotal").asLong(),
         invoice.path("total").asLong(),
-        invoice.path("currency").asString());
+        invoice.path(CURRENCY).asString());
   }
 
   @Override
@@ -262,7 +269,7 @@ public class HttpStripe implements Stripe {
       return Optional.empty();
     }
     var charge = read(response);
-    var invoice = text(charge.path("invoice"));
+    var invoice = text(charge.path(INVOICE));
     var intent = text(charge.path("payment_intent"));
     String session = null;
     // A Checkout payment's invoice is issued after it, and its charge may not name it.
@@ -290,7 +297,7 @@ public class HttpStripe implements Stripe {
 
   @Override
   public Optional<URI> invoicePdf(String invoiceId) {
-    var response = send(get("/v1/invoices/" + encode(invoiceId)));
+    var response = send(get(V1_INVOICES + encode(invoiceId)));
     if (response.statusCode() == 404) {
       return Optional.empty();
     }
@@ -299,15 +306,15 @@ public class HttpStripe implements Stripe {
   }
 
   private static CheckoutSession session(JsonNode session) {
-    var invoice = session.path("invoice");
+    var invoice = session.path(INVOICE);
     var url = session.path("url");
     return new CheckoutSession(
         session.path("id").asString(),
-        session.path("status").asString(),
+        session.path(STATUS).asString(),
         session.path("payment_status").asString(),
         session.path("amount_subtotal").asLong(),
         session.path("amount_total").asLong(),
-        session.path("currency").asString(),
+        session.path(CURRENCY).asString(),
         url.isString() ? URI.create(url.asString()) : null,
         invoice.isObject() ? invoice.path("id").asString() : text(invoice),
         invoice.isObject() ? text(invoice.path("number")) : null);
@@ -338,7 +345,7 @@ public class HttpStripe implements Stripe {
     if (!stripe.isConfigured()) {
       throw new PaymentsUnavailableException("no Stripe account is configured", null);
     }
-    var base = stripe.url().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(stripe.url().toString());
     return HttpRequest.newBuilder(URI.create(base + path))
         .header("Authorization", "Bearer " + stripe.secretKey())
         .header("Accept", "application/json")
@@ -380,7 +387,7 @@ public class HttpStripe implements Stripe {
     }
     try {
       return json.readTree(response.body());
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       throw new StripeFailedException("sent a body that is not JSON");
     }
   }
@@ -390,12 +397,23 @@ public class HttpStripe implements Stripe {
     try {
       var message = json.readTree(response.body()).path("error").path("message");
       return message.isString() ? message.asString() : "status " + response.statusCode();
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       return "status " + response.statusCode();
     }
   }
 
   private static String encode(String value) {
     return URLEncoder.encode(value, StandardCharsets.UTF_8);
+  }
+
+  private static Optional<AutomaticInvoice> automaticInvoice(
+      JsonNode data, UUID topUpId, String customerId) {
+    for (var row : data) {
+      var found =
+          automatic(row)
+              .filter(i -> i.topUpId().equals(topUpId) && i.customerId().equals(customerId));
+      if (found.isPresent()) return found;
+    }
+    return Optional.empty();
   }
 }

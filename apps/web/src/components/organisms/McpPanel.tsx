@@ -5,7 +5,7 @@ import { type AddServerResult, MCP_NAME, type McpServer, type NewMcpServer } fro
 import { Button, IconButton, Spinner, TextField } from "../atoms";
 import { ErrorBanner, SettingsSection } from "../molecules";
 
-const STATUS: Record<string, { label: string; tone: string }> = {
+const STATUS: Record<string, { label: string; tone: string; }> = {
   connected: { label: "Connected", tone: "bg-emerald-500" },
   failed: { label: "Failed", tone: "bg-rose-500" },
   needs_auth: { label: "Needs sign-in", tone: "bg-amber-500" },
@@ -15,7 +15,7 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   unknown: { label: "Workspace not running", tone: "bg-zinc-400" },
 };
 
-function StatusBadge({ status }: { readonly status: string }) {
+function StatusBadge({ status }: { readonly status: string; }) {
   const { label, tone } = STATUS[status] ?? { label: status, tone: "bg-zinc-400" };
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-400">
@@ -61,7 +61,7 @@ const EXAMPLE = `{
  * Pasted `mcpServers` JSON, as other MCP clients take it. Servers are added one by one, so
  * the ones that fail are named and the rest still land.
  */
-function JsonImport({ onAdd }: { readonly onAdd: Props["onAdd"] }) {
+function JsonImport({ onAdd }: { readonly onAdd: Props["onAdd"]; }) {
   const [text, setText] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -75,11 +75,7 @@ function JsonImport({ onAdd }: { readonly onAdd: Props["onAdd"] }) {
     }
     setPending(true);
     try {
-      const failures: string[] = [];
-      for (const server of parsed.servers) {
-        const result = await onAdd(server).catch((): AddServerResult => "failed");
-        if (result !== "added") failures.push(`${server.name}: ${MESSAGES[result]}`);
-      }
+      const failures = await addServers(parsed.servers, onAdd);
       if (failures.length === 0) {
         setText("");
         setFormError(null);
@@ -310,4 +306,12 @@ export function McpPanel({ servers, loading, removing, error, onDismissError, on
       </form>}
     </SettingsSection>
   );
+}
+
+async function addServers(servers: readonly NewMcpServer[], add: (server: NewMcpServer) => Promise<AddServerResult>, index = 0): Promise<string[]> {
+  if (index >= servers.length) return [];
+  const server = servers[index];
+  const result = await add(server).catch((): AddServerResult => "failed");
+  const failure = result === "added" ? [] : [`${server.name}: ${MESSAGES[result]}`];
+  return [...failure, ...await addServers(servers, add, index + 1)];
 }

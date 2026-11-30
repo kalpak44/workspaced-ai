@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.vmmanager.vm.web.dto;
 
+import io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorPropertiesRelease;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Map;
 import java.util.TreeSet;
@@ -17,7 +18,7 @@ public record HarnessDto(
             example = "{\"OPENROUTER_API_KEY\":\"sk-or-v1-…\",\"OPENCODE_PASSWORD\":\"…\"}")
         Map<String, String> environment,
     Long revision,
-    io.github.kalpak44.workspacedai.vmmanager.vm.SupervisorProperties.Release supervisor) {
+    SupervisorPropertiesRelease supervisor) {
   public HarnessDto(String image, Map<String, String> environment, Long revision) {
     this(image, environment, revision, null);
   }

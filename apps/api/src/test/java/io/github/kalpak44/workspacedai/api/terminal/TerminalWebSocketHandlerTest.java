@@ -65,7 +65,8 @@ class TerminalWebSocketHandlerTest {
   @Test
   void cutsOnlyTheConnectionsOfTheUserWhoLostTheWorkspace() throws Exception {
     var service = mock(TerminalService.class);
-    when(service.connect(any(), any(), any(), any())).thenReturn(mock(WorkspaceTerminal.class));
+    var terminal = mock(WorkspaceTerminal.class);
+    when(service.connect(any(), any(), any(), any())).thenReturn(terminal);
     var handler = new TerminalWebSocketHandler(service, validUsers());
     var workspace = UUID.randomUUID();
     var removed = UUID.randomUUID();
@@ -110,7 +111,8 @@ class TerminalWebSocketHandlerTest {
   @Test
   void closesIdleSocketsAfterAccountDeletionAndTokenExpiry() throws Exception {
     var service = mock(TerminalService.class);
-    when(service.connect(any(), any(), any(), any())).thenReturn(mock(WorkspaceTerminal.class));
+    var terminal = mock(WorkspaceTerminal.class);
+    when(service.connect(any(), any(), any(), any())).thenReturn(terminal);
     var users = validUsers();
     var handler = new TerminalWebSocketHandler(service, users);
     var user = UUID.randomUUID();

@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -78,13 +79,13 @@ public class UserEntity {
   private boolean tipsMail = true;
 
   @Column(name = "ai_usage_warning_percent", nullable = false, precision = 5, scale = 2)
-  private java.math.BigDecimal aiUsageWarningPercent = new java.math.BigDecimal("20");
+  private BigDecimal aiUsageWarningPercent = new BigDecimal("20");
 
-  public java.math.BigDecimal getAiUsageWarningPercent() {
+  public BigDecimal getAiUsageWarningPercent() {
     return aiUsageWarningPercent;
   }
 
-  public void setAiUsageWarningPercent(java.math.BigDecimal threshold) {
+  public void setAiUsageWarningPercent(BigDecimal threshold) {
     aiUsageWarningPercent = threshold;
   }
 

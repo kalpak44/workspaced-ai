@@ -222,8 +222,8 @@ class FakeVmManager implements AutoCloseable {
   }
 
   private void answer(HttpExchange exchange, int code, String body) throws IOException {
-    var effective = status != 0 ? status : code;
-    var text = status != 0 ? "{\"detail\":\"" + detail + "\"}" : body;
+    var effective = status == 0 ? code : status;
+    var text = status == 0 ? body : "{\"detail\":\"" + detail + "\"}";
     var bytes = text.getBytes(StandardCharsets.UTF_8);
     exchange.sendResponseHeaders(effective, bytes.length == 0 ? -1 : bytes.length);
     if (bytes.length > 0) {

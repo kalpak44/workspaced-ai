@@ -26,9 +26,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class VmDnsService {
 
-  private static final Set<String> TYPES = Set.of("A", "AAAA");
+  static final Set<String> TYPES = Set.of("A", "AAAA");
 
-  private static final Logger log = LoggerFactory.getLogger(VmDnsService.class);
+  static final Logger log = LoggerFactory.getLogger(VmDnsService.class);
 
   private final VmRepository vms;
   private final CloudflareDns dns;
@@ -64,17 +64,17 @@ public class VmDnsService {
     // Read after the records, so a VM created in between only waits for the next pass rather
     // than having its new name deleted.
     var wanted = wanted();
-    var kept = new HashSet<Key>();
-    for (var record : records) {
-      if (!owned(record)) {
+    var kept = new HashSet<VmDnsServiceKey>();
+    for (var dnsRecord : records) {
+      if (!owned(dnsRecord)) {
         continue;
       }
-      var key = new Key(record.type(), record.name());
+      var key = new VmDnsServiceKey(dnsRecord.type(), dnsRecord.name());
       var address = wanted.get(key);
       if (address == null || !kept.add(key)) {
-        attempt("delete " + record.name(), () -> dns.delete(record.id()));
-      } else if (!sameAddress(address, record.content())) {
-        attempt("update " + record.name(), () -> dns.update(record.id(), address));
+        attempt("delete " + dnsRecord.name(), () -> dns.delete(dnsRecord.id()));
+      } else if (!sameAddress(address, dnsRecord.content())) {
+        attempt("update " + dnsRecord.name(), () -> dns.update(dnsRecord.id(), address));
       }
     }
     wanted.forEach(
@@ -87,15 +87,15 @@ public class VmDnsService {
         });
   }
 
-  private Map<Key, String> wanted() {
-    var wanted = new HashMap<Key, String>();
+  private Map<VmDnsServiceKey, String> wanted() {
+    var wanted = new HashMap<VmDnsServiceKey, String>();
     for (var vm : vms.findAll()) {
       var name = vm.id() + "." + properties.domain();
       if (vm.ipv4() != null) {
-        wanted.put(new Key("A", name), vm.ipv4());
+        wanted.put(new VmDnsServiceKey("A", name), vm.ipv4());
       }
       if (vm.ipv6() != null) {
-        wanted.put(new Key("AAAA", name), vm.ipv6());
+        wanted.put(new VmDnsServiceKey("AAAA", name), vm.ipv6());
       }
     }
     return wanted;
@@ -103,12 +103,12 @@ public class VmDnsService {
 
   // Only <uuid>.<domain> A and AAAA records, so a misconfigured domain can never reach a record
   // this app did not make.
-  private boolean owned(DnsRecord record) {
+  private boolean owned(DnsRecord dnsRecord) {
     var suffix = "." + properties.domain();
-    if (!TYPES.contains(record.type()) || !record.name().endsWith(suffix)) {
+    if (!TYPES.contains(dnsRecord.type()) || !dnsRecord.name().endsWith(suffix)) {
       return false;
     }
-    var label = record.name().substring(0, record.name().length() - suffix.length());
+    var label = dnsRecord.name().substring(0, dnsRecord.name().length() - suffix.length());
     try {
       return UUID.fromString(label).toString().equals(label);
     } catch (IllegalArgumentException _) {
@@ -117,7 +117,7 @@ public class VmDnsService {
   }
 
   // Cloudflare stores an IPv6 address compressed, which Java never writes.
-  private static boolean sameAddress(String a, String b) {
+  static boolean sameAddress(String a, String b) {
     try {
       return InetAddress.ofLiteral(a).equals(InetAddress.ofLiteral(b));
     } catch (IllegalArgumentException _) {
@@ -126,13 +126,11 @@ public class VmDnsService {
   }
 
   // One failed write must not stop the others; the next pass retries it.
-  private static void attempt(String what, Runnable write) {
+  static void attempt(String what, Runnable write) {
     try {
       write.run();
     } catch (CloudflareException e) {
       log.warn("could not {}: {}", what, e.getMessage());
     }
   }
-
-  private record Key(String type, String name) {}
 }

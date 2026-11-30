@@ -6,9 +6,9 @@ import { installFakeApi } from "./fakeApi";
 afterEach(() => vi.useRealTimers());
 
 it.each([
-  [1, 100, "bg-emerald-500"], [0.51, 51, "bg-emerald-500"],
-  [0.5, 50, "bg-orange-500"], [0.21, 21, "bg-orange-500"],
-  [0.2, 20, "bg-red-500"], [0, 0, "bg-red-500"],
+  [1, 100, "text-emerald-500"], [0.51, 51, "text-emerald-500"],
+  [0.5, 50, "text-orange-500"], [0.21, 21, "text-orange-500"],
+  [0.2, 20, "text-red-500"], [0, 0, "text-red-500"],
 ])("shows a $%s trial budget at %s percent", async (remaining, percentage, color) => {
   const api = installFakeApi();
   api.connectors.push({ id: "trial-key", name: "Trial", provider: "openrouter", trial: true });
@@ -16,7 +16,7 @@ it.each([
   render(<DemoBanner expiresAt={new Date(Date.now() + 3600_000).toISOString()} name="Demo" />);
   const bar = await screen.findByRole("progressbar", { name: "Trial AI budget remaining" });
   expect(bar).toHaveAttribute("aria-valuenow", String(percentage));
-  expect(bar.firstChild).toHaveClass(color as string);
+  expect(bar).toHaveClass(color as string);
   expect(screen.getByRole("status", { name: "Demo workspace" })).toHaveTextContent("It ends in");
   expect(bar).toHaveAttribute("aria-valuetext", `${Math.round(Number(remaining) * 100)}% remaining`);
 });

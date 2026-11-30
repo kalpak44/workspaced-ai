@@ -46,7 +46,7 @@ public class NotificationService {
    */
   @Transactional
   public void sendOnce(UUID user, String key, NotificationMessage message) {
-    sendOnce(user, key, message, null);
+    sendOnceInternal(user, key, message, null);
   }
 
   /**
@@ -58,6 +58,11 @@ public class NotificationService {
    */
   @Transactional
   public void sendOnce(UUID user, String key, NotificationMessage message, String mailKey) {
+    sendOnceInternal(user, key, message, mailKey);
+  }
+
+  private void sendOnceInternal(
+      UUID user, String key, NotificationMessage message, String mailKey) {
     if (repository.existsByUserIdAndDedupeKey(user, key)) {
       return;
     }
@@ -74,6 +79,10 @@ public class NotificationService {
   /** The user's newest notifications, newest first. */
   @Transactional(readOnly = true)
   public List<Notification> list(UUID user) {
+    return listInternal(user);
+  }
+
+  private List<Notification> listInternal(UUID user) {
     return repository.findTop200ByUserIdOrderByCreatedAtDescIdDesc(user).stream()
         .map(NotificationEntity::view)
         .toList();
@@ -84,6 +93,6 @@ public class NotificationService {
   public List<Notification> setRead(UUID user, List<UUID> ids, boolean read) {
     repository.findAllByUserIdAndIdIn(user, ids).forEach(n -> n.markRead(read));
     repository.flush();
-    return list(user);
+    return listInternal(user);
   }
 }

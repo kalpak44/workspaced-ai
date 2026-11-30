@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 class HttpVmManagerTest {
 
@@ -135,8 +136,7 @@ class HttpVmManagerTest {
     assertThat(fake.firewalls.get(vm.id()).path("rules").get(0).path("port").asString())
         .isEqualTo("8080");
     assertThat(vmManager.firewallFor(workspace).rules()).containsExactly(rule);
-    ((tools.jackson.databind.node.ObjectNode) fake.firewalls.get(vm.id()))
-        .put("applicationStatus", "failed");
+    ((ObjectNode) fake.firewalls.get(vm.id())).put("applicationStatus", "failed");
     assertThat(vmManager.firewallFor(workspace).applicationStatus()).isEqualTo("failed");
   }
 
@@ -150,21 +150,21 @@ class HttpVmManagerTest {
     assertThat(address)
         .isEqualTo(
             new VmAddress(vm.id(), "203.0.113.10", "2001:db8::1", vm.id() + ".vm.example.com"));
-    assertThatThrownBy(() -> vmManager.addressFor(UUID.randomUUID()))
+    var unknownId = UUID.randomUUID();
+    assertThatThrownBy(() -> vmManager.addressFor(unknownId))
         .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
   void passesOnTheReasonARuleIsRefused() {
     vmManager.create(workspace, user, ComputeProvider.HETZNER, null, "sk-or-v1-test", Map.of());
+    var input = List.of(new FirewallRule("tcp", "0", List.of(), null));
 
-    assertThatThrownBy(
-            () ->
-                vmManager.setFirewall(
-                    workspace, List.of(new FirewallRule("tcp", "0", List.of(), null))))
+    assertThatThrownBy(() -> vmManager.setFirewall(workspace, input))
         .isInstanceOf(FirewallRuleRejectedException.class)
         .hasMessageContaining("ports run from 1 to 65535");
-    assertThatThrownBy(() -> vmManager.firewallFor(UUID.randomUUID()))
+    var unknownId2 = UUID.randomUUID();
+    assertThatThrownBy(() -> vmManager.firewallFor(unknownId2))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -194,20 +194,22 @@ class HttpVmManagerTest {
 
   @Test
   void passesTheVmManagersReasonForARejectedSize() {
+    var input2 = Map.<String, String>of();
     assertThatThrownBy(
             () ->
                 vmManager.create(
-                    workspace, user, ComputeProvider.HETZNER, "cx53", "sk-or-v1-test", Map.of()))
+                    workspace, user, ComputeProvider.HETZNER, "cx53", "sk-or-v1-test", input2))
         .isInstanceOf(ServerTypeRejectedException.class)
         .hasMessageContaining("server type cx53 is not offered; choose one of cx23, cx33");
   }
 
   @Test
   void passesOnASizeHetznerHasSoldOut() {
+    var input3 = Map.<String, String>of();
     assertThatThrownBy(
             () ->
                 vmManager.create(
-                    workspace, user, ComputeProvider.HETZNER, "cpx22", "sk-or-v1-test", Map.of()))
+                    workspace, user, ComputeProvider.HETZNER, "cpx22", "sk-or-v1-test", input3))
         .isInstanceOf(ServerTypeSoldOutException.class)
         .hasMessageContaining("unavailable right now");
   }
@@ -283,10 +285,11 @@ class HttpVmManagerTest {
   void tellsAnOutageFromAFailure() {
     fake.status = 503;
     fake.detail = "the VMs at Hetzner are not loaded yet";
+    var input4 = Map.<String, String>of();
     assertThatThrownBy(
             () ->
                 vmManager.create(
-                    workspace, user, ComputeProvider.HETZNER, null, "sk-or-v1-test", Map.of()))
+                    workspace, user, ComputeProvider.HETZNER, null, "sk-or-v1-test", input4))
         .isInstanceOf(VmManagerUnavailableException.class)
         .hasMessageContaining("not loaded yet");
 
@@ -299,7 +302,8 @@ class HttpVmManagerTest {
 
   @Test
   void isUnavailableWhenUnconfiguredOrUnreachable() {
-    assertThatThrownBy(() -> client(null).sizes())
+    var client2 = client(null);
+    assertThatThrownBy(client2::sizes)
         .isInstanceOf(VmManagerUnavailableException.class)
         .hasMessageContaining("no VM manager is configured");
 

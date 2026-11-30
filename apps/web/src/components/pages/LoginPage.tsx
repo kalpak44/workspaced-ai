@@ -32,7 +32,7 @@ const ALERTS: Partial<Record<View, string>> = {
   "sign-out-failed": "Sign-out didn't finish. Try again in a moment.",
 };
 
-const RESENT: Record<ResendResult | "error", { readonly text: string; readonly ok: boolean }> = {
+const RESENT: Record<ResendResult | "error", { readonly text: string; readonly ok: boolean; }> = {
   sent: { text: "Sent again.", ok: true },
   wait: { text: "Wait a minute before asking again.", ok: false },
   expired: { text: "Sign in again to get a new email.", ok: false },
@@ -43,7 +43,7 @@ const RESENT: Record<ResendResult | "error", { readonly text: string; readonly o
  * Shown while no one is signed in. A visitor goes straight on to Auth0; a card appears only to
  * explain why they came back without a session.
  */
-export function LoginPage({ reason }: { readonly reason?: SignedOutReason }) {
+export function LoginPage({ reason }: { readonly reason?: SignedOutReason; }) {
   useTheme();
   const { signIn, signUp, resendVerificationEmail } = useAccount();
   // Decided once: the URL that chose it is cleared below, and the card stays until the user acts.
@@ -93,9 +93,9 @@ export function LoginPage({ reason }: { readonly reason?: SignedOutReason }) {
   if (view === "redirecting" || view === "signing-out") {
     const label = view === "redirecting" ? "Taking you to sign in" : "Signing out";
     return (
-      <div role="status" aria-label={label} className="flex min-h-dvh items-center justify-center bg-zinc-50 dark:bg-zinc-950">
+      <output aria-label={label} className="flex min-h-dvh items-center justify-center bg-zinc-50 dark:bg-zinc-950">
         <Spinner />
-      </div>
+      </output>
     );
   }
 
@@ -106,7 +106,7 @@ export function LoginPage({ reason }: { readonly reason?: SignedOutReason }) {
     return (
       <Card title="Check your email" intro="We sent a verification link to your email address. Open it, then sign in.">
         {outcome && (outcome.ok
-          ? <p role="status" className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400"><MailCheck aria-hidden className="size-4" />{outcome.text}</p>
+          ? <output className="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-400"><MailCheck aria-hidden className="size-4" />{outcome.text}</output>
           : <Alert>{outcome.text}</Alert>)}
         <div className="flex flex-col gap-2 [&>button]:w-full">
           {signInButton}
@@ -141,7 +141,7 @@ export function LoginPage({ reason }: { readonly reason?: SignedOutReason }) {
   );
 }
 
-function Card({ title, intro, children }: { readonly title: string; readonly intro?: string; readonly children: ReactNode }) {
+function Card({ title, intro, children }: { readonly title: string; readonly intro?: string; readonly children: ReactNode; }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-zinc-50 px-4 py-10 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
       <span aria-hidden className="pointer-events-none absolute -top-40 left-1/2 size-[36rem] -translate-x-1/2 rounded-full bg-linear-to-br from-sky-300/30 via-fuchsia-300/20 to-orange-200/20 blur-3xl dark:from-sky-500/10 dark:via-fuchsia-500/10 dark:to-orange-400/5" />
@@ -160,6 +160,6 @@ function Card({ title, intro, children }: { readonly title: string; readonly int
   );
 }
 
-function Alert({ children }: { readonly children: ReactNode }) {
+function Alert({ children }: { readonly children: ReactNode; }) {
   return <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/40 dark:text-rose-300">{children}</p>;
 }

@@ -37,11 +37,10 @@ function Row({ label, detail, meta, selected, saving, disabled, onChoose }: RowP
         aria-checked={selected}
         onClick={onChoose}
         disabled={disabled}
-        className={`relative flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60 ${
-          selected
-            ? "z-1 bg-zinc-100 shadow-[inset_3px_0_0_#18181b,inset_0_0_0_1px_#d4d4d8] dark:bg-zinc-800 dark:shadow-[inset_3px_0_0_#fafafa,inset_0_0_0_1px_#52525b]"
-            : ""
-        }`}
+        className={`relative flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/60 ${selected
+          ? "z-1 bg-zinc-100 shadow-[inset_3px_0_0_#18181b,inset_0_0_0_1px_#d4d4d8] dark:bg-zinc-800 dark:shadow-[inset_3px_0_0_#fafafa,inset_0_0_0_1px_#52525b]"
+          : ""
+          }`}
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
@@ -122,7 +121,7 @@ export function ModelPanel(props: Props) {
         >
           {!query && current === null && (
             <Row
-              label={`Default${defaultName ? ` — ${defaultName}` : ""}`}
+              label={`Default${defaultName ? (" — " + (defaultName)) : ""}`}
               detail="The model this app recommends"
               selected={current === null}
               disabled={saving !== undefined}
@@ -144,7 +143,7 @@ export function ModelPanel(props: Props) {
           ))}
           {!query && current !== null && (
             <Row
-              label={`Default${defaultName ? ` — ${defaultName}` : ""}`}
+              label={`Default${defaultName ? (" — " + (defaultName)) : ""}`}
               detail="The model this app recommends"
               selected={false}
               disabled={saving !== undefined}

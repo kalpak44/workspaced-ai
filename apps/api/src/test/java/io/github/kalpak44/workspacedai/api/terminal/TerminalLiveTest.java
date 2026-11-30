@@ -17,10 +17,12 @@ import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,7 +101,7 @@ class TerminalLiveTest {
   }
 
   private String create(String title) throws Exception {
-    var response = request("POST", "", json.writeValueAsString(java.util.Map.of("title", title)));
+    var response = request("POST", "", json.writeValueAsString(Map.of("title", title)));
     assertThat(response.statusCode()).isEqualTo(201);
     return json.readTree(response.body()).path("id").asString();
   }
@@ -114,7 +116,7 @@ class TerminalLiveTest {
                         + workspace
                         + "/terminals"
                         + suffix))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .timeout(Duration.ofSeconds(15))
             .header("Content-Type", "application/json")
             .method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body))
@@ -124,7 +126,7 @@ class TerminalLiveTest {
 
   private WebSocket connect(String id, Output output) {
     return http.newWebSocketBuilder()
-        .header("Authorization", TestUsers.bearer(port))
+        .header("Authorization", TestUsers.adminBearer())
         .connectTimeout(Duration.ofSeconds(10))
         .buildAsync(
             URI.create(
@@ -169,17 +171,15 @@ class TerminalLiveTest {
       return null;
     }
 
-    void await(String expected) throws Exception {
-      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-      while (System.nanoTime() < deadline) {
-        synchronized (text) {
-          if (text.toString().contains(expected)) return;
-        }
-        Thread.sleep(20);
-      }
-      synchronized (text) {
-        assertThat(text.toString()).contains(expected);
-      }
+    void await(String expected) {
+      Awaitility.await()
+          .atMost(Duration.ofSeconds(10))
+          .untilAsserted(
+              () -> {
+                synchronized (text) {
+                  assertThat(text.toString()).contains(expected);
+                }
+              });
     }
   }
 }

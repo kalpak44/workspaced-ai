@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.hetzner;
 
+import static io.github.kalpak44.workspacedai.vmmanager.QueryParameters.lastValue;
+
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -94,14 +96,14 @@ public class FakeHetzner implements AutoCloseable {
     server.createContext(
         "/server_types",
         exchange -> {
-          record(exchange);
+          recordRequest(exchange);
           var page = exchange.getRequestURI().getQuery().contains("page=2") ? PAGE_2 : PAGE_1;
           answer(exchange, 200, page);
         });
     server.createContext(
         "/pricing",
         exchange -> {
-          record(exchange);
+          recordRequest(exchange);
           answer(exchange, 200, PRICING);
         });
     server.createContext("/servers", this::servers);
@@ -112,7 +114,7 @@ public class FakeHetzner implements AutoCloseable {
   }
 
   private void servers(HttpExchange exchange) throws IOException {
-    record(exchange);
+    recordRequest(exchange);
     var path = exchange.getRequestURI().getPath();
     if (path.endsWith("/metrics")) {
       metricsQueries.add(
@@ -123,12 +125,12 @@ public class FakeHetzner implements AutoCloseable {
     // POST /servers/{id}/actions/shutdown or /poweron sets its status as Hetzner would once done.
     var action = path.split("/");
     if (action.length == 5 && "actions".equals(action[3])) {
-      var server = servers.get(Long.parseLong(action[2]));
-      if (server == null) {
+      var machine = servers.get(Long.parseLong(action[2]));
+      if (machine == null) {
         answer(exchange, 404, "{}");
         return;
       }
-      server.put("status", "shutdown".equals(action[4]) ? "off" : "running");
+      machine.put("status", "shutdown".equals(action[4]) ? "off" : "running");
       answer(exchange, 201, "{\"action\":{}}");
       return;
     }
@@ -170,7 +172,7 @@ public class FakeHetzner implements AutoCloseable {
   }
 
   private void firewalls(HttpExchange exchange) throws IOException {
-    record(exchange);
+    recordRequest(exchange);
     var path = exchange.getRequestURI().getPath();
     if (path.endsWith("/actions/set_rules")) {
       var id = Long.parseLong(path.split("/")[2]);
@@ -217,7 +219,7 @@ public class FakeHetzner implements AutoCloseable {
 
   // GET by ?name=, and POST, which Hetzner refuses with 409 for a name already taken.
   private void sshKeys(HttpExchange exchange) throws IOException {
-    record(exchange);
+    recordRequest(exchange);
     if ("POST".equals(exchange.getRequestMethod())) {
       var request = JSON.readTree(exchange.getRequestBody());
       var name = request.path("name").asString();
@@ -236,8 +238,9 @@ public class FakeHetzner implements AutoCloseable {
       return;
     }
     var name =
-        URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8)
-            .replaceAll(".*name=([^&]*).*", "$1");
+        lastValue(
+            URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8),
+            "name");
     var list = JSON.createArrayNode();
     if (sshKeys.containsKey(name)) {
       list.add(sshKeys.get(name));
@@ -259,9 +262,9 @@ public class FakeHetzner implements AutoCloseable {
 
   // Newest first, honouring per_page, as the client asks for.
   private void images(HttpExchange exchange) throws IOException {
-    record(exchange);
+    recordRequest(exchange);
     var query = URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
-    var perPage = Integer.parseInt(query.replaceAll(".*per_page=(\\d+).*", "$1"));
+    var perPage = Integer.parseInt(lastValue(query, "per_page"));
     var list = JSON.createArrayNode();
     images.values().stream()
         .filter(i -> matches(exchange, i))
@@ -276,7 +279,7 @@ public class FakeHetzner implements AutoCloseable {
   // The label_selector query parameter: comma-joined key=value pairs, all of which must match.
   private static boolean matches(HttpExchange exchange, JsonNode resource) {
     var query = URLDecoder.decode(exchange.getRequestURI().getRawQuery(), StandardCharsets.UTF_8);
-    var selector = query.replaceAll(".*label_selector=([^&]*).*", "$1");
+    var selector = lastValue(query, "label_selector");
     for (var term : selector.split(",")) {
       var kv = term.split("=", 2);
       if (!kv[1].equals(resource.path("labels").path(kv[0]).asString())) {
@@ -286,7 +289,7 @@ public class FakeHetzner implements AutoCloseable {
     return true;
   }
 
-  private void record(HttpExchange exchange) {
+  private void recordRequest(HttpExchange exchange) {
     requests.incrementAndGet();
     authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
   }

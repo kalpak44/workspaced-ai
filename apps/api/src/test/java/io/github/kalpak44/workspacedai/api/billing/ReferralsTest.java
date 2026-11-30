@@ -18,6 +18,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
@@ -112,10 +113,7 @@ class ReferralsTest {
     assertThat(balance(referrer)).isEqualTo(2250);
 
     var paying = get("/account/referrals", referrer);
-    assertThat(paying.get("paying").asInt()).isEqualTo(1);
-    assertThat(paying.get("earnedCents").asLong()).isEqualTo(2250);
-    assertThat(paying.get("friends").get(0).get("status").asString()).isEqualTo("EARNING");
-    assertThat(paying.get("friends").get(0).get("firstPaidAt").isNull()).isFalse();
+    assertEarningReferral(paying);
 
     // 50.00 is the most one friend ever earns the referrer.
     topUp(friend, 100_000);
@@ -177,13 +175,12 @@ class ReferralsTest {
     return JSON.readTree(send("GET", path, user).body());
   }
 
-  private java.net.http.HttpResponse<String> send(String method, String path, UserEntity user)
-      throws Exception {
+  private HttpResponse<String> send(String method, String path, UserEntity user) throws Exception {
     return send(method, path, user, null);
   }
 
-  private java.net.http.HttpResponse<String> send(
-      String method, String path, UserEntity user, String json) throws Exception {
+  private HttpResponse<String> send(String method, String path, UserEntity user, String json)
+      throws Exception {
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1" + path))
             .header("Authorization", TestUsers.bearer(user))
@@ -192,5 +189,12 @@ class ReferralsTest {
     var response = http.send(request.build(), BodyHandlers.ofString());
     assertThat(response.statusCode()).as(method + " " + path).isLessThan(300);
     return response;
+  }
+
+  private static void assertEarningReferral(JsonNode paying) {
+    assertThat(paying.get("paying").asInt()).isEqualTo(1);
+    assertThat(paying.get("earnedCents").asLong()).isEqualTo(2250);
+    assertThat(paying.get("friends").get(0).get("status").asString()).isEqualTo("EARNING");
+    assertThat(paying.get("friends").get(0).get("firstPaidAt").isNull()).isFalse();
   }
 }

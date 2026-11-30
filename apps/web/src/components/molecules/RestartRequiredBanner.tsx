@@ -10,8 +10,8 @@ interface Props {
 /** Shown wherever a setting applies only from the workspace's next start, until it restarts. */
 export function RestartRequiredBanner({ restartDisabled, onRestart }: Props) {
   return (
-    <div
-      role="status"
+    <output
+
       aria-label="Restart required"
       className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 sm:flex-row sm:items-center dark:border-amber-950 dark:bg-amber-950/30"
     >
@@ -22,6 +22,6 @@ export function RestartRequiredBanner({ restartDisabled, onRestart }: Props) {
         Settings changed. The workspace picks them up only after it restarts.
       </p>
       <Button tourId="restart-workspace" label="Restart workspace" variant="secondary" icon={RotateCw} disabled={restartDisabled} onClick={onRestart} />
-    </div>
+    </output>
   );
 }

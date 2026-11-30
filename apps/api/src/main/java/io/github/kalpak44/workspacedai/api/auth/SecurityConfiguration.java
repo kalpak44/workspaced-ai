@@ -4,22 +4,15 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionRepository;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.FilterChain;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -40,10 +33,9 @@ import org.springframework.security.config.annotation.web.configuration.WebSecur
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -61,13 +53,9 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfFilter;
-import org.springframework.security.web.csrf.CsrfToken;
-import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
-import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -94,13 +82,13 @@ public class SecurityConfiguration {
 
   static final String COOKIE = "__Host-workspaced_token";
 
-  private static final JsonMapper JSON = JsonMapper.builder().build();
+  static final JsonMapper JSON = JsonMapper.builder().build();
   // The conversion Spring MVC binds a UUID path variable with, which trims surrounding whitespace.
-  private static final ConversionService CONVERSIONS = DefaultConversionService.getSharedInstance();
-  private static final int MIN_SECRET_BYTES = 32;
-  private static final String WORKSPACE_ID = "workspaceId";
+  static final ConversionService CONVERSIONS = DefaultConversionService.getSharedInstance();
+  static final int MIN_SECRET_BYTES = 32;
+  static final String WORKSPACE_ID = "workspaceId";
 
-  private static final String[] PUBLIC = {
+  static final String[] PUBLIC = {
     Auth0SignIn.AUTHORIZATION + "/*",
     Auth0SignIn.CALLBACK,
     // An unverified sign-up has no account; the short-lived cookie it carries is its proof.
@@ -117,7 +105,7 @@ public class SecurityConfiguration {
     "/error"
   };
 
-  private static final String[] ADMIN_ONLY = {"/mail", "/mail/**", "/admin/**"};
+  static final String[] ADMIN_ONLY = {"/mail", "/mail/**", "/admin/**"};
 
   /**
    * Stripe's webhook is not a browser route: it carries no cookie, and the signature on each event
@@ -137,15 +125,14 @@ public class SecurityConfiguration {
       UserRepository users,
       ClientRegistrationRepository registrations,
       AuthService auth,
-      AuthProperties properties)
-      throws Exception {
+      AuthProperties properties) {
     var publicPaths = publicPaths();
     var adminOnly = matcher(ADMIN_ONLY);
     http.csrf(
             csrf ->
                 csrf.csrfTokenRepository(csrfCookie())
-                    .csrfTokenRequestHandler(new HeaderOnlyCsrfTokens()))
-        .addFilterBefore(new SameOriginChanges(), CsrfFilter.class)
+                    .csrfTokenRequestHandler(new SecurityConfigurationHeaderOnlyCsrfTokens()))
+        .addFilterBefore(new SecurityConfigurationSameOriginChanges(), CsrfFilter.class)
         .httpBasic(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)
@@ -184,7 +171,7 @@ public class SecurityConfiguration {
                                     Auth0SignIn.authorizationRequests(registrations))
                                 .authorizationRequestRepository(
                                     new CookieAuthorizationRequests(properties.jwtSecret(), JSON)))
-                    .authorizedClientRepository(new NoAuthorizedClients())
+                    .authorizedClientRepository(new SecurityConfigurationNoAuthorizedClients())
                     .successHandler(Auth0SignIn.signedIn(auth, properties))
                     .failureHandler(Auth0SignIn.failed()))
         .oauth2ResourceServer(
@@ -193,7 +180,9 @@ public class SecurityConfiguration {
                     .bearerTokenResolver(headerResolver(publicPaths))
                     .authenticationEntryPoint(SecurityConfiguration::unauthorized)
                     .jwt(jwt -> jwt.jwtAuthenticationConverter(currentAccount(users))))
-        .addFilterBefore(new CookieToken(publicPaths), BearerTokenAuthenticationFilter.class)
+        .addFilterBefore(
+            new SecurityConfigurationCookieToken(publicPaths),
+            BearerTokenAuthenticationFilter.class)
         .exceptionHandling(
             exceptions ->
                 exceptions
@@ -228,7 +217,7 @@ public class SecurityConfiguration {
   }
 
   /** HttpOnly like the sign-in cookie; the page learns the token from GET /auth/csrf instead. */
-  private static CookieCsrfTokenRepository csrfCookie() {
+  static CookieCsrfTokenRepository csrfCookie() {
     var repository = new CookieCsrfTokenRepository();
     repository.setCookieName("__Host-XSRF-TOKEN");
     repository.setCookiePath("/");
@@ -236,101 +225,11 @@ public class SecurityConfiguration {
     return repository;
   }
 
-  /**
-   * Spring would keep each sign-in's Auth0 tokens, in memory, to call Auth0 as the user. The API
-   * never does, so they would only hold live credentials and grow with every user.
-   */
-  private static final class NoAuthorizedClients implements OAuth2AuthorizedClientRepository {
-
-    @Override
-    public <T extends OAuth2AuthorizedClient> T loadAuthorizedClient(
-        String registrationId, Authentication principal, HttpServletRequest request) {
-      return null;
-    }
-
-    @Override
-    public void saveAuthorizedClient(
-        OAuth2AuthorizedClient client,
-        Authentication principal,
-        HttpServletRequest request,
-        HttpServletResponse response) {
-      // Kept nowhere.
-    }
-
-    @Override
-    public void removeAuthorizedClient(
-        String registrationId,
-        Authentication principal,
-        HttpServletRequest request,
-        HttpServletResponse response) {
-      // Nothing was kept.
-    }
-  }
-
-  /**
-   * The token from the header alone. Spring also reads a form field, which a plain HTML form on
-   * another origin can send; the header needs script running on this one.
-   */
-  private static final class HeaderOnlyCsrfTokens implements CsrfTokenRequestHandler {
-
-    private final XorCsrfTokenRequestAttributeHandler masked =
-        new XorCsrfTokenRequestAttributeHandler();
-
-    @Override
-    public void handle(
-        HttpServletRequest request, HttpServletResponse response, Supplier<CsrfToken> csrfToken) {
-      masked.handle(request, response, csrfToken);
-    }
-
-    @Override
-    public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
-      return request.getHeader(csrfToken.getHeaderName()) == null
-          ? null
-          : masked.resolveCsrfTokenValue(request, csrfToken);
-    }
-  }
-
-  /**
-   * Refuses a change a browser sent from any other origin, a user's VM under the same site
-   * included. Browsers say where a request comes from in Sec-Fetch-Site, and older ones in Origin;
-   * a request with neither, or with an Authorization header, comes from no browser page.
-   */
-  private static final class SameOriginChanges extends OncePerRequestFilter {
-
-    private static final java.util.Set<String> SAFE = java.util.Set.of("GET", "HEAD", "OPTIONS");
-
-    @Override
-    protected void doFilterInternal(
-        HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-        throws ServletException, IOException {
-      if (SAFE.contains(request.getMethod())
-          || request.getHeader(HttpHeaders.AUTHORIZATION) != null
-          || sameOrigin(request)) {
-        chain.doFilter(request, response);
-        return;
-      }
-      problem(request, response, HttpStatus.FORBIDDEN, "changes are accepted from this site only");
-    }
-
-    private static boolean sameOrigin(HttpServletRequest request) {
-      var site = request.getHeader("Sec-Fetch-Site");
-      if (site != null) {
-        return "same-origin".equals(site) || "none".equals(site);
-      }
-      var origin = request.getHeader(HttpHeaders.ORIGIN);
-      if (origin == null) {
-        return true;
-      }
-      var own = request.getScheme() + "://" + request.getHeader(HttpHeaders.HOST);
-      return origin.equalsIgnoreCase(own);
-    }
-  }
-
-  private static RequestMatcher publicPaths() {
+  static RequestMatcher publicPaths() {
     return matcher(PUBLIC);
   }
 
-  private static RequestMatcher matcher(String... patterns) {
+  static RequestMatcher matcher(String... patterns) {
     var matchers = PathPatternRequestMatcher.withDefaults();
     return new OrRequestMatcher(Arrays.stream(patterns).map(matchers::matcher).toList());
   }
@@ -340,7 +239,7 @@ public class SecurityConfiguration {
    * out of, and grants the role the account has now, so a role Auth0 changed applies from the next
    * sign-in on.
    */
-  private static Converter<Jwt, AbstractAuthenticationToken> currentAccount(UserRepository users) {
+  static Converter<Jwt, AbstractAuthenticationToken> currentAccount(UserRepository users) {
     return jwt -> {
       // A token issued for one purpose, such as asking for the verification email again, is no
       // sign-in.
@@ -364,63 +263,9 @@ public class SecurityConfiguration {
    * in, or the health check, into a 401. The resource server also exempts from CSRF every request
    * this resolves a token for, which is why the cookie is not read here but by {@link CookieToken}.
    */
-  private static BearerTokenResolver headerResolver(RequestMatcher publicPaths) {
+  static BearerTokenResolver headerResolver(RequestMatcher publicPaths) {
     var header = new DefaultBearerTokenResolver();
     return request -> publicPaths.matches(request) ? null : header.resolve(request);
-  }
-
-  /**
-   * Presents the cookie's token as a bearer header. It runs after the CSRF check, so a request that
-   * authenticates by cookie has had to pass it first.
-   */
-  private static final class CookieToken extends OncePerRequestFilter {
-
-    private final RequestMatcher publicPaths;
-
-    private CookieToken(RequestMatcher publicPaths) {
-      this.publicPaths = publicPaths;
-    }
-
-    @Override
-    protected void doFilterInternal(
-        HttpServletRequest request, HttpServletResponse response, FilterChain chain)
-        throws ServletException, IOException {
-      var token = cookie(request);
-      if (token == null
-          || request.getHeader(HttpHeaders.AUTHORIZATION) != null
-          || publicPaths.matches(request)) {
-        chain.doFilter(request, response);
-        return;
-      }
-      chain.doFilter(
-          new HttpServletRequestWrapper(request) {
-            @Override
-            public String getHeader(String name) {
-              return HttpHeaders.AUTHORIZATION.equalsIgnoreCase(name)
-                  ? "Bearer " + token
-                  : super.getHeader(name);
-            }
-
-            @Override
-            public Enumeration<String> getHeaders(String name) {
-              return HttpHeaders.AUTHORIZATION.equalsIgnoreCase(name)
-                  ? Collections.enumeration(List.of("Bearer " + token))
-                  : super.getHeaders(name);
-            }
-          },
-          response);
-    }
-
-    private static String cookie(HttpServletRequest request) {
-      if (request.getCookies() == null) {
-        return null;
-      }
-      return Arrays.stream(request.getCookies())
-          .filter(c -> COOKIE.equals(c.getName()) && !c.getValue().isBlank())
-          .map(Cookie::getValue)
-          .findFirst()
-          .orElse(null);
-    }
   }
 
   /**
@@ -429,7 +274,7 @@ public class SecurityConfiguration {
    * The id is parsed the way the controller binds it: a stricter parse here would let " <uuid>"
    * through as "not a UUID" while the controller trims it and acts on that workspace.
    */
-  private static AuthorizationManager<RequestAuthorizationContext> ownedWorkspace(
+  static AuthorizationManager<RequestAuthorizationContext> ownedWorkspace(
       WorkspaceRepository workspaces) {
     return (authentication, context) ->
         new AuthorizationDecision(
@@ -442,7 +287,7 @@ public class SecurityConfiguration {
    * privacy boundary: everyone on a workspace shares its VM, where the chats are stored. An id that
    * is not a UUID, or that no session there has, is let through for the controller to answer.
    */
-  private static AuthorizationManager<RequestAuthorizationContext> ownSession(
+  static AuthorizationManager<RequestAuthorizationContext> ownSession(
       WorkspaceRepository workspaces, WorkspaceSessionRepository sessions) {
     return (authentication, context) -> {
       var variables = context.getVariables();
@@ -467,7 +312,7 @@ public class SecurityConfiguration {
     };
   }
 
-  private static boolean owns(
+  static boolean owns(
       Authentication authentication, String workspaceId, WorkspaceRepository workspaces) {
     if (!(authentication instanceof JwtAuthenticationToken token)) {
       return false;
@@ -485,10 +330,8 @@ public class SecurityConfiguration {
     return workspaces.findAccess(id, user).orElse(true);
   }
 
-  private static void unauthorized(
-      HttpServletRequest request,
-      HttpServletResponse response,
-      org.springframework.security.core.AuthenticationException e)
+  static void unauthorized(
+      HttpServletRequest request, HttpServletResponse response, AuthenticationException e)
       throws IOException {
     response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
     problem(request, response, HttpStatus.UNAUTHORIZED, "sign in first");
@@ -498,7 +341,7 @@ public class SecurityConfiguration {
    * A missing CSRF token is the client's to fix, so it says so, as does an admin-only route. Any
    * other denial is a workspace the user may not reach, which answers as one that does not exist.
    */
-  private static void denied(
+  static void denied(
       HttpServletRequest request,
       HttpServletResponse response,
       AccessDeniedException denied,
@@ -514,7 +357,7 @@ public class SecurityConfiguration {
   }
 
   /** The RFC 9457 shape every other error has, written here because no controller is involved. */
-  private static void problem(
+  static void problem(
       HttpServletRequest request, HttpServletResponse response, HttpStatus status, String detail)
       throws IOException {
     var body = new LinkedHashMap<String, Object>();

@@ -47,7 +47,7 @@ function coverWith(billing: Billing, size: VmSize) {
 /** Why the balance cannot pay for the size: by how much, once the balance and the size are known. */
 function shortfall(billing: Billing | null, size: VmSize | undefined, serverType: string): string {
   if (!billing || !size || coverWith(billing, size).shortCents === 0) {
-    return `Your balance does not cover ${size?.plan ?? serverType}${size ? ` (${perDay(size.monthlyGross * 100)})` : ""}. Add funds, then create the workspace.`;
+    return `Your balance does not cover ${size?.plan ?? serverType}${size ? (" (" + (perDay(size.monthlyGross * 100)) + ")") : ""}. Add funds, then create the workspace.`;
   }
   const { neededCents, shortCents } = coverWith(billing, size);
   const span = formatHours(billing.requiredHours);
@@ -58,7 +58,7 @@ function shortfall(billing: Billing | null, size: VmSize | undefined, serverType
 }
 
 /** What the OpenRouter popup is doing, once the user has started it; null while there is nothing to say. */
-function connectNote(status: OpenRouterConnectStatus): { text: string; error: boolean } | null {
+function connectNote(status: OpenRouterConnectStatus): { text: string; error: boolean; } | null {
   switch (status) {
     case "waiting":
       return { text: "Approve the key in the OpenRouter window.", error: false };
@@ -74,7 +74,7 @@ function connectNote(status: OpenRouterConnectStatus): { text: string; error: bo
 }
 
 /** Leaves the dialog for the billing page. */
-function AddFundsLink({ onClose }: { readonly onClose: () => void }) {
+function AddFundsLink({ onClose }: { readonly onClose: () => void; }) {
   return (
     <a
       href={routePath({ name: "billing" })}
@@ -92,21 +92,21 @@ function AddFundsLink({ onClose }: { readonly onClose: () => void }) {
 }
 
 /** How long the balance lasts with the size, or what it lacks for the API to create it. */
-function BalanceHint({ billing, size, onClose }: { readonly billing: Billing; readonly size: VmSize; readonly onClose: () => void }) {
+function BalanceHint({ billing, size, onClose }: { readonly billing: Billing; readonly size: VmSize; readonly onClose: () => void; }) {
   const { monthCents, shortCents } = coverWith(billing, size);
   if (shortCents > 0) {
     return (
-      <div role="status" aria-label="Balance" className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm leading-6 text-zinc-700 dark:border-amber-950 dark:bg-amber-950/30 dark:text-zinc-300">
+      <output aria-label="Balance" className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-sm leading-6 text-zinc-700 dark:border-amber-950 dark:bg-amber-950/30 dark:text-zinc-300">
         <p>{shortfall(billing, size, size.serverType)}</p>
         <AddFundsLink onClose={onClose} />
-      </div>
+      </output>
     );
   }
   return (
-    <p role="status" aria-label="Balance" className="text-sm text-zinc-500 dark:text-zinc-400">
+    <output aria-label="Balance" className="block text-sm text-zinc-500 dark:text-zinc-400">
       {billing.monthlySpendCents === 0 ? "It costs" : "With it, your workspaces cost"} {perDay(monthCents)} ({formatMoney(monthCents)} a month).
       Your balance of {formatMoney(billing.balanceCents)} lasts {lasts(billing.balanceCents, monthCents)}.
-    </p>
+    </output>
   );
 }
 
@@ -234,7 +234,7 @@ export function CreateWorkspaceDialog({ initialName, onNameChosen, onCreate, onC
     }
   };
 
-  const keyLabel = async (): Promise<string | null> => `workspaced: ${name.trim()}`;
+  const keyLabel = (): Promise<string | null> => Promise.resolve(`workspaced: ${name.trim()}`);
 
   // Every new key becomes a named personal connector before the workspace uses it.
   const finish = async (key: string) => {
@@ -267,7 +267,7 @@ export function CreateWorkspaceDialog({ initialName, onNameChosen, onCreate, onC
   };
 
   const createChatGpt = async () => {
-    setPending(true);setConnectorError("");
+    setPending(true); setConnectorError("");
     try {
       const result = await onCreate({ name, serverType, modelProvider: "openai", apiKey: "", useChatGptPlan: true });
       if (result === "created") onClose(); else refused(result);
@@ -329,50 +329,23 @@ export function CreateWorkspaceDialog({ initialName, onNameChosen, onCreate, onC
           setRejected(false);
         }}
       />
-    )), <ChoiceCard key="chatgpt" name="workspace-provider" value="chatgpt" label="Use ChatGPT plan" detail="No API key required" icon={Sparkles} checked={chatGptPlan} disabled={pending || popupOpen} onChange={() => {setProviderId("chatgpt");setConnectorId("");setRejected(false);}} />];
+    )), <ChoiceCard key="chatgpt" name="workspace-provider" value="chatgpt" label="Use ChatGPT plan" detail="No API key required" icon={Sparkles} checked={chatGptPlan} disabled={pending || popupOpen} onChange={() => { setProviderId("chatgpt"); setConnectorId(""); setRejected(false); }} />];
   }
 
-  let stepBody;
-  if (step === 0) {
-    stepBody = (
-      <TextField
-        ref={nameInput}
-        id="workspace-name"
-        label="Name"
-        value={name}
-        maxLength={MAX_NAME}
-        onChange={(e) => setName(e.currentTarget.value)}
-      />
-    );
-  } else if (step === 1) {
-    stepBody = (
-      <fieldset ref={types} className="flex min-w-0 flex-col gap-2">
-        <legend className="mb-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-300">VM type</legend>
-        <VmSizePicker
-          sizes={sizes}
-          status={status}
-          value={serverType}
-          disabled={pending}
-          soldOut={soldOut}
-          waiting={waiting}
-          onWait={wait}
-          onChange={(type) => {
-            setServerType(type);
-            setSoldOut(null);
-            setNoFunds(false);
-          }}
-          onReload={reload}
-        />
-        {charged && billing && chosen && <BalanceHint billing={billing} size={chosen} onClose={onClose} />}
-      </fieldset>
-    );
-  } else {
+  const renderConnectorNotices = () => <>
+    {connectors.error && <p role="alert" className="text-sm text-rose-600">{connectors.error}</p>}
+    {connectorError && <p role="alert" className="text-sm text-rose-600">{connectorError}</p>}
+    {connectorId && rejected && <p role="alert" className="text-sm text-rose-600">The provider rejected this connector's key. Select another connector.</p>}
+    {checkingConnectorCredits && <output className="block text-sm text-zinc-500">Checking connector credits…</output>}
+    {noConnectorCredits && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">This AI connector has no credits remaining. Select another connector or add a funded key.</p>}
+  </>;
+  const renderProviderStep = () => {
     const switchTo = (paste: boolean) => (
       <button type="button" disabled={pending} onClick={() => { setPasting(paste); setRejected(false); }} className="w-fit text-sm font-medium text-zinc-600 underline underline-offset-4 hover:text-zinc-900 disabled:opacity-50 dark:text-zinc-400 dark:hover:text-zinc-100">
         {paste ? "Paste a key instead" : "Connect OpenRouter instead"}
       </button>
     );
-    stepBody = (
+    return (
       <>
         {(
           <fieldset className="flex min-w-0 flex-col gap-2">
@@ -386,18 +359,14 @@ export function CreateWorkspaceDialog({ initialName, onNameChosen, onCreate, onC
           <p className="mt-2">VM costs still apply. Chat stays unavailable until you connect.</p>
         </div>}
         {!chatGptPlan && ownConnectors.length > 0 && (
-          <label className="block text-sm font-medium">AI connector
+          <label className="block text-sm font-medium">{"AI connector"}
             <select aria-label="AI connector" className="mt-1.5 block w-full rounded-lg border border-zinc-300 bg-transparent p-2 dark:border-zinc-700" value={connectorId} disabled={pending || connectors.loading} onChange={event => { setConnectorId(event.target.value); setRejected(false); }}>
               {ownConnectors.map(c => <option key={c.id} value={c.id}>{c.name}{c.trial ? " — Default" : ""}</option>)}
               <option value="">New {provider?.name ?? "provider"} key</option>
             </select>
           </label>
         )}
-        {connectors.error && <p role="alert" className="text-sm text-rose-600">{connectors.error}</p>}
-        {connectorError && <p role="alert" className="text-sm text-rose-600">{connectorError}</p>}
-        {connectorId && rejected && <p role="alert" className="text-sm text-rose-600">The provider rejected this connector's key. Select another connector.</p>}
-        {checkingConnectorCredits && <p role="status" className="text-sm text-zinc-500">Checking connector credits…</p>}
-        {noConnectorCredits && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">This AI connector has no credits remaining. Select another connector or add a funded key.</p>}
+        {renderConnectorNotices()}
         {connecting && (
           <div className="flex flex-col gap-2 text-sm text-zinc-600 dark:text-zinc-400">
             <p>Sign in to OpenRouter and approve a key for this workspace. It is saved to your account, so later workspaces can reuse it.</p>
@@ -442,37 +411,93 @@ export function CreateWorkspaceDialog({ initialName, onNameChosen, onCreate, onC
         )}
       </>
     );
-  }
+  };
+  const renderStepBody = () => {
+    let stepBody;
+    if (step === 0) {
+      stepBody = (
+        <TextField
+          ref={nameInput}
+          id="workspace-name"
+          label="Name"
+          value={name}
+          maxLength={MAX_NAME}
+          onChange={(e) => setName(e.currentTarget.value)}
+        />
+      );
+    } else if (step === 1) {
+      stepBody = (
+        <fieldset ref={types} className="flex min-w-0 flex-col gap-2">
+          <legend className="mb-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-300">VM type</legend>
+          <VmSizePicker
+            sizes={sizes}
+            status={status}
+            value={serverType}
+            disabled={pending}
+            soldOut={soldOut}
+            waiting={waiting}
+            onWait={wait}
+            onChange={(type) => {
+              setServerType(type);
+              setSoldOut(null);
+              setNoFunds(false);
+            }}
+            onReload={reload}
+          />
+          {charged && billing && chosen && <BalanceHint billing={billing} size={chosen} onClose={onClose} />}
+        </fieldset>
+      );
+    } else {
+      stepBody = renderProviderStep();
+    }
 
-  let next;
-  if (step === 0) {
-    next = <Button label="Next" type="submit" icon={ArrowRight} disabled={!name.trim()} />;
-  } else if (step === 1) {
-    next = <Button label="Next" type="submit" icon={ArrowRight} disabled={!serverType || status !== "ready" || insufficientFunds} />;
-  } else if (chatGptPlan) {
-    next = <Button label="Create and connect ChatGPT" type="submit" icon={ArrowRight} busy={pending} disabled={pending} />;
-  } else if (connecting) {
-    next = (
-      <Button
-        label={openRouter.status === "connected" ? "Connected to OpenRouter" : "Connect OpenRouter"}
-        type="submit"
-        icon={openRouter.status === "connected" ? Check : Plug}
-        busy={pending || openRouter.status === "exchanging"}
-        disabled={!accepted || openRouter.status === "exchanging"}
-      />
-    );
-  } else {
-    next = (
-      <Button
-        label="Create workspace"
-        type="submit"
-        icon={ArrowRight}
-        busy={pending}
-        disabled={!provider || (!connectorId && (!apiKey.trim() || !accepted)) || (!!selected?.trial && !accepted) || rejected || connectorCreditBlocked}
-      />
-    );
-  }
+    return stepBody;
+  };
+  const stepBody = renderStepBody();
 
+  const renderNext = () => {
+    let next;
+    if (step === 0) {
+      next = <Button label="Next" type="submit" icon={ArrowRight} disabled={!name.trim()} />;
+    } else if (step === 1) {
+      next = <Button label="Next" type="submit" icon={ArrowRight} disabled={!serverType || status !== "ready" || insufficientFunds} />;
+    } else if (chatGptPlan) {
+      next = <Button label="Create and connect ChatGPT" type="submit" icon={ArrowRight} busy={pending} disabled={pending} />;
+    } else if (connecting) {
+      next = (
+        <Button
+          label={openRouter.status === "connected" ? "Connected to OpenRouter" : "Connect OpenRouter"}
+          type="submit"
+          icon={openRouter.status === "connected" ? Check : Plug}
+          busy={pending || openRouter.status === "exchanging"}
+          disabled={!accepted || openRouter.status === "exchanging"}
+        />
+      );
+    } else {
+      next = (
+        <Button
+          label="Create workspace"
+          type="submit"
+          icon={ArrowRight}
+          busy={pending}
+          disabled={!provider || (!connectorId && (!apiKey.trim() || !accepted)) || (!!selected?.trial && !accepted) || rejected || connectorCreditBlocked}
+        />
+      );
+    }
+
+    return next;
+  };
+  const next = renderNext();
+
+  const creationLabel = () => {
+    if (onNameChosen) {
+      return ["Name", "OpenRouter", "Trial machine"];
+    }
+    if (chatGptPlan) {
+      return [...STEPS, "Prepare workspace", "Connect ChatGPT"];
+    }
+    return STEPS;
+  };
   return (
     <Modal
       title="New workspace"
@@ -483,24 +508,22 @@ export function CreateWorkspaceDialog({ initialName, onNameChosen, onCreate, onC
       <form data-tour="workspace-name-form" onSubmit={submit} className="flex min-h-0 flex-col overflow-hidden">
         <ModalBody>
           <ol aria-label="Steps" className={chatGptPlan ? "grid grid-cols-2 gap-3 text-xs font-medium sm:grid-cols-3" : "flex items-center gap-2 text-xs font-medium"}>
-            {(onNameChosen ? ["Name", "OpenRouter", "Trial machine"] : chatGptPlan ? [...STEPS, "Prepare workspace", "Connect ChatGPT"] : STEPS).map((label, index) => {
+            {creationLabel().map((label, index) => {
               const reached = index <= step;
               return (
                 <li
                   key={label}
                   aria-current={index === step ? "step" : undefined}
-                  className={`flex items-center gap-2 ${
-                    reached ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-400 dark:text-zinc-500"
-                  }`}
+                  className={`flex items-center gap-2 ${reached ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-400 dark:text-zinc-500"
+                    }`}
                 >
                   {index > 0 && !chatGptPlan && <span aria-hidden className="h-px w-6 bg-zinc-300 dark:bg-zinc-700" />}
                   <span
                     aria-hidden
-                    className={`flex size-5 items-center justify-center rounded-full border ${
-                      reached
-                        ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
-                        : "border-zinc-300 dark:border-zinc-600"
-                    }`}
+                    className={`flex size-5 items-center justify-center rounded-full border ${reached
+                      ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
+                      : "border-zinc-300 dark:border-zinc-600"
+                      }`}
                   >
                     {index < step ? <Check className="size-3" strokeWidth={3} /> : index + 1}
                   </span>

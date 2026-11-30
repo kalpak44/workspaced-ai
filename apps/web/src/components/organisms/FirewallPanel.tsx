@@ -5,7 +5,7 @@ import { type FirewallProtocol, type FirewallRule, useFirewall } from "../../hoo
 import { Button, IconButton, Select, Spinner, TextField } from "../atoms";
 import { SettingsSection } from "../molecules";
 
-interface Props { readonly workspaceId: string }
+interface Props { readonly workspaceId: string; }
 
 const ANYONE = ["0.0.0.0/0", "::/0"];
 
@@ -30,7 +30,7 @@ export function FirewallPanel({ workspaceId }: Props) {
   const [source, setSource] = useState("");
   const [description, setDescription] = useState("");
   // null until the user ticks the box, so it shows what is saved without a render in between.
-  const [choice, setAllowed] = useState<boolean | null>(null);
+  const [choice, setChoice] = useState<boolean | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const allowed = choice ?? firewall?.agentAllowed ?? false;
@@ -59,11 +59,32 @@ export function FirewallPanel({ workspaceId }: Props) {
     report(await saveRules(firewall.rules.filter((_, i) => i !== index)), "Rule removal saved.");
   };
 
-  return <SettingsSection title="Firewall" description="Configure which inbound traffic the workspace's VM allows. A rule does not start a service or confirm public reachability.">
-    {loading ? <Spinner label="Loading the firewall" className="size-5 text-zinc-400" /> : !firewall ? <div className="space-y-3">
-      <p role="alert" className="text-sm text-rose-600">{error}</p>
-      <Button label="Retry" variant="secondary" onClick={retry} />
-    </div> : <>
+  const applicationMessage = () => {
+    if (loading) {
+      return <Spinner label="Loading the firewall" className="size-5 text-zinc-400" />;
+    }
+    if (!firewall) {
+      return <div className="space-y-3">
+        <p role="alert" className="text-sm text-rose-600">{error}</p>
+        <Button label="Retry" variant="secondary" onClick={retry} />
+      </div>;
+    }
+    const renderContent1 = () => {
+      if (status === "applied") {
+        return "VM confirmed these rules are applied.";
+      }
+      if (status === "failed") {
+        return "The VM could not confirm these rules are applied. It will retry automatically.";
+      }
+      if (status === "cloud") {
+        return "Rules read from the cloud firewall.";
+      }
+      if (status === "pending") {
+        return "Rules saved. Waiting for the VM to apply them.";
+      }
+      return "Awaiting VM confirmation. These are the saved rules.";
+    };
+    return <>
       <div className="flex items-center gap-2 rounded-md bg-zinc-50 px-4 py-3 text-sm dark:bg-zinc-900/60">
         <span className="text-zinc-500">Address</span>
         <code className="font-mono">{firewall.address ?? "Not assigned yet"}</code>
@@ -73,18 +94,14 @@ export function FirewallPanel({ workspaceId }: Props) {
 
       {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
       <p role={status === "failed" ? "alert" : undefined} className="text-sm text-zinc-500">
-        {status === "applied" ? "VM confirmed these rules are applied."
-          : status === "failed" ? "The VM could not confirm these rules are applied. It will retry automatically."
-          : status === "cloud" ? "Rules read from the cloud firewall."
-          : status === "pending" ? "Rules saved. Waiting for the VM to apply them."
-          : "Awaiting VM confirmation. These are the saved rules."}
+        {renderContent1()}
       </p>
 
       {firewall.rules.length === 0
         ? <p className="text-sm text-zinc-500">No inbound rules configured.</p>
         : <ul aria-label="Firewall rules" className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
           {firewall.rules.map((rule, index) => {
-            const name = `${rule.protocol.toUpperCase()}${rule.port ? ` ${rule.port}` : ""}`;
+            const name = `${rule.protocol.toUpperCase()}${rule.port ? (" " + (rule.port)) : ""}`;
             return <li key={`${rule.protocol}-${rule.port}-${index}`} className="flex items-center gap-3 px-4 py-2 text-sm">
               <span className="font-mono">{name}</span>
               <span className="min-w-0 flex-1 truncate text-zinc-500">{sources(rule)}{rule.description ? ` · ${rule.description}` : ""}</span>
@@ -117,17 +134,20 @@ export function FirewallPanel({ workspaceId }: Props) {
         event.preventDefault();
         const failure = await saveAgentAllowed(allowed);
         report(failure, "Agent permission saved.");
-        if (!failure) setAllowed(null);
+        if (!failure) setChoice(null);
       }}>
         <label className="flex items-start gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-          <input type="checkbox" checked={allowed} disabled={disabled} onChange={(event) => { setAllowed(event.target.checked); setNotice(""); setProblem(""); }} className="mt-0.5 size-4 accent-zinc-900 dark:accent-zinc-100" />
+          <input type="checkbox" checked={allowed} disabled={disabled} onChange={(event) => { setChoice(event.target.checked); setNotice(""); setProblem(""); }} className="mt-0.5 size-4 accent-zinc-900 dark:accent-zinc-100" />
           <span>Let the agent open and close ports<span className="block text-xs text-zinc-500">It asks you in the chat before it opens one.</span></span>
         </label>
         <Button label="Save agent permission" type="submit" busy={saving} disabled={disabled || allowed === firewall.agentAllowed} />
       </form>
       <p className="text-xs text-zinc-500">Anyone a rule lets in can reach whatever listens on that port.</p>
-    </>}
+    </>;
+  };
+  return <SettingsSection title="Firewall" description="Configure which inbound traffic the workspace's VM allows. A rule does not start a service or confirm public reachability.">
+    {applicationMessage()}
     {problem && <p role="alert" className="text-sm text-rose-600">{problem}</p>}
-    {notice && <p role="status" className="text-sm text-zinc-500">{notice}</p>}
+    {notice && <output className="block text-sm text-zinc-500">{notice}</output>}
   </SettingsSection>;
 }

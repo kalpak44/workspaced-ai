@@ -16,8 +16,8 @@ export function useWorkspaceTimeZone(workspace: Workspace, onChanged: (changes: 
       const saved = await setWorkspaceTimeZone(workspace.id, zone);
       onChanged({ timeZone: saved.timeZone, restartRequired: saved.restartRequired });
       setNotice("Time zone saved.");
-    } catch (failure) {
-      setNotice(failure instanceof ApiError && failure.status === 409
+    } catch (error_) {
+      setNotice(error_ instanceof ApiError && error_.status === 409
         ? "The workspace has no VM yet. Try again once it has started."
         : "Could not save the time zone. Please try again.");
     } finally {

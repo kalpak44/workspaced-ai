@@ -65,7 +65,7 @@ final class Worker {
   void close(CloseStatus status) {
     try {
       session.close(status);
-    } catch (IOException e) {
+    } catch (IOException _) {
       // Already gone, which is what closing wanted.
     }
   }
@@ -85,7 +85,7 @@ final class Worker {
     }
     try {
       current.control(json.readTree(message));
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       close(CloseStatus.BAD_DATA);
     }
   }

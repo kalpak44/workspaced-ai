@@ -60,7 +60,16 @@ export function SessionPage({ workspace, sessionId, deleting, onTitle, onModelCh
     reportChatPublicQuestion(sessionId, !!question);
     const waiting = !ready || chat.loading || (chat.busy && !question) || !!chat.error || (!reply.trim() && !question);
     reportChatBusy(sessionId, waiting);
-    reportChatCheckpoint(sessionId, waiting ? "" : question ? "Confirm making this page public on the internet?" : reply);
+    const renderSession = () => {
+      if (waiting) {
+        return "";
+      }
+      if (question) {
+        return "Confirm making this page public on the internet?";
+      }
+      return reply;
+    };
+    reportChatCheckpoint(sessionId, renderSession());
     const replies = chat.messages.filter(message => message.role === "assistant");
     if (tour?.step === TOUR_STEP.DEPLOY) {
       // A pre-publication question may mention the address before any server is running.
@@ -74,9 +83,11 @@ export function SessionPage({ workspace, sessionId, deleting, onTitle, onModelCh
     const issue = chat.error ?? (tour?.step === TOUR_STEP.BUILD && !chat.loading && !chat.busy && chat.messages.length === 0
       ? "Your recipe has not started yet. Click Retry to send it to your assistant." : null);
     if (!tour || !issue) { reportTourChatIssue(sessionId, null); return; }
-    reportTourChatIssue(sessionId, { message: issue, retry: async () => {
-      await recoverTourChat(workspace.id, sessionId, tour.step === TOUR_STEP.BUILD, chat.send, chat.reconnect);
-    } });
+    reportTourChatIssue(sessionId, {
+      message: issue, retry: async () => {
+        await recoverTourChat(workspace.id, sessionId, tour.step === TOUR_STEP.BUILD, chat.send, chat.reconnect);
+      }
+    });
     return () => reportTourChatIssue(sessionId, null);
   }, [sessionId, workspace.id, tour?.step, chat.error, chat.loading, chat.busy, chat.messages.length]);
 
@@ -97,44 +108,44 @@ export function SessionPage({ workspace, sessionId, deleting, onTitle, onModelCh
       />
       {ready ? (
         <FileLinkContext.Provider value={files.open}>
-        <ChatPanel
-          messages={chat.messages}
-          loading={chat.loading && chat.messages.length === 0}
-          busy={chat.busy}
-          creditNotice={creditNotice}
-          disabled={switchingAgent || !tourCanSend || credits.blocked}
-          forms={chat.forms}
-          onAnswer={async (id, answer) => {
-            if (credits.blocked && answer !== undefined) return false;
-            const expected = publicTourAnswer(chat.forms);
-            const accepted = await chat.answerForm(id, answer);
-            if (accepted && tour?.step === TOUR_STEP.CONFIRM_PUBLIC && expected?.id === id
+          <ChatPanel
+            messages={chat.messages}
+            loading={chat.loading && chat.messages.length === 0}
+            busy={chat.busy}
+            creditNotice={creditNotice}
+            disabled={switchingAgent || !tourCanSend || credits.blocked}
+            forms={chat.forms}
+            onAnswer={async (id, answer) => {
+              if (credits.blocked && answer !== undefined) return false;
+              const expected = publicTourAnswer(chat.forms);
+              const accepted = await chat.answerForm(id, answer);
+              if (accepted && tour?.step === TOUR_STEP.CONFIRM_PUBLIC && expected?.id === id
                 && JSON.stringify(answer) === JSON.stringify(expected.answer)) {
-              reportTourAction({ type: "public-confirmed", workspaceId: workspace.id, sessionId });
-            }
-            return accepted;
-          }}
-          error={sessions.error ?? chat.error ?? files.linkError}
-          onDismissError={() => {
-            sessions.dismissError();
-            chat.dismissError();
-            files.dismissLinkError();
-          }}
-          modelControl={<><ChatAgentPicker agents={agents} disabled={chat.busy || chat.forms.length > 0} /><ChatModelPicker workspace={workspace} disabled={chat.busy || switchingAgent} onChanged={onModelChanged} /></>}
-          onEdit={(id, text) => credits.blocked ? Promise.resolve(false) : chat.edit(id, text)}
-          onSend={async (text) => {
-            if (!tourCanSend || credits.blocked) return false;
-            if (tour && (tour.step === TOUR_STEP.CONFIRM_PUBLIC ? text !== TOUR_PUBLIC_PROMPT
-              : text !== TOUR_DESIGN_PROMPT && !TOUR_DESIGN_IDEAS.includes(text))) return false;
-            const sent = await chat.send(files.withAttachments(text));
-            if (sent) { files.clear(); reportTourAction({ type: "message-sent", workspaceId: workspace.id, sessionId }); }
-            return sent;
-          }}
-          onStop={chat.stop}
-          attachments={files.attachments}
-          onAttach={files.attach}
-          onDetach={files.detach}
-        />
+                reportTourAction({ type: "public-confirmed", workspaceId: workspace.id, sessionId });
+              }
+              return accepted;
+            }}
+            error={sessions.error ?? chat.error ?? files.linkError}
+            onDismissError={() => {
+              sessions.dismissError();
+              chat.dismissError();
+              files.dismissLinkError();
+            }}
+            modelControl={<><ChatAgentPicker agents={agents} disabled={chat.busy || chat.forms.length > 0} /><ChatModelPicker workspace={workspace} disabled={chat.busy || switchingAgent} onChanged={onModelChanged} /></>}
+            onEdit={(id, text) => credits.blocked ? Promise.resolve(false) : chat.edit(id, text)}
+            onSend={async (text) => {
+              if (!tourCanSend || credits.blocked) return false;
+              if (tour && (tour.step === TOUR_STEP.CONFIRM_PUBLIC ? text !== TOUR_PUBLIC_PROMPT
+                : text !== TOUR_DESIGN_PROMPT && !TOUR_DESIGN_IDEAS.includes(text))) return false;
+              const sent = await chat.send(files.withAttachments(text));
+              if (sent) { files.clear(); reportTourAction({ type: "message-sent", workspaceId: workspace.id, sessionId }); }
+              return sent;
+            }}
+            onStop={chat.stop}
+            attachments={files.attachments}
+            onAttach={files.attach}
+            onDetach={files.detach}
+          />
         </FileLinkContext.Provider>
       ) : (
         <WorkspaceStatusView workspace={workspace} deleting={deleting} />

@@ -10,7 +10,6 @@ const PAGE_SIZE = 10;
 
 type Tab = "user" | "scheduled";
 
-
 interface Props {
   readonly modelControl?: ReactNode;
   readonly creditNotice?: ReactNode;
@@ -33,7 +32,7 @@ interface Props {
 }
 
 /** A session row's outline, shaped like SessionCard, while the list loads. */
-function Placeholder({ width }: { readonly width: string }) {
+function Placeholder({ width }: { readonly width: string; }) {
   return (
     <li aria-hidden className="flex items-center gap-3 px-4 py-3.5">
       <Skeleton className="size-8 shrink-0 rounded-lg" />
@@ -85,6 +84,15 @@ export function SessionList(props: Props) {
     setSelected(null);
   };
 
+  const emptyMessage = () => {
+    if (needle !== "") {
+      return `No sessions match “${query.trim()}”.`;
+    }
+    if (tab === "scheduled") {
+      return "No scheduled runs yet. Each run of a scheduled task opens a session here.";
+    }
+    return "No sessions yet. Start a task to work with your workspace’s files.";
+  };
   return (
     <section aria-label="Sessions" className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 pt-6 pb-10 sm:px-6 sm:pt-8">
       {props.error && <ErrorBanner message={props.error} onDismiss={props.onDismissError} />}
@@ -99,7 +107,7 @@ export function SessionList(props: Props) {
           autoFocus
           placeholder="Describe a task, and a new session starts on it…"
           onSend={props.onStart}
-          onStop={() => {}}
+          onStop={() => { }}
           attachments={props.attachments}
           onAttach={props.onAttach}
           onDetach={props.onDetach}
@@ -151,11 +159,7 @@ export function SessionList(props: Props) {
         )}
         {!loading && sessions.length === 0 ? (
           <p className="rounded-xl border border-dashed border-zinc-300 px-4 py-10 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-            {needle !== ""
-              ? `No sessions match “${query.trim()}”.`
-              : tab === "scheduled"
-              ? "No scheduled runs yet. Each run of a scheduled task opens a session here."
-              : "No sessions yet. Start a task to work with your workspace’s files."}
+            {emptyMessage()}
           </p>
         ) : (
           <ul className="card flex flex-col divide-y divide-zinc-200 overflow-hidden dark:divide-zinc-800" aria-busy={loading}>

@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.notification;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.api.auth.Auth0Users;
 import io.github.kalpak44.workspacedai.api.auth.AuthProperties;
 import io.github.kalpak44.workspacedai.api.auth.UserEntity;
@@ -100,14 +102,16 @@ class NotificationMails {
                     .filter(n -> n.claimMail(Instant.now()))
                     .map(NotificationEntity::mail));
     if (event.isEmpty()) return;
-    var mail = event.orElseThrow();
+    var intent = event.orElseThrow();
     boolean sent = false;
     try {
-      send(mail);
+      send(intent);
       sent = true;
     } catch (RuntimeException e) {
       LOG.warn(
-          "a notification to user {} could not be mailed: {}", mail.user(), e.getClass().getName());
+          "a notification to user {} could not be mailed: {}",
+          intent.user(),
+          e.getClass().getName());
     }
     var success = sent;
     transactions.executeWithoutResult(
@@ -134,7 +138,7 @@ class NotificationMails {
     if (action == null) {
       return message.body();
     }
-    var link = properties.appUrl().replaceAll("/+$", "") + action.path();
+    var link = withoutTrailingSlashes(properties.appUrl()) + action.path();
     return message.body() + "\n\n[" + action.label() + "](" + link + ")";
   }
 }

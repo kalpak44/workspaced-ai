@@ -3,12 +3,8 @@ package io.github.kalpak44.workspacedai.agenthub.tunnel;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Arrays;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -31,12 +27,12 @@ import tools.jackson.databind.json.JsonMapper;
 @RestController
 public class HarnessProxyController {
 
-  private static final Logger log = LoggerFactory.getLogger(HarnessProxyController.class);
+  static final Logger log = LoggerFactory.getLogger(HarnessProxyController.class);
 
   // Under the 32 KiB a WebSocket library reads per message by default.
-  private static final int CHUNK = 16 * 1024;
+  static final int CHUNK = 16 * 1024;
   // A harness that never answers would otherwise hold its worker for good.
-  private static final Duration ANSWER_TIMEOUT = Duration.ofMinutes(10);
+  static final Duration ANSWER_TIMEOUT = Duration.ofMinutes(10);
 
   private final WorkerRegistry workers;
   private final JsonMapper json;
@@ -67,7 +63,7 @@ public class HarnessProxyController {
             .put("method", request.getMethod())
             .put("path", target.path());
     head.set("headers", json.valueToTree(ProxyHeaders.ofRequest(request)));
-    var exchange = new Exchange();
+    var exchange = new HarnessProxyControllerExchange();
     var worker = workers.start(target.vmId(), exchange, head);
     try {
       send(request, worker);
@@ -88,12 +84,12 @@ public class HarnessProxyController {
         }
       }
       worker.send(json.createObjectNode().put("type", "end"));
-    } catch (IOException e) {
+    } catch (IOException _) {
       throw TunnelException.dropped("the request could not be passed to the harness");
     }
   }
 
-  private void answer(Exchange exchange, HttpServletResponse response) {
+  private void answer(HarnessProxyControllerExchange exchange, HttpServletResponse response) {
     var message =
         switch (exchange.next(ANSWER_TIMEOUT)) {
           case JsonNode head when "response".equals(type(head)) -> head;
@@ -127,73 +123,7 @@ public class HarnessProxyController {
     }
   }
 
-  private static String type(JsonNode message) {
+  static String type(JsonNode message) {
     return message.path("type").asString("");
-  }
-
-  /**
-   * What the worker sends, queued for the request thread: control messages as JSON, payload as byte
-   * arrays, and {@link #CLOSED} when the socket goes. The bound holds a fast harness back to the
-   * pace of a slow caller, by holding up the worker socket's reads.
-   */
-  private static final class Exchange implements WorkerListener {
-
-    private static final Object CLOSED = new Object();
-
-    private final BlockingQueue<Object> received = new LinkedBlockingQueue<>(64);
-    private volatile boolean done;
-    private boolean socketClosed;
-
-    @Override
-    public void control(JsonNode message) {
-      put(message);
-    }
-
-    @Override
-    public void payload(ByteBuffer part, boolean last) {
-      var bytes = new byte[part.remaining()];
-      part.get(bytes);
-      put(bytes);
-    }
-
-    @Override
-    public void closed(CloseStatus status) {
-      put(CLOSED);
-    }
-
-    /**
-     * @param timeout null to wait for as long as it takes
-     * @return null when nothing came in time, or the exchange is over
-     */
-    Object next(Duration timeout) {
-      try {
-        var next =
-            timeout == null
-                ? received.take()
-                : received.poll(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        socketClosed = next == CLOSED;
-        return socketClosed ? null : next;
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return null;
-      }
-    }
-
-    /** Stops queueing, so a socket thread waiting for room is let go. */
-    void finish() {
-      done = true;
-      received.clear();
-    }
-
-    // Gives up once the request thread has stopped reading, so a full queue cannot hang the socket.
-    private void put(Object item) {
-      try {
-        while (!done && !received.offer(item, 1, TimeUnit.SECONDS)) {
-          // Still reading; wait for room.
-        }
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-      }
-    }
   }
 }

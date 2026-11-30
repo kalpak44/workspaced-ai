@@ -100,8 +100,11 @@ public class FundsReminder {
     if (hoursLeft < WARN_BEFORE.toHours()) {
       var days = hoursLeft / 24;
       // In the daily key too, so a milestone crossed during the day is told of at once.
-      var milestone = hoursLeft < 24 ? "1d" : hoursLeft < 72 ? "3d" : "7d";
-      var mailed =
+      String milestone;
+      if (hoursLeft < 24) milestone = "1d";
+      else if (hoursLeft < 72) milestone = "3d";
+      else milestone = "7d";
+      boolean mailed =
           users
               .findById(user)
               .map(u -> Boolean.TRUE.equals(u.getMailPreferences().balanceReminders()))

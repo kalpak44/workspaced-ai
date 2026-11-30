@@ -52,7 +52,7 @@ class RecipesTest {
     recipes.deleteAll();
     users.findAll().stream().filter(u -> !u.getId().equals(TestUsers.ADMIN)).forEach(users::delete);
     users.save(TestUsers.newUser("ada@example.com", "Ada", "Lovelace"));
-    admin = TestUsers.bearer(port);
+    admin = TestUsers.adminBearer();
     ada =
         TestUsers.bearer(
             users.findByIdpSubject(TestUsers.subject("ada@example.com")).orElseThrow());

@@ -71,9 +71,9 @@ final class SocketRelay implements WorkerListener {
       throw e.getCause() instanceof TunnelException refused
           ? refused
           : TunnelException.dropped("the harness socket could not be opened");
-    } catch (TimeoutException e) {
+    } catch (TimeoutException _) {
       throw new TunnelException(HttpStatus.GATEWAY_TIMEOUT, "the harness socket did not open");
-    } catch (InterruptedException e) {
+    } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
       throw TunnelException.dropped("interrupted opening the harness socket");
     }
@@ -190,7 +190,7 @@ final class SocketRelay implements WorkerListener {
   private void sendToApi(WebSocketMessage<?> message) {
     try {
       api.sendMessage(message);
-    } catch (IOException e) {
+    } catch (IOException _) {
       closeApi(CloseStatus.SERVER_ERROR);
     }
   }
@@ -198,7 +198,7 @@ final class SocketRelay implements WorkerListener {
   private void closeApi(CloseStatus status) {
     try {
       api.close(status);
-    } catch (IOException e) {
+    } catch (IOException _) {
       // Already gone.
     }
   }
@@ -232,7 +232,7 @@ final class SocketRelay implements WorkerListener {
     fromApi.reset();
     try {
       worker.get().send(message);
-    } catch (IOException e) {
+    } catch (IOException _) {
       toApi(CloseStatus.SERVER_ERROR.withReason("the harness connection closed"));
     }
   }
@@ -248,7 +248,7 @@ final class SocketRelay implements WorkerListener {
                 .put("type", "end")
                 .put("code", end.getCode())
                 .put("reason", end.getReason()));
-      } catch (IOException e) {
+      } catch (IOException _) {
         // The worker is gone too, which ends the exchange all the same.
       }
     }

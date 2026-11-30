@@ -52,7 +52,7 @@ class WorkspaceEventsTest {
             TestUsers.ADMIN, "Research", ModelProvider.OPENROUTER, "sk-test", null, "UTC");
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/workspaces/events"))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Accept", "text/event-stream")
             .build();
     var response = HttpClient.newHttpClient().send(request, BodyHandlers.ofLines());
@@ -90,7 +90,7 @@ class WorkspaceEventsTest {
         service.create(TestUsers.ADMIN, "Mine", ModelProvider.OPENROUTER, "sk-test", null, "UTC");
     var request =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/workspaces/events"))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Accept", "text/event-stream")
             .build();
     var lines = HttpClient.newHttpClient().send(request, BodyHandlers.ofLines()).body().iterator();

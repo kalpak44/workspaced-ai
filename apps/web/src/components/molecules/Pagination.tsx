@@ -9,7 +9,7 @@ interface Props {
   /** What one item is called; names the buttons, e.g. "Next session page". */
   readonly noun: string;
   /** One-based range shown and the total, for the "1–10 of 42" summary. */
-  readonly range?: { readonly first: number; readonly last: number; readonly total: number };
+  readonly range?: { readonly first: number; readonly last: number; readonly total: number; };
   readonly disabled?: boolean;
 }
 
@@ -50,9 +50,9 @@ export function Pagination({ page, pageCount, onChange, label, noun, range, disa
           <ChevronLeft aria-hidden className="size-4" />
         </button>
         <span className="hidden items-center gap-1 sm:flex">
-          {pageWindow(page, pageCount).map((entry, index) =>
+          {pageWindow(page, pageCount).map((entry, index, entries) =>
             entry === "gap" ? (
-              <span key={`gap-${index}`} aria-hidden className="inline-flex h-9 min-w-6 items-center justify-center text-sm text-zinc-400">…</span>
+              <span key={`gap-after-${entries[index - 1]}`} aria-hidden className="inline-flex h-9 min-w-6 items-center justify-center text-sm text-zinc-400">…</span>
             ) : (
               <button key={entry} type="button" aria-label={`${capitalise(noun)} page ${entry}`} aria-current={entry === page ? "page" : undefined}
                 disabled={disabled} onClick={() => go(entry)} className={NUMBER}>

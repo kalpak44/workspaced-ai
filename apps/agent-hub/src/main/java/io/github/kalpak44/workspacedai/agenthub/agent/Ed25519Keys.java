@@ -42,7 +42,7 @@ public final class Ed25519Keys {
       verifier.initVerify(key);
       verifier.update(message);
       return verifier.verify(signature);
-    } catch (GeneralSecurityException e) {
+    } catch (GeneralSecurityException _) {
       return false;
     }
   }

@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.api.domain;
 
+import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
+
 import io.github.kalpak44.workspacedai.api.compute.VmAddress;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
@@ -124,16 +126,7 @@ public class DomainService {
     try {
       return view(
           domains.save(
-              new WorkspaceDomainEntity(
-                  workspaceId,
-                  zone,
-                  host,
-                  provider,
-                  vm.vmId(),
-                  vm.ipv4(),
-                  vm.ipv6(),
-                  vm.hostname(),
-                  Instant.now())));
+              new WorkspaceDomainEntity(workspaceId, zone, host, provider, vm, Instant.now())));
     } catch (DataIntegrityViolationException e) {
       // Two attaches of the same name at once; the other one's is the answer.
       return domains
@@ -195,31 +188,7 @@ public class DomainService {
     }
     var changed = new HashSet<>(live.keySet());
     changed.addAll(published.keySet());
-    for (var workspaceId : changed) {
-      var names = live.getOrDefault(workspaceId, List.of());
-      var content =
-          names.isEmpty() ? "" : String.join("\n", names.stream().sorted().toList()) + "\n";
-      if (content.equals(published.getOrDefault(workspaceId, ""))) {
-        continue;
-      }
-      if (!workspaces.existsById(workspaceId)) {
-        published.remove(workspaceId);
-        continue;
-      }
-      try {
-        var endpoint = runtime.harness(workspaceId);
-        if (endpoint.isPresent()) {
-          harness.writeDomains(endpoint.get(), content);
-          if (content.isEmpty()) {
-            published.remove(workspaceId);
-          } else {
-            published.put(workspaceId, content);
-          }
-        }
-      } catch (RuntimeException e) {
-        log.debug("could not give workspace {} its domains: {}", workspaceId, e.getMessage());
-      }
-    }
+    for (var workspaceId : changed) publish(workspaceId, live.getOrDefault(workspaceId, List.of()));
   }
 
   /** What a site in the workspace answers on: the domain and its www, or the one name. */
@@ -280,7 +249,7 @@ public class DomainService {
         domain.getDomain(),
         domain.getHost(),
         variables,
-        properties.appUrl().replaceAll("/+$", "")
+        withoutTrailingSlashes(properties.appUrl())
             + "/workspaces/"
             + domain.getWorkspaceId()
             + "/settings/domains",
@@ -365,5 +334,29 @@ public class DomainService {
 
   private static ResponseStatusException badRequest(String detail) {
     return new ResponseStatusException(HttpStatus.BAD_REQUEST, detail);
+  }
+
+  private void publish(UUID workspaceId, List<String> names) {
+    var content = names.isEmpty() ? "" : String.join("\n", names.stream().sorted().toList()) + "\n";
+    if (content.equals(published.getOrDefault(workspaceId, ""))) {
+      return;
+    }
+    if (!workspaces.existsById(workspaceId)) {
+      published.remove(workspaceId);
+      return;
+    }
+    try {
+      var endpoint = runtime.harness(workspaceId);
+      if (endpoint.isPresent()) {
+        harness.writeDomains(endpoint.get(), content);
+        if (content.isEmpty()) {
+          published.remove(workspaceId);
+        } else {
+          published.put(workspaceId, content);
+        }
+      }
+    } catch (RuntimeException e) {
+      log.debug("could not give workspace {} its domains: {}", workspaceId, e.getMessage());
+    }
   }
 }

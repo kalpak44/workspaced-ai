@@ -17,15 +17,15 @@ const MAX_CENTS = 100000;
 const euros = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
 
 /** "€10 lasts about 4 weeks of a Starter workspace at €0.35 a day": what a first top-up buys, on the default plan. */
-function FirstTopUpHint({ amountCents }: { readonly amountCents: number }) {
+function FirstTopUpHint({ amountCents }: { readonly amountCents: number; }) {
   const { sizes } = useVmSizes();
   const plan = sizes.find((size) => size.isDefault) ?? sizes[0];
   if (!plan) return null;
   const monthlyCents = plan.monthlyGross * 100;
   return (
-    <p role="status" aria-label="What it buys" className="text-sm text-zinc-500 dark:text-zinc-400">
+    <output aria-label="What it buys" className="block text-sm text-zinc-500 dark:text-zinc-400">
       {formatMoney(amountCents)} lasts {lasts(amountCents, monthlyCents)} of a {plan.plan} workspace at {perDay(monthlyCents)}.
-    </p>
+    </output>
   );
 }
 
@@ -46,17 +46,7 @@ export function AddFundsDialog({ balanceCents, vatPercent, first = false, busy =
   const presets = first ? FIRST_PRESETS : PRESETS;
   // The field holds the amount; a preset only fills it in, and shows as chosen while it matches.
   const [custom, setCustom] = useState(euros(presets[0]));
-  const amount = custom.trim() === "" ? Number.NaN : Math.round(Number(custom) * 100);
-  const valid = Number.isFinite(amount) && amount >= MIN_CENTS && amount <= MAX_CENTS;
-  // Without the rate the total is unknown, and a charge nobody was shown is not taken.
-  const rate = typeof vatPercent === "number" && Number.isFinite(vatPercent) ? vatPercent : null;
-  // Rounded half up, as Stripe rounds the tax it charges.
-  const vat = valid && rate !== null ? Math.round((amount * rate) / 100) : 0;
-  const total = valid ? amount + vat : 0;
-  const payable = valid && rate !== null;
-  const error = custom.trim() !== "" && !valid
-    ? `Enter between ${formatMoney(MIN_CENTS)} and ${formatMoney(MAX_CENTS)}.`
-    : null;
+  const { amount, valid, rate, vat, total, payable, error } = fundingQuote(custom, vatPercent);
 
   return (
     <Modal title="Add funds" description={`Your balance is ${formatMoney(balanceCents)}.`} onClose={onClose}>
@@ -106,4 +96,19 @@ export function AddFundsDialog({ balanceCents, vatPercent, first = false, busy =
       </form>
     </Modal>
   );
+}
+
+function fundingQuote(custom: string, vatPercent: number | undefined) {
+  const amount = custom.trim() === "" ? Number.NaN : Math.round(Number(custom) * 100);
+  const valid = Number.isFinite(amount) && amount >= MIN_CENTS && amount <= MAX_CENTS;
+  // Without the rate the total is unknown, and a charge nobody was shown is not taken.
+  const rate = typeof vatPercent === "number" && Number.isFinite(vatPercent) ? vatPercent : null;
+  // Rounded half up, as Stripe rounds the tax it charges.
+  const vat = valid && rate !== null ? Math.round((amount * rate) / 100) : 0;
+  const total = valid ? amount + vat : 0;
+  const payable = valid && rate !== null;
+  const error = custom.trim() !== "" && !valid
+    ? `Enter between ${formatMoney(MIN_CENTS)} and ${formatMoney(MAX_CENTS)}.`
+    : null;
+  return { amount, valid, rate, vat, total, payable, error };
 }

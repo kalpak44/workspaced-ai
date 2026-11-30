@@ -67,6 +67,34 @@ export function MonitoringPage({ workspace, deleting }: Props) {
     { label: "Network", icon: Network, ...latest(metrics.metrics, "network-traffic") },
   ];
 
+  const renderMonitoring = () => {
+    if (!ready) {
+      return <WorkspaceStatusView workspace={workspace} deleting={deleting} />;
+    }
+    if (status === "failed") {
+      return <EmptyState title="Metrics are unavailable" hint="The workspace's metrics could not be loaded. Please try again later." />;
+    }
+    if (!metrics) {
+      return <EmptyState busy title="Loading metrics…" hint="Fetching the workspace's metrics" />;
+    }
+    return <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-10 sm:px-6">
+      <ul aria-label="Now" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tiles?.map(({ label, icon: Icon, value, detail }) => (
+          <MetricTile key={label} label={label} icon={Icon} value={value ?? "—"} detail={detail} />
+        ))}
+      </ul>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {metrics.metrics.map((metric) => (
+          <MetricChart key={metric.id} metric={metric} timestamps={metrics.timestamps} domain={domain} formatTime={format}
+            note={metric.id === "cpu" ? `100% = all ${metrics.cores} vCPU` : undefined} />
+        ))}
+      </div>
+      <p className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+        <Activity aria-hidden className="size-3.5" />
+        {range === "live" ? "Showing the last 15 minutes, refreshed every 30 seconds." : `Showing ${RANGE_OPTIONS.find(([value]) => value === range)?.[1].toLowerCase()}.`} Times are in your time zone.
+      </p>
+    </div>;
+  };
   return (
     <>
       {/* The tab above already says Monitoring; the title stays for readers and the outline. */}
@@ -86,28 +114,7 @@ export function MonitoringPage({ workspace, deleting }: Props) {
           </div>
         )}
       </div>
-      {!ready ? <WorkspaceStatusView workspace={workspace} deleting={deleting} />
-        : status === "failed" ? <EmptyState title="Metrics are unavailable" hint="The workspace's metrics could not be loaded. Please try again later." />
-        : !metrics ? <EmptyState busy title="Loading metrics…" hint="Fetching the workspace's metrics" />
-        : (
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 pt-4 pb-10 sm:px-6">
-            <ul aria-label="Now" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {tiles?.map(({ label, icon: Icon, value, detail }) => (
-                <MetricTile key={label} label={label} icon={Icon} value={value ?? "—"} detail={detail} />
-              ))}
-            </ul>
-            <div className="grid gap-4 xl:grid-cols-2">
-              {metrics.metrics.map((metric) => (
-                <MetricChart key={metric.id} metric={metric} timestamps={metrics.timestamps} domain={domain} formatTime={format}
-                  note={metric.id === "cpu" ? `100% = all ${metrics.cores} vCPU` : undefined} />
-              ))}
-            </div>
-            <p className="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-              <Activity aria-hidden className="size-3.5" />
-              {range === "live" ? "Showing the last 15 minutes, refreshed every 30 seconds." : `Showing ${RANGE_OPTIONS.find(([value]) => value === range)?.[1].toLowerCase()}.`} Times are in your time zone.
-            </p>
-          </div>
-        )}
+      {renderMonitoring()}
     </>
   );
 }

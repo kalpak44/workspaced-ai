@@ -28,7 +28,7 @@ public record DomainProperties(
     @DefaultValue("_dck1") String keyName,
     @DefaultValue("workspaced.online") String providerId,
     @DefaultValue("https://ai.workspaced.online") String appUrl,
-    @DefaultValue("dns://1.1.1.1") String resolver,
+    String resolver,
     @DefaultValue("5s") Duration timeout,
     @DefaultValue("20") int maxPerWorkspace,
     @DefaultValue List<String> liveProviders,

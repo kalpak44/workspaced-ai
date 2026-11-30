@@ -39,11 +39,9 @@ class SupervisorPropertiesTest {
 
   @Test
   void refusesUntrustedOrUnpinnedConfiguration() {
-    assertThatThrownBy(
-            () ->
-                new SupervisorProperties("latest", "http://example.com", "", "", false, null)
-                    .forVm(canary))
-        .isInstanceOf(IllegalStateException.class);
+    var configuration =
+        new SupervisorProperties("latest", "http://example.com", "", "", false, null);
+    assertThatThrownBy(() -> configuration.forVm(canary)).isInstanceOf(IllegalStateException.class);
   }
 
   @Test

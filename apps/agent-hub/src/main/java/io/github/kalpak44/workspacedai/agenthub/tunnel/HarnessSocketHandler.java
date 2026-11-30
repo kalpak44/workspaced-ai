@@ -50,13 +50,7 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
       head.set("headers", json.valueToTree(ProxyHeaders.ofHandshake(servlet)));
       var relay = new SocketRelay(json);
       relay.attach(workers.start(target.vmId(), relay, head));
-      String protocol;
-      try {
-        protocol = relay.awaitOpen(OPEN_TIMEOUT);
-      } catch (TunnelException e) {
-        relay.abandon();
-        throw e;
-      }
+      var protocol = awaitOpen(relay);
       attributes.put(RELAY, relay);
       // afterHandshake is not handed the attributes, and the handshake handler reads it here.
       servlet.setAttribute(RELAY, relay);
@@ -65,6 +59,15 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
     } catch (TunnelException e) {
       Handshakes.refuse(request, response, json, e.status(), e.getMessage());
       return false;
+    }
+  }
+
+  private static String awaitOpen(SocketRelay relay) {
+    try {
+      return relay.awaitOpen(OPEN_TIMEOUT);
+    } catch (TunnelException e) {
+      relay.abandon();
+      throw e;
     }
   }
 

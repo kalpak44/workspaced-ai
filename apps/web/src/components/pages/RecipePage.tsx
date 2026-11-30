@@ -50,6 +50,60 @@ export function RecipePage({ recipeId, workspaces, onTitle }: Props) {
   const isPublic = recipe.visibility === "PUBLIC";
   const canDelete = recipe.mine || account?.role === "ADMIN";
 
+  const ratingLabel = () => {
+    if (recipe.rating.count === 0) {
+      return "No ratings yet";
+    }
+    if (recipe.rating.count === 1) {
+      return "1 rating";
+    }
+    return `${recipe.rating.count} ratings`;
+  };
+  const renderRating = () => (
+    <section aria-label="Rating" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
+      {isPublic ? (
+        <>
+          <div className="flex items-center gap-3">
+            <span className="text-3xl font-semibold tabular-nums">{recipe.rating.count > 0 ? recipe.rating.average.toFixed(1) : "–"}</span>
+            <div className="flex flex-col gap-0.5">
+              <Stars value={recipe.rating.average} className="size-4" />
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                {ratingLabel()}
+                {recipe.uses > 0 && ` · used in ${recipe.uses === 1 ? "1 workspace" : ("" + (recipe.uses) + " workspaces")}`}
+              </span>
+            </div>
+          </div>
+          {recipe.mine ? (
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">Others rate your recipe once they have tried it.</p>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span className="text-sm text-zinc-500 dark:text-zinc-400">{recipe.myRating ? "Your rating" : "Rate it"}</span>
+              <RatingInput
+                value={recipe.myRating}
+                disabled={rating}
+                onChange={async (stars) => {
+                  setRating(true);
+                  if (!(await rate(stars))) setNotice("Could not save your rating.");
+                  setRating(false);
+                }}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
+          <Lock aria-hidden className="size-4" />
+          Only you can see this recipe. To share it, create it again as a public one.
+        </p>
+      )}
+      {recipe.mine || canDelete ? (
+        <div className="flex w-full flex-wrap gap-2 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+          {recipe.mine && <Button label="Revise with the agent" icon={Bot} variant="secondary" onClick={() => setDialog("revise")} />}
+          {canDelete && <Button label="Delete" icon={Trash2} variant="secondary" onClick={() => setDialog("delete")} />}
+        </div>
+      ) : null}
+    </section>
+  );
   return (
     <>
       <PageHeader
@@ -86,49 +140,7 @@ export function RecipePage({ recipeId, workspaces, onTitle }: Props) {
             )}
           </header>
 
-          <section aria-label="Rating" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
-            {isPublic ? (
-              <>
-                <div className="flex items-center gap-3">
-                  <span className="text-3xl font-semibold tabular-nums">{recipe.rating.count > 0 ? recipe.rating.average.toFixed(1) : "–"}</span>
-                  <div className="flex flex-col gap-0.5">
-                    <Stars value={recipe.rating.average} className="size-4" />
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                      {recipe.rating.count === 0 ? "No ratings yet" : recipe.rating.count === 1 ? "1 rating" : `${recipe.rating.count} ratings`}
-                      {recipe.uses > 0 && ` · used in ${recipe.uses === 1 ? "1 workspace" : `${recipe.uses} workspaces`}`}
-                    </span>
-                  </div>
-                </div>
-                {recipe.mine ? (
-                  <p className="text-sm text-zinc-500 dark:text-zinc-400">Others rate your recipe once they have tried it.</p>
-                ) : (
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm text-zinc-500 dark:text-zinc-400">{recipe.myRating ? "Your rating" : "Rate it"}</span>
-                    <RatingInput
-                      value={recipe.myRating}
-                      disabled={rating}
-                      onChange={async (stars) => {
-                        setRating(true);
-                        if (!(await rate(stars))) setNotice("Could not save your rating.");
-                        setRating(false);
-                      }}
-                    />
-                  </div>
-                )}
-              </>
-            ) : (
-              <p className="flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
-                <Lock aria-hidden className="size-4" />
-                Only you can see this recipe. To share it, create it again as a public one.
-              </p>
-            )}
-            {recipe.mine || canDelete ? (
-              <div className="flex w-full flex-wrap gap-2 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-                {recipe.mine && <Button label="Revise with the agent" icon={Bot} variant="secondary" onClick={() => setDialog("revise")} />}
-                {canDelete && <Button label="Delete" icon={Trash2} variant="secondary" onClick={() => setDialog("delete")} />}
-              </div>
-            ) : null}
-          </section>
+          {renderRating()}
           {notice && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{notice}</p>}
 
           <section aria-label="Steps" className="rounded-xl border border-zinc-200 dark:border-zinc-800">
@@ -198,7 +210,7 @@ export function RecipePage({ recipeId, workspaces, onTitle }: Props) {
   );
 }
 
-function Meta({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+function Meta({ label, children }: { readonly label: string; readonly children: ReactNode; }) {
   return (
     <div className="flex flex-col">
       <dt className="text-xs text-zinc-500 dark:text-zinc-400">{label}</dt>

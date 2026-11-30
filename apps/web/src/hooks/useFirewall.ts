@@ -11,9 +11,9 @@ import {
 export type { FirewallProtocol, FirewallRule, WorkspaceFirewall } from "../api/firewallApi";
 
 /** Why a change was refused, in the user's terms; a 400 carries the reason itself. */
-function reason(failure: unknown): string {
-  if (failure instanceof ApiError && failure.status === 400 && failure.detail) return failure.detail;
-  if (failure instanceof ApiError && failure.status === 409) return "The workspace has no VM yet. Try again once it has started.";
+function reason(error_: unknown): string {
+  if (error_ instanceof ApiError && error_.status === 400 && error_.detail) return error_.detail;
+  if (error_ instanceof ApiError && error_.status === 409) return "The workspace has no VM yet. Try again once it has started.";
   return "Could not change the firewall. Please try again.";
 }
 
@@ -44,8 +44,8 @@ export function useFirewall(workspaceId: string) {
       try {
         const value = await getFirewall(workspaceId);
         if (valid()) { setFirewall(value); setError(null); }
-      } catch (failure) {
-        if (valid()) setError(failure instanceof ApiError && failure.status === 409
+      } catch (error_) {
+        if (valid()) setError(error_ instanceof ApiError && error_.status === 409
           ? "The workspace has no VM yet. Try again once it has started."
           : "Could not refresh the firewall. Displayed rules may be out of date.");
       } finally {
@@ -76,8 +76,8 @@ export function useFirewall(workspaceId: string) {
       const value = await change();
       if (generation.current === current) apply(value);
       return null;
-    } catch (failure) {
-      return reason(failure);
+    } catch (error_) {
+      return reason(error_);
     } finally {
       if (generation.current === current) {
         revision.current++;

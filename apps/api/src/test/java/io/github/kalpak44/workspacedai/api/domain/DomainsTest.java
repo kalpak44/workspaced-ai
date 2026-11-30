@@ -272,11 +272,10 @@ class DomainsTest {
     when(dns.zoneOf("down.example.com")).thenThrow(new DnsLookupException("timeout", null));
     assertThat(attach("down.example.com").statusCode()).isEqualTo(503);
 
-    when(vmManager.addressFor(eq(workspace))).thenThrow(new IllegalStateException("no VM"));
+    when(vmManager.addressFor(workspace)).thenThrow(new IllegalStateException("no VM"));
     assertThat(attach("app.example.com").statusCode()).isEqualTo(409);
 
-    when(vmManager.addressFor(eq(workspace)))
-        .thenReturn(new VmAddress(vm, "203.0.113.10", null, null));
+    doReturn(new VmAddress(vm, "203.0.113.10", null, null)).when(vmManager).addressFor(workspace);
     assertThat(attach("app.example.com").statusCode()).isEqualTo(503);
 
     assertThat(send("GET", UUID.randomUUID(), "", null).statusCode()).isEqualTo(404);
@@ -329,7 +328,7 @@ class DomainsTest {
         HttpRequest.newBuilder(
                 URI.create(
                     "http://localhost:" + port + "/api/v1/workspaces/" + id + "/domains" + path))
-            .header("Authorization", TestUsers.bearer(port))
+            .header("Authorization", TestUsers.adminBearer())
             .header("Content-Type", "application/json")
             .method(method, body)
             .build();

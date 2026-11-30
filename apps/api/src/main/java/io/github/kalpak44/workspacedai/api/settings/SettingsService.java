@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.settings;
 
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
+import io.github.kalpak44.workspacedai.api.auth.ProviderBindings;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.harness.HarnessUnavailableException;
@@ -26,9 +27,9 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 public class SettingsService {
-  private final io.github.kalpak44.workspacedai.api.auth.ProviderBindings bindings;
+  private final ProviderBindings bindings;
 
-  private static final Pattern SECRET_REFERENCE = Pattern.compile("\\{env:[A-Za-z_][A-Za-z0-9_]*}");
+  private static final Pattern SECRET_REFERENCE = Pattern.compile("\\{env:[A-Za-z_]\\w*}");
 
   private final WorkspaceRepository workspaces;
   private final WorkspaceRuntime runtime;
@@ -42,7 +43,7 @@ public class SettingsService {
       Harness harness,
       ClusterLocks locks,
       ModelCatalogues catalogues,
-      io.github.kalpak44.workspacedai.api.auth.ProviderBindings bindings) {
+      ProviderBindings bindings) {
     this.bindings = bindings;
     this.workspaces = workspaces;
     this.runtime = runtime;
@@ -204,7 +205,7 @@ public class SettingsService {
   private static void validateHeaders(Map<String, String> headers) {
     headers.forEach(
         (name, value) -> {
-          if (!value.matches("(?:(?:Bearer|Basic) )?\\{env:[A-Za-z_][A-Za-z0-9_]*}")) {
+          if (!value.matches("(?:(?:Bearer|Basic) )?\\{env:[A-Za-z_]\\w*}")) {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "MCP header values must reference a workspace secret using {env:SECRET_NAME}");

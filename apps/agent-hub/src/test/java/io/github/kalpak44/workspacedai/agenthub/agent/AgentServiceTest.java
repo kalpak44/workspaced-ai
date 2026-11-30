@@ -107,7 +107,7 @@ class AgentServiceTest {
     clock.advance(Duration.ofSeconds(30));
     service.heartbeat(signed(HEARTBEAT, now()));
     assertThat(reports).containsExactly("ready " + vm, "heartbeat " + vm);
-    assertThat(store.lastSeen.get(vm)).isEqualTo(clock.instant());
+    assertThat(store.lastSeen).containsEntry(vm, clock.instant());
   }
 
   @Test
@@ -148,7 +148,7 @@ class AgentServiceTest {
   @Test
   void handsAProvenVmItsHarnessAndNoOtherOne() {
     assertThat(service.harness(signed(HARNESS_ROUTE, now()))).isSameAs(HARNESS);
-    assertThat(store.lastSeen.get(vm)).isEqualTo(clock.instant());
+    assertThat(store.lastSeen).containsEntry(vm, clock.instant());
     var heartbeat = signed(HEARTBEAT, now());
     var replayed =
         new SignedRequest(
@@ -167,9 +167,11 @@ class AgentServiceTest {
   void acceptsAClockSkewOfUpToTheLimitEitherWay() {
     service.heartbeat(signed(HEARTBEAT, now() - 60));
     service.heartbeat(signed(HEARTBEAT, now() + 60));
-    assertThatThrownBy(() -> service.heartbeat(signed(HEARTBEAT, now() - 61)))
+    var signedRequest = signed(HEARTBEAT, now() - 61);
+    assertThatThrownBy(() -> service.heartbeat(signedRequest))
         .isInstanceOf(SignatureRefusedException.class);
-    assertThatThrownBy(() -> service.heartbeat(signed(HEARTBEAT, now() + 61)))
+    var signedRequest2 = signed(HEARTBEAT, now() + 61);
+    assertThatThrownBy(() -> service.heartbeat(signedRequest2))
         .isInstanceOf(SignatureRefusedException.class);
   }
 
@@ -246,7 +248,7 @@ class AgentServiceTest {
   @Test
   void reportsAVmTheVmManagerNoLongerHas() {
     gone.add(vm);
-    assertThatThrownBy(() -> service.ready(signed(READY, now())))
-        .isInstanceOf(VmNotFoundException.class);
+    var signedRequest3 = signed(READY, now());
+    assertThatThrownBy(() -> service.ready(signedRequest3)).isInstanceOf(VmNotFoundException.class);
   }
 }

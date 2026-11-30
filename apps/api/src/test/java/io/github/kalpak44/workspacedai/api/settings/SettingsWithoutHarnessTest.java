@@ -51,10 +51,8 @@ class SettingsWithoutHarnessTest {
 
   @Test
   void requiresTheWorkspaceForMcpConfiguration() {
-    assertThatThrownBy(
-            () ->
-                service.addMcpServer(
-                    workspace, new McpServerRequest("github", "https://mcp.test/g", Map.of())))
+    var configuration = new McpServerRequest("github", "https://mcp.test/g", Map.of());
+    assertThatThrownBy(() -> service.addMcpServer(workspace, configuration))
         .isInstanceOf(HarnessUnavailableException.class);
     assertThatThrownBy(() -> service.mcpServers(workspace))
         .isInstanceOf(HarnessUnavailableException.class);

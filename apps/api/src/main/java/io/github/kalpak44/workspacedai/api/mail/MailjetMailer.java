@@ -20,6 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** Sends through Mailjet's Send API v3.1, which takes and answers JSON. */
 @Component
 public class MailjetMailer implements Mailer {
+  private static final String MESSAGES = "Messages";
+  private static final String ERROR_MESSAGE = "ErrorMessage";
 
   private final MailProperties properties;
   private final JsonMapper json;
@@ -32,7 +34,7 @@ public class MailjetMailer implements Mailer {
   }
 
   @Override
-  public String send(Mail mail) {
+  public String send(MailerMail mail) {
     if (!properties.isConfigured()) {
       throw new MailUnavailableException("no Mailjet account is configured", null);
     }
@@ -74,10 +76,10 @@ public class MailjetMailer implements Mailer {
             .timeout(properties.timeout())
             .POST(
                 HttpRequest.BodyPublishers.ofString(
-                    json.writeValueAsString(Map.of("Messages", List.of(message)))))
+                    json.writeValueAsString(Map.of(MESSAGES, List.of(message)))))
             .build();
     var response = send(request);
-    var sent = read(response).path("Messages").path(0);
+    var sent = read(response).path(MESSAGES).path(0);
     if (response.statusCode() != 200 || !"success".equals(sent.path("Status").asString())) {
       throw new MailFailedException("answered " + response.statusCode() + ": " + errors(response));
     }
@@ -92,7 +94,7 @@ public class MailjetMailer implements Mailer {
     return url.substring(0, end);
   }
 
-  private static Map<String, String> address(Address address) {
+  private static Map<String, String> address(MailerAddress address) {
     var fields = new LinkedHashMap<String, String>();
     fields.put("Email", address.email());
     if (address.name() != null && !address.name().isBlank()) {
@@ -121,7 +123,7 @@ public class MailjetMailer implements Mailer {
   private JsonNode read(HttpResponse<String> response) {
     try {
       return json.readTree(response.body());
-    } catch (JacksonException e) {
+    } catch (JacksonException _) {
       throw new MailFailedException("answered " + response.statusCode() + " with no JSON");
     }
   }
@@ -133,11 +135,11 @@ public class MailjetMailer implements Mailer {
   private String errors(HttpResponse<String> response) {
     var body = read(response);
     var messages = new ArrayList<String>();
-    for (var error : body.path("Messages").path(0).path("Errors")) {
-      messages.add(error.path("ErrorMessage").asString(""));
+    for (var error : body.path(MESSAGES).path(0).path("Errors")) {
+      messages.add(error.path(ERROR_MESSAGE).asString(""));
     }
-    if (messages.isEmpty() && body.path("ErrorMessage").isString()) {
-      messages.add(body.path("ErrorMessage").asString());
+    if (messages.isEmpty() && body.path(ERROR_MESSAGE).isString()) {
+      messages.add(body.path(ERROR_MESSAGE).asString());
     }
     return messages.isEmpty() ? "no reason given" : String.join("; ", messages);
   }

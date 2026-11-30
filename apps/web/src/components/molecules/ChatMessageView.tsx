@@ -1,5 +1,5 @@
 import { ChevronRight, CircleAlert, CircleCheck, Pencil, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, ChatPart } from "../../hooks/useChat";
 import { Button, IconButton, Spinner } from "../atoms";
 import { Markdown } from "./Markdown";
@@ -17,7 +17,7 @@ function toolSummary(input: ChatPart["input"]): string | null {
  * A tool call as one line, which opens to what it was called with and what came back: a shell
  * command as the command itself, any other tool as its arguments.
  */
-function ToolPart({ part }: { readonly part: ChatPart }) {
+function ToolPart({ part }: { readonly part: ChatPart; }) {
   let state;
   if (part.status === "completed") {
     state = <CircleCheck role="img" aria-label="Done" className="size-3.5 text-emerald-500" />;
@@ -67,7 +67,7 @@ function ToolPart({ part }: { readonly part: ChatPart }) {
 }
 
 /** Reasoning is folded away: it is useful when something goes wrong, noise otherwise. */
-function ReasoningPart({ text }: { readonly text: string }) {
+function ReasoningPart({ text }: { readonly text: string; }) {
   return (
     <details className="group text-xs text-zinc-500 dark:text-zinc-400">
       <summary className="cursor-pointer select-none hover:text-zinc-700 dark:hover:text-zinc-200">
@@ -80,7 +80,7 @@ function ReasoningPart({ text }: { readonly text: string }) {
   );
 }
 
-function Part({ part, markdown }: { readonly part: ChatPart; readonly markdown: boolean }) {
+function Part({ part, markdown }: { readonly part: ChatPart; readonly markdown: boolean; }) {
   if (part.type === "tool") {
     return <ToolPart part={part} />;
   }
@@ -103,6 +103,8 @@ export function ChatMessageEditor({ message, busy, onSave, onCancel }: {
   readonly onSave: (text: string) => Promise<boolean>;
   readonly onCancel: () => void;
 }) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { editor.current?.focus(); }, []);
   const [draft, setDraft] = useState(() => message.parts
     .filter((p) => p.type === "text").map((p) => p.text ?? "").join("\n"));
   const [saving, setSaving] = useState(false);
@@ -119,7 +121,7 @@ export function ChatMessageEditor({ message, busy, onSave, onCancel }: {
     <li aria-label="You" className="flex flex-col gap-3 rounded-xl border border-zinc-300 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-900">
       <textarea
         aria-label="Edit message"
-        autoFocus
+        ref={editor}
         rows={4}
         maxLength={100000}
         value={draft}

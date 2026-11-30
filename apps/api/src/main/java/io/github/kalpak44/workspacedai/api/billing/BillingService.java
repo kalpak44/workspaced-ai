@@ -43,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Service
 public class BillingService {
+  private static final String OBJECT = "object";
 
   static final long MIN_TOP_UP_CENTS = 500;
   static final long MAX_TOP_UP_CENTS = 100_000;
@@ -210,9 +211,9 @@ public class BillingService {
    */
   public boolean startChargingIfUncharged(UUID workspace, UUID user, BigDecimal monthlyPrice) {
     var hourly = hourlyOf(monthlyPrice);
-    var inserted =
+    int inserted =
         transactions.execute(_ -> usage.insertIfAbsent(workspace, user, hourly, Instant.now()));
-    return inserted != null && inserted == 1;
+    return inserted == 1;
   }
 
   public boolean isCharged(UUID workspace) {
@@ -300,11 +301,9 @@ public class BillingService {
               var account = ledger.account(user);
               var paymentMethod = account.getPaymentMethodId();
               account.forgetCard();
-              return paymentMethod;
+              return Optional.ofNullable(paymentMethod);
             });
-    if (removed != null) {
-      detachQuietly(removed);
-    }
+    removed.ifPresent(this::detachQuietly);
   }
 
   /**
@@ -332,11 +331,11 @@ public class BillingService {
               var account = ledger.account(user);
               var before = account.getPaymentMethodId();
               account.saveCard(card.paymentMethodId(), card.label());
-              return card.paymentMethodId().equals(before) ? null : before;
+              return card.paymentMethodId().equals(before)
+                  ? Optional.<String>empty()
+                  : Optional.ofNullable(before);
             });
-    if (replaced != null) {
-      detachQuietly(replaced);
-    }
+    replaced.ifPresent(this::detachQuietly);
   }
 
   // The card is already forgotten here; one left on the customer is only never charged.
@@ -420,10 +419,10 @@ public class BillingService {
     try {
       var event = json.readTree(payload);
       type = event.path("type").asString();
-      sessionId = event.path("data").path("object").path("id").asString();
-      mode = event.path("data").path("object").path("mode").asString("payment");
-      disputedCharge = event.path("data").path("object").path("charge").asString("");
-    } catch (JacksonException e) {
+      sessionId = event.path("data").path(OBJECT).path("id").asString();
+      mode = event.path("data").path(OBJECT).path("mode").asString("payment");
+      disputedCharge = event.path("data").path(OBJECT).path("charge").asString("");
+    } catch (JacksonException _) {
       return false;
     }
     // A setup session saves a card, and only its completion matters.
@@ -586,45 +585,7 @@ public class BillingService {
     if (charge.amount() <= 0 || charge.lost() <= 0) {
       return;
     }
-    transactions.executeWithoutResult(
-        _ -> {
-          var topUp = topUps.findLockedById(found.get().getId()).orElseThrow();
-          if (topUp.getStatus() != TopUpStatus.PAID) {
-            return;
-          }
-          var reference = topUp.getId().toString();
-          // The top-up first, so accounts are locked in the order crediting it locked them.
-          var credited =
-              entries.findAllByReference(reference).stream()
-                  .sorted(Comparator.comparing(entry -> !Ledger.TOP_UP.equals(entry.getKind())))
-                  .toList();
-          for (var entry : credited) {
-            var prefix = reference + ":" + entry.getKind() + ":";
-            var due =
-                BigInteger.valueOf(entry.getAmountMicros())
-                    .multiply(BigInteger.valueOf(charge.lost()))
-                    .divide(BigInteger.valueOf(charge.amount()))
-                    .longValueExact();
-            var taken = -entries.sumByKindAndReferencePrefix(Ledger.REVERSAL, prefix);
-            var micros = due - taken;
-            if (micros <= 0) {
-              continue;
-            }
-            if (!Ledger.TOP_UP.equals(entry.getKind())) {
-              rewards.forEach(
-                  program -> program.reversed(topUp.getUserId(), entry.getKind(), micros));
-            }
-            if (ledger.post(entry.getUserId(), -micros, Ledger.REVERSAL, prefix + charge.lost())) {
-              notifications.send(
-                  entry.getUserId(),
-                  Ledger.TOP_UP.equals(entry.getKind())
-                      ? Notifications.topUpReversed(amount(micros))
-                      : Notifications.rewardReversed(amount(micros)));
-            }
-          }
-          log.info(
-              "took back {} of {} cents of top-up {}", charge.lost(), charge.amount(), reference);
-        });
+    transactions.executeWithoutResult(_ -> reverseTopUp(found.get().getId(), charge));
   }
 
   // Only a pending top-up can end unpaid; a paid one stays paid whatever arrives late. The user is
@@ -733,8 +694,7 @@ public class BillingService {
     return micros(properties.reactivationFee());
   }
 
-  /** "12.40 EUR": rounded down to the cent. */
-  /** The amount as users are shown it, e.g. 12.50 EUR. */
+  /** The amount shown to users, rounded down to the cent, e.g. 12.40 EUR. */
   public String amount(long micros) {
     return BigDecimal.valueOf(micros, 6).setScale(2, RoundingMode.FLOOR).toPlainString()
         + " "
@@ -759,5 +719,42 @@ public class BillingService {
         topUp.getInvoiceNumber(),
         topUp.getStatus() == TopUpStatus.PAID,
         topUp.isAutomatic());
+  }
+
+  private void reverseTopUp(UUID topUpId, Stripe.Charge charge) {
+    var topUp = topUps.findLockedById(topUpId).orElseThrow();
+    if (topUp.getStatus() != TopUpStatus.PAID) {
+      return;
+    }
+    var reference = topUp.getId().toString();
+    // The top-up first, so accounts are locked in the order crediting it locked them.
+    var credited =
+        entries.findAllByReference(reference).stream()
+            .sorted(Comparator.comparing(entry -> !Ledger.TOP_UP.equals(entry.getKind())))
+            .toList();
+    for (var entry : credited) {
+      var prefix = reference + ":" + entry.getKind() + ":";
+      var due =
+          BigInteger.valueOf(entry.getAmountMicros())
+              .multiply(BigInteger.valueOf(charge.lost()))
+              .divide(BigInteger.valueOf(charge.amount()))
+              .longValueExact();
+      var taken = -entries.sumByKindAndReferencePrefix(Ledger.REVERSAL, prefix);
+      var micros = due - taken;
+      if (micros <= 0) {
+        continue;
+      }
+      if (!Ledger.TOP_UP.equals(entry.getKind())) {
+        rewards.forEach(program -> program.reversed(topUp.getUserId(), entry.getKind(), micros));
+      }
+      if (ledger.post(entry.getUserId(), -micros, Ledger.REVERSAL, prefix + charge.lost())) {
+        notifications.send(
+            entry.getUserId(),
+            Ledger.TOP_UP.equals(entry.getKind())
+                ? Notifications.topUpReversed(amount(micros))
+                : Notifications.rewardReversed(amount(micros)));
+      }
+    }
+    log.info("took back {} of {} cents of top-up {}", charge.lost(), charge.amount(), reference);
   }
 }

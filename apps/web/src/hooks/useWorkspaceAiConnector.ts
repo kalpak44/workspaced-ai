@@ -38,9 +38,16 @@ export function useWorkspaceAiConnector(workspace: Workspace, onChanged: (change
     setBusy(true); setError("");
     try { await selectAiConnector(workspace.id, selected); await refresh(); }
     catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 422 ? "The provider rejected this key. It may have expired or been revoked."
-        : cause instanceof ApiError && cause.status === 409 ? "The connector change cannot be staged right now. Wait for the current restart or check the connector."
-        : "Could not update or verify the pending connector. Please check again.");
+      const renderContent1 = () => {
+        if (cause instanceof ApiError && cause.status === 422) {
+          return "The provider rejected this key. It may have expired or been revoked.";
+        }
+        if (cause instanceof ApiError && cause.status === 409) {
+          return "The connector change cannot be staged right now. Wait for the current restart or check the connector.";
+        }
+        return "Could not update or verify the pending connector. Please check again.";
+      };
+      setError(renderContent1());
     }
     finally { setBusy(false); }
   };

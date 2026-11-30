@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.api.domain;
 
+import io.github.kalpak44.workspacedai.api.compute.VmAddress;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -63,10 +64,7 @@ class WorkspaceDomainEntity {
       String domain,
       String host,
       DnsProvider provider,
-      UUID vmId,
-      String ipv4,
-      String ipv6,
-      String vmHostname,
+      VmAddress address,
       Instant createdAt) {
     this.id = UUID.randomUUID();
     this.workspaceId = workspaceId;
@@ -76,10 +74,10 @@ class WorkspaceDomainEntity {
     this.status = DomainStatus.PENDING;
     this.providerName = provider == null ? null : provider.name();
     this.connectUrl = provider == null ? null : provider.syncUrl();
-    this.vmId = vmId;
-    this.ipv4 = ipv4;
-    this.ipv6 = ipv6;
-    this.vmHostname = vmHostname;
+    this.vmId = address.vmId();
+    this.ipv4 = address.ipv4();
+    this.ipv6 = address.ipv6();
+    this.vmHostname = address.hostname();
     this.createdAt = createdAt;
   }
 

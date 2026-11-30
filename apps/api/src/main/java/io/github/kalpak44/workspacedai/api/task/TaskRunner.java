@@ -60,9 +60,7 @@ public class TaskRunner {
     var endpoint = runtime.harness(workspaceId).orElse(null);
     if (endpoint == null) return;
     for (var task : tasks.list(endpoint)) {
-      if (task.prompt().isBlank()) continue;
-      var schedule = Schedule.of(task.cron(), task.timeZone()).orElse(null);
-      if (schedule == null || !schedule.matches(minute)) continue;
+      if (!due(task, minute)) continue;
       try {
         var session = sessions.createForTask(workspaceId, task.name());
         sessions.send(workspaceId, session.id(), prompt(task));
@@ -86,5 +84,12 @@ public class TaskRunner {
         + task.name()
         + ".md). Nobody is watching while it runs.\n\n"
         + task.prompt();
+  }
+
+  private static boolean due(TaskFile task, Instant minute) {
+    if (task.prompt().isBlank()) return false;
+    return Schedule.of(task.cron(), task.timeZone())
+        .map(schedule -> schedule.matches(minute))
+        .orElse(false);
   }
 }

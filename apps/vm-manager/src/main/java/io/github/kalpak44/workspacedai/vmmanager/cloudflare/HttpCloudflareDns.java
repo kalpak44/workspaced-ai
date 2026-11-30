@@ -1,5 +1,7 @@
 package io.github.kalpak44.workspacedai.vmmanager.cloudflare;
 
+import static io.github.kalpak44.workspacedai.vmmanager.util.UrlPaths.withoutTrailingSlashes;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -17,8 +19,9 @@ import tools.jackson.databind.json.JsonMapper;
 /** Calls Cloudflare's DNS records API over HTTP with a token limited to the one zone. */
 @Component
 public class HttpCloudflareDns implements CloudflareDns {
+  static final String CONTENT = "content";
 
-  private static final int PER_PAGE = 5000;
+  static final int PER_PAGE = 5000;
 
   private final CloudflareProperties properties;
   private final JsonMapper json;
@@ -52,7 +55,7 @@ public class HttpCloudflareDns implements CloudflareDns {
                           r.path("id").asString(),
                           r.path("type").asString(),
                           r.path("name").asString(),
-                          r.path("content").asString())));
+                          r.path(CONTENT).asString())));
       pages = body.path("result_info").path("total_pages").asInt(1);
       page++;
     }
@@ -65,7 +68,7 @@ public class HttpCloudflareDns implements CloudflareDns {
         json.createObjectNode()
             .put("type", type)
             .put("name", name)
-            .put("content", content)
+            .put(CONTENT, content)
             .put("ttl", ttl)
             .put("proxied", false);
     send("POST", "", body);
@@ -73,14 +76,14 @@ public class HttpCloudflareDns implements CloudflareDns {
 
   @Override
   public void update(String id, String content) {
-    send("PATCH", "/" + id, json.createObjectNode().put("content", content));
+    send("PATCH", "/" + id, json.createObjectNode().put(CONTENT, content));
   }
 
   @Override
   public void delete(String id) {
     try {
       send("DELETE", "/" + id, null);
-    } catch (Gone _) {
+    } catch (HttpCloudflareDnsGone _) {
       // Already deleted, by an earlier attempt or by hand.
     }
   }
@@ -89,7 +92,7 @@ public class HttpCloudflareDns implements CloudflareDns {
     if (!properties.isConfigured()) {
       throw new CloudflareException.NotConfigured();
     }
-    var base = properties.baseUrl().toString().replaceAll("/+$", "");
+    var base = withoutTrailingSlashes(properties.baseUrl().toString());
     var request =
         HttpRequest.newBuilder(
                 URI.create(base + "/zones/" + properties.zoneId() + "/dns_records" + path))
@@ -106,7 +109,7 @@ public class HttpCloudflareDns implements CloudflareDns {
     try {
       var response = http.send(request, BodyHandlers.ofString());
       if (response.statusCode() == 404) {
-        throw new Gone(method + " " + path);
+        throw new HttpCloudflareDnsGone(method + " " + path);
       }
       var answer = json.readTree(response.body());
       if (response.statusCode() / 100 != 2 || !answer.path("success").asBoolean(false)) {
@@ -130,16 +133,9 @@ public class HttpCloudflareDns implements CloudflareDns {
   }
 
   // Cloudflare names what it refused in errors[].message, which is what an operator needs.
-  private static String errors(JsonNode answer) {
+  static String errors(JsonNode answer) {
     var messages = new ArrayList<String>();
     answer.path("errors").forEach(e -> messages.add(e.path("message").asString()));
     return messages.isEmpty() ? "no reason given" : String.join("; ", messages);
-  }
-
-  /** A 404: only a delete treats it as success, everywhere else it is a failure like any other. */
-  private static final class Gone extends CloudflareException {
-    Gone(String request) {
-      super("Cloudflare answered 404 on " + request);
-    }
   }
 }

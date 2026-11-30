@@ -34,7 +34,8 @@ class PublicAddressesTest {
           "https://user@1.1.1.1/",
           "https://does-not-resolve.invalid/"
         }) {
-      assertThatThrownBy(() -> PublicAddresses.require(URI.create(url)))
+      var uri = URI.create(url);
+      assertThatThrownBy(() -> PublicAddresses.require(uri))
           .as(url)
           .isInstanceOf(IllegalArgumentException.class);
     }

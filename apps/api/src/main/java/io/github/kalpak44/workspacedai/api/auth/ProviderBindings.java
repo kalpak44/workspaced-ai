@@ -1,10 +1,13 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
+import io.github.kalpak44.workspacedai.api.ClusterLocks;
+import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.provider.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.*;
 import java.time.*;
 import java.util.*;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,33 +18,8 @@ import org.springframework.web.server.ResponseStatusException;
 /** Durable intent before I/O; readiness receipts, never enqueue/status, advance active state. */
 @Service
 public class ProviderBindings {
-  public record Choice(
-      UUID id, String name, String provider, boolean trial, String authType, UUID workspaceId) {}
-
-  public record Status(
-      Choice active,
-      Choice pending,
-      List<Choice> choices,
-      String phase,
-      String error,
-      boolean restartRequired,
-      boolean chatGptSetup) {}
-
-  private record Dispatch(UUID workspace, long revision, String provider, String sealedKey) {
-    @Override
-    public String toString() {
-      return "ProviderDispatch[workspace="
-          + workspace
-          + ", revision="
-          + revision
-          + ", provider="
-          + provider
-          + "]";
-    }
-  }
-
   private final AiUsage usage;
-  private final io.github.kalpak44.workspacedai.api.harness.Harness harness;
+  private final Harness harness;
   private final WorkspaceRepository workspaces;
   private final AiConnectorRepository connectors;
   private final WorkspaceRuntime runtime;
@@ -51,27 +29,27 @@ public class ProviderBindings {
   private final boolean openaiEnabled;
   private final Clock clock;
   private final Duration timeout;
-  private final io.github.kalpak44.workspacedai.api.ClusterLocks locks;
-  private static final Duration ROUTING_LEASE = Duration.ofMinutes(10);
-  private static final String ROUTING_LOCK_PREFIX = "provider-routing-";
-  private static final String PHASE_NONE = "NONE";
-  private static final String PHASE_STAGED = "STAGED";
-  private static final String PHASE_APPLYING = "APPLYING";
-  private static final String PHASE_ROLLING_BACK = "ROLLING_BACK";
-  private static final String PHASE_BLOCKED = "BLOCKED";
-  private static final String SUPERSEDED_RUNTIME = "SUPERSEDED_RUNTIME";
-  private static final String CHATGPT_PROFILE = "openai-chatgpt";
+  private final ClusterLocks locks;
+  static final Duration ROUTING_LEASE = Duration.ofMinutes(10);
+  static final String ROUTING_LOCK_PREFIX = "provider-routing-";
+  static final String PHASE_NONE = "NONE";
+  static final String PHASE_STAGED = "STAGED";
+  static final String PHASE_APPLYING = "APPLYING";
+  static final String PHASE_ROLLING_BACK = "ROLLING_BACK";
+  static final String PHASE_BLOCKED = "BLOCKED";
+  static final String SUPERSEDED_RUNTIME = "SUPERSEDED_RUNTIME";
+  static final String CHATGPT_PROFILE = "openai-chatgpt";
 
   public ProviderBindings(
       WorkspaceRepository workspaces,
-      io.github.kalpak44.workspacedai.api.harness.Harness harness,
+      Harness harness,
       AiUsage usage,
       AiConnectorRepository connectors,
       WorkspaceRuntime runtime,
       ApiKeyCheck checks,
       AuthProperties auth,
       TransactionTemplate tx,
-      io.github.kalpak44.workspacedai.api.ClusterLocks locks,
+      ClusterLocks locks,
       @Value("${workspaced.ai.openai-api-key-enabled:true}") boolean enabled,
       @Value("${workspaced.ai.provider-restart-timeout:PT3M}") Duration timeout) {
     this.usage = usage;
@@ -93,7 +71,7 @@ public class ProviderBindings {
       throw conflict("Experimental OpenAI API-key binding is disabled");
   }
 
-  private static ResponseStatusException conflict(String message) {
+  static ResponseStatusException conflict(String message) {
     return new ResponseStatusException(HttpStatus.CONFLICT, message);
   }
 
@@ -152,12 +130,12 @@ public class ProviderBindings {
     locked.setSecretsPendingRestart(true);
   }
 
-  public Status status(UUID id) {
+  public ProviderBindingsStatus status(UUID id) {
     owned(id);
     reconcile(id);
     var w = owned(id);
     var s = w.getProviderChange();
-    return new Status(
+    return new ProviderBindingsStatus(
         choice(w, w.getAiConnectorId()),
         choice(w, s.pending),
         connectors.findAllByOwnerIdOrderByNameAscIdAsc(w.getOwnerId()).stream()
@@ -177,8 +155,8 @@ public class ProviderBindings {
         w.isChatGptSetup());
   }
 
-  private static Choice choice(AiConnectorEntity connector) {
-    return new Choice(
+  static ProviderBindingsChoice choice(AiConnectorEntity connector) {
+    return new ProviderBindingsChoice(
         connector.getId(),
         connector.getName(),
         connector.getProvider(),
@@ -187,7 +165,7 @@ public class ProviderBindings {
         connector.getWorkspaceId());
   }
 
-  private Choice choice(WorkspaceEntity w, UUID id) {
+  private ProviderBindingsChoice choice(WorkspaceEntity w, UUID id) {
     return id == null
         ? null
         : connectors
@@ -210,7 +188,7 @@ public class ProviderBindings {
             _ -> {
               var w = workspaces.findLockedById(id).orElseThrow();
               var s = w.getProviderChange();
-              if (s.phase.equals(PHASE_NONE)) return Optional.<Dispatch>empty();
+              if (s.phase.equals(PHASE_NONE)) return Optional.<ProviderBindingsDispatch>empty();
               if (s.inFlight()) return Optional.of(dispatch(w));
               if (s.phase.equals(PHASE_BLOCKED)) {
                 if (SUPERSEDED_RUNTIME.equals(s.error))
@@ -238,9 +216,9 @@ public class ProviderBindings {
     return true;
   }
 
-  private Dispatch dispatch(WorkspaceEntity w) {
+  private ProviderBindingsDispatch dispatch(WorkspaceEntity w) {
     var s = w.getProviderChange();
-    return new Dispatch(
+    return new ProviderBindingsDispatch(
         w.getId(),
         s.revision,
         runtimeProvider(
@@ -248,7 +226,7 @@ public class ProviderBindings {
         s.phase.equals(PHASE_ROLLING_BACK) ? s.previousKey : s.targetKey);
   }
 
-  private static String runtimeProvider(AiConnectorEntity c) {
+  static String runtimeProvider(AiConnectorEntity c) {
     return c.isChatGpt() ? CHATGPT_PROFILE : c.getProvider();
   }
 
@@ -275,7 +253,7 @@ public class ProviderBindings {
     }
   }
 
-  private void send(Dispatch command) {
+  private void send(ProviderBindingsDispatch command) {
     try {
       usage.fence(command.workspace());
       runtime.restartProvider(
@@ -320,7 +298,7 @@ public class ProviderBindings {
     }
   }
 
-  private Dispatch reconcileObserved(
+  private @Nullable ProviderBindingsDispatch reconcileObserved(
       UUID id, long revision, WorkspaceRuntime.ProviderReceipt observed) {
     var w = workspaces.findLockedById(id).orElse(null);
     if (w == null) return null;
@@ -345,13 +323,13 @@ public class ProviderBindings {
     return rollback(w);
   }
 
-  private static boolean ready(WorkspaceRuntime.ProviderReceipt observed, long revision) {
+  static boolean ready(WorkspaceRuntime.ProviderReceipt observed, long revision) {
     return observed != null
         && Objects.equals(observed.revision(), revision)
         && Objects.equals(observed.readyRevision(), revision);
   }
 
-  private Dispatch completeActivation(WorkspaceEntity w) {
+  private ProviderBindingsDispatch completeActivation(WorkspaceEntity w) {
     var s = w.getProviderChange();
     var target = connector(w, s.pending);
     try {
@@ -396,7 +374,7 @@ public class ProviderBindings {
     w.setSecretsPendingRestart(true);
   }
 
-  private Dispatch rollback(WorkspaceEntity w) {
+  private ProviderBindingsDispatch rollback(WorkspaceEntity w) {
     var s = w.getProviderChange();
     try {
       if (s.previousKey == null) throw conflict("No authorized previous credential snapshot");

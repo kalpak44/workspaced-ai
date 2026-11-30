@@ -46,6 +46,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -136,7 +137,7 @@ class DemoTest {
     var workspace =
         JSON.readValue(send("POST", "/workspaces", demo("sk-or-1")).body(), Workspace.class);
     var now = workspace.expiresAt().plusSeconds(1);
-    org.mockito.Mockito.doThrow(new IllegalStateException("VM unavailable"))
+    doThrow(new IllegalStateException("VM unavailable"))
         .doNothing()
         .when(runtime)
         .stop(workspace.id());
@@ -341,7 +342,7 @@ class DemoTest {
 
   @Test
   void leavesWorkspacesThatAreNotDemosAlone() throws Exception {
-    var admin = TestUsers.bearer(port);
+    var admin = TestUsers.adminBearer();
     var created =
         send(
             "POST",
@@ -385,7 +386,7 @@ class DemoTest {
     return notifications.list(user).getFirst();
   }
 
-  private tools.jackson.databind.JsonNode account() throws Exception {
+  private JsonNode account() throws Exception {
     return JSON.readTree(send("GET", "/account", null).body());
   }
 
