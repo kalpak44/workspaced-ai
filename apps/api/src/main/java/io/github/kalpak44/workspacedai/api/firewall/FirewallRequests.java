@@ -51,7 +51,11 @@ public class FirewallRequests {
   }
 
   @Scheduled(fixedDelayString = "${workspaced.firewall.request-interval:PT5S}")
-  @SchedulerLock(name = "firewall-requests", lockAtMostFor = "PT5M")
+  // Held past the pass, or every instance polls every harness in turn as the lock frees.
+  @SchedulerLock(
+      name = "firewall-requests",
+      lockAtLeastFor = "${workspaced.firewall.request-lock:PT4S}",
+      lockAtMostFor = "PT5M")
   public void run() {
     for (var workspaceId : workspaces.findFirewallAgentAllowedIds()) {
       try {

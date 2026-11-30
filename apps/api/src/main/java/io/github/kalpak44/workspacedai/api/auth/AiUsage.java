@@ -7,6 +7,7 @@ import io.github.kalpak44.workspacedai.api.session.*;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.time.Instant;
 import java.util.*;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -117,6 +118,11 @@ public class AiUsage {
   @Scheduled(
       fixedDelayString = "${workspaced.ai.usage-collect-ms:30000}",
       initialDelayString = "${workspaced.ai.usage-collect-ms:30000}")
+  // Held past the pass, or every instance collects every session in turn as the lock frees.
+  @SchedulerLock(
+      name = "ai-usage",
+      lockAtLeastFor = "${workspaced.ai.usage-lock:PT25S}",
+      lockAtMostFor = "PT5M")
   public void reconcile() {
     for (var session : sessions.findAllById(usage.sessionIds())) {
       try {
