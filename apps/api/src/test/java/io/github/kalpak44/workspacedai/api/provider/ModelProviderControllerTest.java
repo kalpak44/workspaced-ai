@@ -9,7 +9,7 @@ class ModelProviderControllerTest {
   void disabledOpenAiIsNotOfferedForConnectors() {
     assertThat(new ModelProviderController(false).list(true).getBody())
         .extracting(ModelProviderInfo::id)
-        .containsExactly("openrouter");
+        .containsExactly("openrouter", "deepseek");
   }
 
   @Test
@@ -20,6 +20,6 @@ class ModelProviderControllerTest {
         .containsExactly("openrouter");
     assertThat(controller.list(true).getBody())
         .extracting(ModelProviderInfo::id)
-        .containsExactly("openrouter", "openai");
+        .containsExactly("openrouter", "openai", "deepseek");
   }
 }

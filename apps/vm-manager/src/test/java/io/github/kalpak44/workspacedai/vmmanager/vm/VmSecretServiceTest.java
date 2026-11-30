@@ -36,6 +36,17 @@ class VmSecretServiceTest {
   }
 
   @Test
+  void deepSeekCredentialsAreManagedAndCannotBeOverridden() {
+    for (var name : java.util.List.of("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL")) {
+      assertThatThrownBy(() -> service.add(vm, name, "override"))
+          .isInstanceOf(SecretRefusedException.class);
+      assertThatThrownBy(() -> service.remove(vm, name)).isInstanceOf(SecretRefusedException.class);
+      assertThatThrownBy(() -> service.setSystemVariable(vm, name, "override"))
+          .isInstanceOf(SecretRefusedException.class);
+    }
+  }
+
+  @Test
   void chatGptSetupHasNoPlaceholderOrFallbackApiKey() {
     service.init(vm, null, Map.of("WORKSPACED_AI_PROVIDER", "openai-chatgpt"));
     assertThat(service.environment(vm))

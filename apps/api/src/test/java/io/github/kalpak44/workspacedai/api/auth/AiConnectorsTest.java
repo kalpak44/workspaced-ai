@@ -206,7 +206,7 @@ class AiConnectorsTest {
     var auth = TestUsers.bearer(port);
     var providers = send("GET", "/model-providers?connectors=true", null, auth);
     assertThat(providers.statusCode()).isEqualTo(200);
-    assertThat(json.readTree(providers.body())).hasSize(2);
+    assertThat(json.readTree(providers.body())).hasSize(3);
     assertThat(providers.body()).contains("openai", "OPENAI_API_KEY");
     var created =
         send(

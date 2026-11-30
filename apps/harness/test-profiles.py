@@ -13,8 +13,8 @@ IMAGE = sys.argv[1] if len(sys.argv) == 2 else "workspaced-harness:provider-prof
 PREFIX = "harness-profiles-" + uuid.uuid4().hex[:12]
 VOLUME = PREFIX + "-home"
 LOCATION = "?location%5Bdirectory%5D=%2Fhome%2Fworkspace%2Fproject"
-MODELS = {"openrouter": "deepseek/deepseek-v4.1-flash", "openai": "gpt-6.1-sol", "openai-chatgpt": "workspaced-chatgpt"}
-TITLES = {"openrouter": "anthropic/claude-haiku-5.5", "openai": "gpt-6.1-sol", "openai-chatgpt": "workspaced-chatgpt"}
+MODELS = {"openrouter": "deepseek/deepseek-v4.1-flash", "deepseek": "deepseek-flash", "openai": "gpt-6.1-sol", "openai-chatgpt": "workspaced-chatgpt"}
+TITLES = {"openrouter": "anthropic/claude-haiku-5.5", "deepseek": "deepseek-flash", "openai": "gpt-6.1-sol", "openai-chatgpt": "workspaced-chatgpt"}
 containers = []
 
 
@@ -35,7 +35,7 @@ def start(profile=None, persisted=False, credentials=True):
             # Inert placeholders expose the catalog; no request can leave --network none.
             "-e", "OPENROUTER_BASE_URL=https://router.example.invalid/v1"]
     if credentials:
-        args += ["-e", "OPENAI_API_KEY=not-a-real-key", "-e", "OPENROUTER_API_KEY=not-a-real-key"]
+        args += ["-e", "DEEPSEEK_API_KEY=not-a-real-key", "-e", "DEEPSEEK_BASE_URL=https://api.deepseek.com", "-e", "OPENAI_API_KEY=not-a-real-key", "-e", "OPENROUTER_API_KEY=not-a-real-key"]
     if profile is not None:
         args += ["-e", "WORKSPACED_AI_PROVIDER=" + profile]
     docker(*args, IMAGE)
@@ -156,7 +156,7 @@ try:
         raise AssertionError("ChatGPT setup endpoint never became available")
     docker("rm", "-f", name)
     print("PASS: credential-free ChatGPT profile starts and exposes connection setup", flush=True)
-    for profile in [None, "openrouter", "openai", "openai-chatgpt"]:
+    for profile in [None, "openrouter", "openai", "openai-chatgpt", "deepseek"]:
         name = start(profile)
         verify(name, profile or "openrouter")
         docker("rm", "-f", name)
@@ -178,7 +178,7 @@ try:
     docker("rm", "-f", name)
     # Successive starts share the edited home and switch both directions. A real
     # docker restart also has to reconstruct the managed file after edits.
-    for profile in [None, "openai-chatgpt", "openai", "openrouter"]:
+    for profile in [None, "openai-chatgpt", "openai", "deepseek", "openrouter"]:
         name = start(profile, persisted=True)
         verify(name, profile or "openrouter")
         preserved(name)

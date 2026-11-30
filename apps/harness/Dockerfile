@@ -50,10 +50,10 @@ FROM alpine:3.24 AS config
 RUN apk add --no-cache libgcc libstdc++ jq
 COPY --from=fetch /opencode /usr/local/bin/opencode
 COPY opencode/ /usr/share/harness/opencode/
-# Validate both profiles with the pinned binary at the same managed path as runtime.
+# Validate all profiles with the pinned binary at the same managed path as runtime.
 RUN mkdir -p /tmp/workspaced-opencode \
  && ln -s /tmp/workspaced-opencode /etc/opencode \
- && for profile in openrouter openai openai-chatgpt; do \
+ && for profile in openrouter openai openai-chatgpt deepseek; do \
       jq -s '.[0] * .[1]' /usr/share/harness/opencode/common.json \
         "/usr/share/harness/opencode/profiles/$profile.json" > /etc/opencode/opencode.json; \
       HOME=/stage opencode --standalone debug config > /dev/null || exit 1; \

@@ -24,7 +24,8 @@ public class ModelProviderController implements ModelProviderApi {
             .filter(
                 p ->
                     p == ModelProvider.OPENROUTER
-                        || (p == ModelProvider.OPENAI && connectors && openaiEnabled))
+                        || (p == ModelProvider.OPENAI && connectors && openaiEnabled)
+                        || (p == ModelProvider.DEEPSEEK && connectors))
             .map(ModelProviderInfo::of)
             .toList());
   }

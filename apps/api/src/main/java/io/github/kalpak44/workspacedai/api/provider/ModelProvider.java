@@ -22,6 +22,13 @@ public enum ModelProvider {
       "https://api.openai.com/v1",
       "OPENAI_API_KEY",
       "OPENAI_BASE_URL",
+      "/models"),
+  DEEPSEEK(
+      "deepseek",
+      "DeepSeek",
+      "https://api.deepseek.com",
+      "DEEPSEEK_API_KEY",
+      "DEEPSEEK_BASE_URL",
       "/models");
 
   private final String id;

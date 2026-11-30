@@ -5,7 +5,14 @@ workspace-bound ChatGPT plan sign-in as separate connection methods. ChatGPT con
 only when that method is selected. OpenAI API keys remain experimental and can be disabled
 with `WORKSPACED_AI_OPENAI_API_KEY_ENABLED=false`.
 
-General settings → AI connectors manages saved API keys. Workspace Settings → Profile
+General settings → AI connectors manages saved OpenRouter, OpenAI, and DeepSeek API keys.
+DeepSeek keys from platform.deepseek.com are validated against its authenticated `/models`
+endpoint and encrypted like other API connectors. Select one under workspace Profile →
+Saved API connector and restart to activate the isolated `deepseek` harness profile.
+Chat and titles default to `deepseek/deepseek-flash`; no OpenRouter key or billing
+fallback is used. DeepSeek balances and limits are managed in the provider account.
+
+Workspace Settings → Profile
 selects a connector, or connects a ChatGPT account. Existing workspace changes require a
 verified restart. New workspace creation offers OpenRouter or Use ChatGPT plan; direct
 OpenAI API-key creation remains gated. ChatGPT workspace creation is described below.
@@ -105,7 +112,7 @@ staged supersession, in-flight conflicts, matching/late readiness, uncertain tra
 timeout/rollback, revoked fallback, coordinator restart and newer secret changes. VM Manager
 HTTP tests cover atomic profile/key output and legacy/stale readiness. Agent-hub and supervisor
 checks cover transport, revision identity and actual managed-profile validation. Harness Docker
-checks exercise all three pinned profiles with no external network. The opt-in supervisor test `TestManagedProfileHealthWithPinnedHarness` can also validate an
+checks exercise all four pinned profiles with no external network. The opt-in supervisor test `TestManagedProfileHealthWithPinnedHarness` can also validate an
 actual disposable harness (`WORKSPACED_TEST_HARNESS_URL`, `WORKSPACED_TEST_PROVIDER`, test
 server password `profile-test`); it never requests inference. It was exercised with OpenRouter
 → OpenAI → OpenRouter on one persisted home, using the pinned image with networking disabled.

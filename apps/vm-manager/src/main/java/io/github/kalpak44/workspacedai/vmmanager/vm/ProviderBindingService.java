@@ -38,7 +38,8 @@ public class ProviderBindingService {
   public void request(UUID id, long revision, String provider, String key) {
     requireVm(id);
     if (revision < 1
-        || !java.util.Set.of("openrouter", "openai", "openai-chatgpt").contains(provider)
+        || !java.util.Set.of("openrouter", "openai", "openai-chatgpt", "deepseek")
+            .contains(provider)
         || key == null
         || key.isBlank())
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid provider binding");
@@ -95,14 +96,22 @@ public class ProviderBindingService {
     next.remove("OPENROUTER_API_KEY");
     next.remove("OPENAI_API_KEY");
     next.remove("OPENAI_BASE_URL");
+    next.remove("DEEPSEEK_API_KEY");
+    next.remove("DEEPSEEK_BASE_URL");
     var provider = data.get("provider");
     if (!provider.equals("openrouter")) next.remove("OPENROUTER_BASE_URL");
     next.put("WORKSPACED_AI_PROVIDER", provider);
     if (!provider.equals("openai-chatgpt"))
       next.put(
-          provider.equals("openai") ? "OPENAI_API_KEY" : "OPENROUTER_API_KEY", data.get("key"));
+          switch (provider) {
+            case "openai" -> "OPENAI_API_KEY";
+            case "deepseek" -> "DEEPSEEK_API_KEY";
+            default -> "OPENROUTER_API_KEY";
+          },
+          data.get("key"));
     if (provider.equals("openrouter"))
       next.putIfAbsent("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1");
+    if (provider.equals("deepseek")) next.put("DEEPSEEK_BASE_URL", "https://api.deepseek.com");
     return new Configuration(Map.copyOf(next), number(data.get("revision")));
   }
 }

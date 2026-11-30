@@ -39,6 +39,10 @@ class ProviderBindingServiceTest {
             "https://api.openai.com/v1",
             "OPENROUTER_BASE_URL",
             "https://openrouter.ai/api/v1",
+            "DEEPSEEK_API_KEY",
+            "old-deepseek",
+            "DEEPSEEK_BASE_URL",
+            "https://untrusted.invalid",
             "CUSTOM",
             "keep");
     var config = service.configuration(id, original);
@@ -49,6 +53,18 @@ class ProviderBindingServiceTest {
     service.request(id, 2, "openai", "new-api-key");
     assertThat(service.configuration(id, original).environment())
         .containsEntry("OPENAI_API_KEY", "new-api-key")
-        .doesNotContainKey("OPENROUTER_API_KEY");
+        .doesNotContainKeys("OPENROUTER_API_KEY", "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL");
+    service.request(id, 3, "deepseek", "new-deepseek-key");
+    assertThat(service.configuration(id, original).environment())
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of(
+                "CUSTOM", "keep",
+                "WORKSPACED_AI_PROVIDER", "deepseek",
+                "DEEPSEEK_API_KEY", "new-deepseek-key",
+                "DEEPSEEK_BASE_URL", "https://api.deepseek.com"));
+    service.request(id, 4, "openrouter", "new-router-key");
+    assertThat(service.configuration(id, original).environment())
+        .containsEntry("OPENROUTER_API_KEY", "new-router-key")
+        .doesNotContainKeys("DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "OPENAI_API_KEY");
   }
 }

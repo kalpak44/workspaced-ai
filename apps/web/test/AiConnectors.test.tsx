@@ -28,6 +28,32 @@ it("saves a named key under account settings, hides it, and deletes the connecto
   await user.click(screen.getByRole("button", { name: "Remove connector" }));
   await waitFor(() => expect(api.connectors).toHaveLength(0));
 });
+it("creates a DeepSeek connector in General settings and selects it in workspace Profile", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(<GeneralSettingsPage section="ai-connectors" />);
+  await screen.findByRole("option", { name: "DeepSeek" });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Model provider" }), "deepseek");
+  expect(screen.getByRole("link", { name: "Create a DeepSeek API key" })).toHaveAttribute("href", "https://platform.deepseek.com/api_keys");
+  expect(screen.queryByRole("button", { name: "Connect OpenRouter" })).not.toBeInTheDocument();
+  await user.type(screen.getByRole("textbox", { name: "Connector name" }), "DeepSeek work");
+  await user.type(screen.getByLabelText("API key"), "deepseek-private");
+  await user.click(screen.getByRole("checkbox", { name: /I acknowledge the third-party AI risks/ }));
+  await user.click(screen.getByRole("button", { name: "Save connector" }));
+  await screen.findByText("DeepSeek work");
+  expect(api.connectors).toEqual([{ id: "connector-1", name: "DeepSeek work", provider: "deepseek" }]);
+  expect(screen.getByLabelText("API key")).toHaveValue("");
+  const changed = vi.fn();
+  rerender(<SettingsPage section="profile" workspace={api.rows[0]} onChanged={changed} onRestart={vi.fn()} onLeave={vi.fn()} />);
+  await screen.findByRole("option", { name: "DeepSeek work" });
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Saved connector" })).toBeEnabled());
+  await user.selectOptions(screen.getByRole("combobox", { name: "Saved connector" }), "connector-1");
+  await user.click(screen.getByRole("button", { name: "Save connector" }));
+  await waitFor(() => expect(changed).toHaveBeenCalledWith({ restartRequired: true }));
+  expect(api.pendingConnectors.get(api.rows[0].id)).toBe("connector-1");
+  expect(api.workspaceConnectors.get(api.rows[0].id)).toBeUndefined();
+  expect(screen.getByLabelText("Pending AI connector")).toHaveTextContent("DeepSeek work · DeepSeek");
+});
+
 it("applies a saved connector and requests a workspace restart", async () => {
   api.connectors.push({ id: "connector-1", name: "Personal", provider: "openrouter" });
   const changed = vi.fn();

@@ -506,6 +506,14 @@ func TestManagedProfileHealthRefusesMissingOrDifferentProvider(t *testing.T) {
 	if s.profileHealthy(context.Background(), h) {
 		t.Fatal("wrong provider cannot acknowledge readiness")
 	}
+	h.Environment["WORKSPACED_AI_PROVIDER"] = "deepseek"
+	if s.profileHealthy(context.Background(), h) {
+		t.Fatal("OpenAI config cannot acknowledge DeepSeek readiness")
+	}
+	body = strings.ReplaceAll(body, "openai", "deepseek")
+	if !s.profileHealthy(context.Background(), h) {
+		t.Fatal("matching DeepSeek policy and both models should be ready")
+	}
 }
 
 // Opt-in, no-inference check against a locally started pinned harness container.

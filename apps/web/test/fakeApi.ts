@@ -597,7 +597,7 @@ export function installFakeApi(
       const workspace = rows.find(row => row.id === id);
       const current = connectors.find(c => c.id === workspaceConnectors.get(id)) ?? null;
       const pending = connectors.find(c => c.id === pendingConnectors.get(id)) ?? null;
-      return json({ chatGptSetup: chatGptSetups.has(id), active: current, pending, choices: connectors.filter(c => c.provider === "openrouter" || c.provider === "openai"), ...providerPhases.get(id) ?? { phase: "NONE", error: null }, restartRequired: workspace?.restartRequired ?? false });
+      return json({ chatGptSetup: chatGptSetups.has(id), active: current, pending, choices: connectors.filter(c => c.provider === "openrouter" || c.provider === "openai" || c.provider === "deepseek"), ...providerPhases.get(id) ?? { phase: "NONE", error: null }, restartRequired: workspace?.restartRequired ?? false });
     }
     const selectionRoute = /\/api\/v1\/workspaces\/([^/]+)\/ai-connector$/.exec(url);
     if (selectionRoute) {
@@ -613,7 +613,7 @@ export function installFakeApi(
       return current ? json(current) : new Response(null, { status: 204 });
     }
     if (url.endsWith("/api/v1/model-providers?connectors=true")) {
-      return json([OPENROUTER, { id: "openai", name: "OpenAI API key (experimental)", baseUrl: "https://api.openai.com/v1", apiKeyVariable: "OPENAI_API_KEY" }]);
+      return json([OPENROUTER, { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com", apiKeyVariable: "DEEPSEEK_API_KEY" }, { id: "openai", name: "OpenAI API key (experimental)", baseUrl: "https://api.openai.com/v1", apiKeyVariable: "OPENAI_API_KEY" }]);
     }
     if (url.endsWith("/api/v1/model-providers")) {
       return json([OPENROUTER]);

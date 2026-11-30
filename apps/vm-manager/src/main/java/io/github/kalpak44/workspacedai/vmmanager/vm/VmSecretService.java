@@ -70,6 +70,8 @@ public class VmSecretService {
   public VmSecret add(UUID vmId, String name, String value) {
     requireVm(vmId);
     if (name.equals(SYSTEM_SECRET)
+        || name.equals("DEEPSEEK_API_KEY")
+        || name.equals("DEEPSEEK_BASE_URL")
         || name.equals("OPENAI_API_KEY")
         || name.equals("OPENAI_BASE_URL")
         || name.equals("WORKSPACED_AI_PROVIDER")) {
@@ -123,6 +125,8 @@ public class VmSecretService {
   public void remove(UUID vmId, String name) {
     requireVm(vmId);
     if (name.equals(SYSTEM_SECRET)
+        || name.equals("DEEPSEEK_API_KEY")
+        || name.equals("DEEPSEEK_BASE_URL")
         || name.equals("OPENAI_API_KEY")
         || name.equals("OPENAI_BASE_URL")
         || name.equals("WORKSPACED_AI_PROVIDER")) {
@@ -178,6 +182,8 @@ public class VmSecretService {
   public void setSystemVariable(UUID vmId, String name, String value) {
     requireVm(vmId);
     if (name.equals(SYSTEM_SECRET)
+        || name.equals("DEEPSEEK_API_KEY")
+        || name.equals("DEEPSEEK_BASE_URL")
         || name.equals("OPENAI_API_KEY")
         || name.equals("OPENAI_BASE_URL")
         || name.equals("WORKSPACED_AI_PROVIDER")

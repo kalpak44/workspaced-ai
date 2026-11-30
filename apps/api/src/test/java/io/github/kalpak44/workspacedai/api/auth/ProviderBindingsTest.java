@@ -135,6 +135,37 @@ class ProviderBindingsTest {
   }
 
   @Test
+  void createsDeepSeekConnectorAndActivatesItOnlyAfterVerifiedRestart() throws Exception {
+    var created =
+        request(
+            "POST",
+            "/ai-connectors",
+            """
+        {"name":"DeepSeek work","provider":"deepseek","providerNoticeAccepted":true,"apiKey":"deepseek-test-key"}
+        """,
+            owner);
+    assertThat(created.statusCode()).isEqualTo(201);
+    assertThat(created.body()).contains("deepseek").doesNotContain("deepseek-test-key");
+    var id = UUID.fromString(json.readTree(created.body()).path("id").asString());
+    var status = request("GET", "/workspaces/" + workspace + "/ai-connector/status", null, owner);
+    assertThat(status.body()).contains(id.toString()).doesNotContain("deepseek-test-key");
+    verify(checks).accepts(ModelProvider.DEEPSEEK, "deepseek-test-key");
+    stage(id);
+    assertThat(row().getModelProvider()).isEqualTo("openrouter");
+    restart();
+    verify(runtime).restartProvider(workspace, 1, "deepseek", "deepseek-test-key");
+    ready(0);
+    assertThat(row().getAiConnectorId()).isEqualTo(original);
+    ready(1);
+    assertThat(row().getAiConnectorId()).isEqualTo(id);
+    assertThat(row().getModelProvider()).isEqualTo("deepseek");
+    stage(original);
+    restart();
+    ready(2);
+    assertThat(row().getModelProvider()).isEqualTo("openrouter");
+  }
+
+  @Test
   void firstChatGptSetupGatesTrafficUntilItsConnectionIsInstalled() throws Exception {
     var row = row();
     row.activateProvider(null, "openai");
