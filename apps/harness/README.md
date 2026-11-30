@@ -6,19 +6,27 @@ runtime environment variable `WORKSPACED_AI_PROVIDER`:
 | Value | Allowed provider | Default model | Title model |
 | --- | --- | --- | --- |
 | Unset or `openrouter` | `openrouter` | `openrouter/deepseek/deepseek-v4.1-flash` | `openrouter/anthropic/claude-haiku-5.5` |
+| `deepseek` | `deepseek` | `deepseek/deepseek-flash` | `deepseek/deepseek-flash` |
 | `openai` | `openai` | `openai/gpt-6.1-sol` | `openai/gpt-6.1-sol` |
 | `openai-chatgpt` | `openai` | Account-discovered ChatGPT default | Same account-discovered default |
 
 An empty or unknown value exits with status 2 before the server or user services
 start. There is no provider fallback. The OpenRouter profile retains
 `OPENROUTER_BASE_URL` and its `HTTP-Referer` / `X-Title` headers. The OpenAI profile
-adds no OpenRouter settings or routing. Both retain the harness's shared tool
+adds no OpenRouter settings or routing. All profiles retain the harness's shared tool
 permissions, instructions, sharing and update settings.
 
 Change the runtime selector and recreate the container to switch profiles; it is
-not a hot switch or a setting read from a project. No API/UI selection or VM-manager
-persistence is added by this slice. The workspace `.env` cannot set the selector,
+not a hot switch or a setting read from a project. Workspace Profile selection uses
+the verified restart flow described in [provider bindings](../../docs/provider-bindings.md).
+The workspace `.env` cannot set the selector,
 and its existing `OPENCODE_*` filter prevents config-file/directory/content overrides.
+
+DeepSeek uses `DEEPSEEK_API_KEY` and the managed `DEEPSEEK_BASE_URL=https://api.deepseek.com`.
+Owners save keys in General settings → AI connectors, then choose them in workspace
+Profile → Saved API connector. Both chat and automatic titles use DeepSeek Flash;
+the model picker also offers DeepSeek V4 Pro. Provider balances and limits remain
+managed in the DeepSeek account; OpenRouter metrics do not apply.
 
 ## Configuration and restart
 
@@ -64,11 +72,11 @@ python3 apps/harness/test-profiles.py workspaced-harness:provider-profiles
 The test runs the image's real `start-harness` entry point with a read-only root,
 no capabilities, writable home and executable `/tmp`, and **no external network**.
 It uses inert placeholder keys for catalog discovery, never model requests or sign-in.
-It checks the exact pin, default legacy behavior, both explicit profiles, custom
+It checks the exact pin, default legacy behavior, all explicit profiles, custom
 OpenRouter URL/headers, effective provider catalog/default/title models, invalid/empty
 selectors, one defaults source, conflicting project/global config, `.env` filtering,
 and successive starts/restarts sharing an edited persisted home. Disposable containers
-and the test volume are removed afterward. The Docker build also parses both profiles
+and the test volume are removed afterward. The Docker build also parses all profiles
 with pinned OpenCode. Existing CI's default-provider API/PTY smoke check remains valid;
 the workflow is generated elsewhere, so this change does not edit it.
 

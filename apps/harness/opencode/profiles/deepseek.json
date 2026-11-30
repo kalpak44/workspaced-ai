@@ -1,0 +1,38 @@
+{
+  "policies": [
+    {
+      "action": "provider.use",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "provider.use",
+      "resource": "deepseek",
+      "effect": "allow"
+    }
+  ],
+  "model": "deepseek/deepseek-flash",
+  "agents": {
+    "title": {
+      "model": "deepseek/deepseek-flash"
+    }
+  },
+  "providers": {
+    "deepseek": {
+      "env": [
+        "DEEPSEEK_API_KEY"
+      ],
+      "settings": {
+        "baseURL": "{env:DEEPSEEK_BASE_URL}"
+      },
+      "models": {
+        "deepseek-flash": {
+          "name": "DeepSeek Flash"
+        },
+        "deepseek-v4-pro": {
+          "name": "DeepSeek V4 Pro"
+        }
+      }
+    }
+  }
+}

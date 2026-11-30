@@ -53,6 +53,14 @@ public class ProviderBindings {
   private final Duration timeout;
   private final io.github.kalpak44.workspacedai.api.ClusterLocks locks;
   private static final Duration ROUTING_LEASE = Duration.ofMinutes(10);
+  private static final String ROUTING_LOCK_PREFIX = "provider-routing-";
+  private static final String PHASE_NONE = "NONE";
+  private static final String PHASE_STAGED = "STAGED";
+  private static final String PHASE_APPLYING = "APPLYING";
+  private static final String PHASE_ROLLING_BACK = "ROLLING_BACK";
+  private static final String PHASE_BLOCKED = "BLOCKED";
+  private static final String SUPERSEDED_RUNTIME = "SUPERSEDED_RUNTIME";
+  private static final String CHATGPT_PROFILE = "openai-chatgpt";
 
   public ProviderBindings(
       WorkspaceRepository workspaces,
@@ -81,11 +89,11 @@ public class ProviderBindings {
   }
 
   public void requireEnabled(String provider) {
-    if (provider.equals("openai") && !openaiEnabled)
+    if (provider.equals(ModelProvider.OPENAI.id()) && !openaiEnabled)
       throw conflict("Experimental OpenAI API-key binding is disabled");
   }
 
-  private ResponseStatusException conflict(String message) {
+  private static ResponseStatusException conflict(String message) {
     return new ResponseStatusException(HttpStatus.CONFLICT, message);
   }
 
@@ -113,8 +121,8 @@ public class ProviderBindings {
       return;
     }
     requireEnabled(c.getProvider());
-    if (!checks.accepts(ModelProvider.byId(c.getProvider()).orElseThrow(), key(c)))
-      throw new ApiKeyRejectedException(ModelProvider.byId(c.getProvider()).orElseThrow());
+    var provider = ModelProvider.byId(c.getProvider()).orElseThrow();
+    if (!checks.accepts(provider, key(c))) throw new ApiKeyRejectedException(provider);
   }
 
   public void stage(WorkspaceEntity w, AiConnectorEntity c) {
@@ -139,15 +147,15 @@ public class ProviderBindings {
 
     state.pending = c.getId();
     state.targetKey = box.seal(key(c));
-    state.phase = "STAGED";
+    state.phase = PHASE_STAGED;
     state.error = null;
     locked.setSecretsPendingRestart(true);
   }
 
   public Status status(UUID id) {
-    var w = owned(id);
+    owned(id);
     reconcile(id);
-    w = owned(id);
+    var w = owned(id);
     var s = w.getProviderChange();
     return new Status(
         choice(w, w.getAiConnectorId()),
@@ -157,22 +165,26 @@ public class ProviderBindings {
                 c ->
                     (c.getWorkspaceId() == null || c.getWorkspaceId().equals(id))
                         && (c.isChatGpt()
-                            || c.getProvider().equals("openrouter")
-                            || (openaiEnabled && c.getProvider().equals("openai"))))
-            .map(
-                c ->
-                    new Choice(
-                        c.getId(),
-                        c.getName(),
-                        c.getProvider(),
-                        c.isTrial(),
-                        c.getAuthType(),
-                        c.getWorkspaceId()))
+                            || c.getProvider().equals(ModelProvider.OPENROUTER.id())
+                            || c.getProvider().equals(ModelProvider.DEEPSEEK.id())
+                            || (openaiEnabled
+                                && c.getProvider().equals(ModelProvider.OPENAI.id()))))
+            .map(ProviderBindings::choice)
             .toList(),
         s.phase,
         s.error,
         w.isSecretsPendingRestart(),
         w.isChatGptSetup());
+  }
+
+  private static Choice choice(AiConnectorEntity connector) {
+    return new Choice(
+        connector.getId(),
+        connector.getName(),
+        connector.getProvider(),
+        connector.isTrial(),
+        connector.getAuthType(),
+        connector.getWorkspaceId());
   }
 
   private Choice choice(WorkspaceEntity w, UUID id) {
@@ -181,35 +193,27 @@ public class ProviderBindings {
         : connectors
             .findById(id)
             .filter(c -> c.getOwnerId().equals(w.getOwnerId()))
-            .map(
-                c ->
-                    new Choice(
-                        c.getId(),
-                        c.getName(),
-                        c.getProvider(),
-                        c.isTrial(),
-                        c.getAuthType(),
-                        c.getWorkspaceId()))
+            .map(ProviderBindings::choice)
             .orElse(null);
   }
 
   /** Called outside WorkspaceService's transaction. The phase commits before any remote write. */
   public boolean restart(UUID id) {
-    return locks.call("provider-routing-" + id, ROUTING_LEASE, () -> restartLocked(id));
+    return locks.call(ROUTING_LOCK_PREFIX + id, ROUTING_LEASE, () -> restartLocked(id));
   }
 
   private boolean restartLocked(UUID id) {
-    if (workspaces.findById(id).orElseThrow().getProviderChange().phase.equals("NONE"))
+    if (workspaces.findById(id).orElseThrow().getProviderChange().phase.equals(PHASE_NONE))
       return false;
     var command =
         tx.execute(
             _ -> {
               var w = workspaces.findLockedById(id).orElseThrow();
               var s = w.getProviderChange();
-              if (s.phase.equals("NONE")) return Optional.<Dispatch>empty();
+              if (s.phase.equals(PHASE_NONE)) return Optional.<Dispatch>empty();
               if (s.inFlight()) return Optional.of(dispatch(w));
-              if (s.phase.equals("BLOCKED")) {
-                if ("SUPERSEDED_RUNTIME".equals(s.error))
+              if (s.phase.equals(PHASE_BLOCKED)) {
+                if (SUPERSEDED_RUNTIME.equals(s.error))
                   throw conflict("A newer runtime binding requires operator reconciliation");
                 return Optional.ofNullable(rollback(w));
               }
@@ -222,7 +226,7 @@ public class ProviderBindings {
                       ? null
                       : box.seal(key(connector(w, w.getAiConnectorId())));
               s.configurationRevision = w.getConfigurationRevision();
-              s.phase = "APPLYING";
+              s.phase = PHASE_APPLYING;
               s.revision++;
               s.deadline = clock.instant().plus(timeout);
               s.error = null;
@@ -240,16 +244,16 @@ public class ProviderBindings {
         w.getId(),
         s.revision,
         runtimeProvider(
-            connector(w, s.phase.equals("ROLLING_BACK") ? w.getAiConnectorId() : s.pending)),
-        s.phase.equals("ROLLING_BACK") ? s.previousKey : s.targetKey);
+            connector(w, s.phase.equals(PHASE_ROLLING_BACK) ? w.getAiConnectorId() : s.pending)),
+        s.phase.equals(PHASE_ROLLING_BACK) ? s.previousKey : s.targetKey);
   }
 
-  private String runtimeProvider(AiConnectorEntity c) {
-    return c.isChatGpt() ? "openai-chatgpt" : c.getProvider();
+  private static String runtimeProvider(AiConnectorEntity c) {
+    return c.isChatGpt() ? CHATGPT_PROFILE : c.getProvider();
   }
 
   private void activateConnection(WorkspaceEntity w, AiConnectorEntity c) {
-    if (c.getProvider().equals("openai")) {
+    if (c.getProvider().equals(ModelProvider.OPENAI.id())) {
       var endpoint =
           runtime.harness(w.getId()).orElseThrow(() -> conflict("Workspace is not ready"));
       // A previous ChatGPT login must not override an API-key profile.
@@ -257,12 +261,12 @@ public class ProviderBindings {
           endpoint, "workspaced-" + c.getId(), c.getName(), key(c), c.isChatGpt());
     }
     var oldId =
-        w.getProviderChange().phase.equals("ROLLING_BACK")
+        w.getProviderChange().phase.equals(PHASE_ROLLING_BACK)
             ? w.getProviderChange().pending
             : w.getAiConnectorId();
     if (oldId == null || oldId.equals(c.getId())) return;
     var old = connector(w, oldId);
-    if (old.getProvider().equals("openai") && !old.isChatGpt()) {
+    if (old.getProvider().equals(ModelProvider.OPENAI.id()) && !old.isChatGpt()) {
       // API keys are recoverable from the encrypted connector. Do not retain extra copies in
       // workspace databases after switching away; OAuth entries must retain rotated tokens.
       harness.removeOpenAiConnection(
@@ -278,10 +282,10 @@ public class ProviderBindings {
           command.workspace(),
           command.revision(),
           command.provider(),
-          command.provider().equals("openai-chatgpt")
+          command.provider().equals(CHATGPT_PROFILE)
               ? "managed-chatgpt"
               : box.open(command.sealedKey()).orElseThrow());
-    } catch (RuntimeException uncertain) {
+    } catch (RuntimeException _) {
       /* Receipt/retry resolves uncertain transport outcomes; no activation here. */
     }
   }
@@ -290,7 +294,7 @@ public class ProviderBindings {
     var row = workspaces.findById(id).orElse(null);
     if (row == null || !row.getProviderChange().inFlight()) return;
     locks.call(
-        "provider-routing-" + id,
+        ROUTING_LOCK_PREFIX + id,
         ROUTING_LEASE,
         () -> {
           reconcileLocked(id);
@@ -302,81 +306,94 @@ public class ProviderBindings {
     var before = workspaces.findById(id).orElse(null);
     if (before == null || !before.getProviderChange().inFlight()) return;
     var revision = before.getProviderChange().revision;
-    WorkspaceRuntime.ProviderReceipt receipt = null;
-    try {
-      receipt = runtime.providerReceipt(id);
-    } catch (RuntimeException unavailable) {
-      /* Keep durable intent. */
-    }
-    var observed = receipt;
-    var command =
-        tx.execute(
-            _ -> {
-              var w = workspaces.findLockedById(id).orElse(null);
-              if (w == null) return null;
-              var s = w.getProviderChange();
-              if (s.revision != revision || !s.inFlight()) return null;
-              if (observed != null
-                  && Objects.equals(observed.revision(), revision)
-                  && Objects.equals(observed.readyRevision(), revision)) {
-                if (s.phase.equals("APPLYING")) {
-                  var target = connector(w, s.pending);
-                  try {
-                    usable(target);
-                    if (!key(target).equals(box.open(s.targetKey).orElseThrow()))
-                      throw conflict("Target changed");
-                  } catch (RuntimeException unauthorized) {
-                    return rollback(w);
-                  }
-                  try {
-                    activateConnection(w, target);
-                  } catch (RuntimeException unavailable) {
-                    // OpenCode's HTTP server can become ready before its integration plugins.
-                    return clock.instant().isBefore(s.deadline) ? null : rollback(w);
-                  }
-                  w.activateProvider(target.getId(), target.getProvider());
-                  s.pending = null;
-                  s.targetKey = null;
-                  s.phase = "NONE";
-                  s.previousKey = null;
-                  s.deadline = null;
-                  s.error = null;
-                  if (w.getConfigurationRevision() == s.configurationRevision)
-                    w.setSecretsPendingRestart(false);
-                } else {
-                  try {
-                    activateConnection(w, connector(w, w.getAiConnectorId()));
-                  } catch (RuntimeException unavailable) {
-                    if (!clock.instant().isBefore(s.deadline)) {
-                      s.phase = "BLOCKED";
-                      s.error = "PREVIOUS_CONNECTION_UNAVAILABLE";
-                    }
-                    return null;
-                  }
-                  s.phase = "STAGED";
-                  s.previousKey = null;
-                  s.deadline = null;
-                  s.error = "RESTART_FAILED_ROLLED_BACK";
-                  w.setSecretsPendingRestart(true);
-                }
-                return null;
-              }
-              if (observed != null
-                  && observed.revision() != null
-                  && observed.revision() > revision) {
-                s.phase = "BLOCKED";
-                s.error = "SUPERSEDED_RUNTIME";
-                return null;
-              }
-              if (clock.instant().isBefore(s.deadline)) return dispatch(w);
-              if (s.phase.equals("ROLLING_BACK") || s.previousKey == null) {
-                s.phase = "BLOCKED";
-                s.error = "RESTART_TIMEOUT";
-                return null;
-              }
-              return rollback(w);
-            });
+    var observed = providerReceipt(id);
+    var command = tx.execute(_ -> reconcileObserved(id, revision, observed));
     if (command != null) send(command);
+  }
+
+  private WorkspaceRuntime.ProviderReceipt providerReceipt(UUID id) {
+    try {
+      return runtime.providerReceipt(id);
+    } catch (RuntimeException _) {
+      // Keep durable intent when the runtime cannot be reached.
+      return null;
+    }
+  }
+
+  private Dispatch reconcileObserved(
+      UUID id, long revision, WorkspaceRuntime.ProviderReceipt observed) {
+    var w = workspaces.findLockedById(id).orElse(null);
+    if (w == null) return null;
+    var s = w.getProviderChange();
+    if (s.revision != revision || !s.inFlight()) return null;
+    if (ready(observed, revision)) {
+      if (s.phase.equals(PHASE_APPLYING)) return completeActivation(w);
+      completeRollback(w);
+      return null;
+    }
+    if (observed != null && observed.revision() != null && observed.revision() > revision) {
+      s.phase = PHASE_BLOCKED;
+      s.error = SUPERSEDED_RUNTIME;
+      return null;
+    }
+    if (clock.instant().isBefore(s.deadline)) return dispatch(w);
+    if (s.phase.equals(PHASE_ROLLING_BACK) || s.previousKey == null) {
+      s.phase = PHASE_BLOCKED;
+      s.error = "RESTART_TIMEOUT";
+      return null;
+    }
+    return rollback(w);
+  }
+
+  private static boolean ready(WorkspaceRuntime.ProviderReceipt observed, long revision) {
+    return observed != null
+        && Objects.equals(observed.revision(), revision)
+        && Objects.equals(observed.readyRevision(), revision);
+  }
+
+  private Dispatch completeActivation(WorkspaceEntity w) {
+    var s = w.getProviderChange();
+    var target = connector(w, s.pending);
+    try {
+      usable(target);
+      if (!key(target).equals(box.open(s.targetKey).orElseThrow()))
+        throw conflict("Target changed");
+    } catch (RuntimeException _) {
+      return rollback(w);
+    }
+    try {
+      activateConnection(w, target);
+    } catch (RuntimeException _) {
+      // OpenCode's HTTP server can become ready before its integration plugins.
+      return clock.instant().isBefore(s.deadline) ? null : rollback(w);
+    }
+    w.activateProvider(target.getId(), target.getProvider());
+    s.pending = null;
+    s.targetKey = null;
+    s.phase = PHASE_NONE;
+    s.previousKey = null;
+    s.deadline = null;
+    s.error = null;
+    if (w.getConfigurationRevision() == s.configurationRevision) w.setSecretsPendingRestart(false);
+    return null;
+  }
+
+  private void completeRollback(WorkspaceEntity w) {
+    var s = w.getProviderChange();
+    try {
+      activateConnection(w, connector(w, w.getAiConnectorId()));
+    } catch (RuntimeException _) {
+      if (!clock.instant().isBefore(s.deadline)) {
+        s.phase = PHASE_BLOCKED;
+        s.error = "PREVIOUS_CONNECTION_UNAVAILABLE";
+      }
+      return;
+    }
+    s.phase = PHASE_STAGED;
+    s.previousKey = null;
+    s.deadline = null;
+    s.error = "RESTART_FAILED_ROLLED_BACK";
+    w.setSecretsPendingRestart(true);
   }
 
   private Dispatch rollback(WorkspaceEntity w) {
@@ -389,25 +406,25 @@ public class ProviderBindings {
               && !checks.accepts(
                   ModelProvider.byId(active.getProvider()).orElseThrow(), key(active))))
         throw conflict("Previous binding unavailable");
-      s.phase = "ROLLING_BACK";
+      s.phase = PHASE_ROLLING_BACK;
       s.revision++;
       s.deadline = clock.instant().plus(timeout);
       s.error = "RESTART_FAILED";
       return dispatch(w);
-    } catch (RuntimeException unauthorized) {
-      s.phase = "BLOCKED";
+    } catch (RuntimeException _) {
+      s.phase = PHASE_BLOCKED;
       s.error = "PREVIOUS_BINDING_UNAVAILABLE";
       return null;
     }
   }
 
   /**
-   * Active provider/credits are usable while merely staged, never while a transition is ambiguous.
+   * Fence request dispatch against provider restarts, without holding a DB connection. Active
+   * provider/credits are usable while merely staged, never while a transition is ambiguous.
    */
-  /** Fence request dispatch against provider restarts, without holding a DB connection. */
   public void route(UUID id, Runnable action) {
     locks.call(
-        "provider-routing-" + id,
+        ROUTING_LOCK_PREFIX + id,
         ROUTING_LEASE,
         () -> {
           requireRoutable(id);
@@ -441,7 +458,7 @@ public class ProviderBindings {
       if (w.getProviderChange().inFlight())
         try {
           reconcile(w.getId());
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException _) {
           /* One unavailable workspace must not starve others. State stays gated. */
         }
   }

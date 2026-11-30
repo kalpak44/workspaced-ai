@@ -289,7 +289,7 @@ func (s *Supervisor) profileHealthy(ctx context.Context, h Harness) bool {
 	if provider == "openai-chatgpt" {
 		provider = "openai"
 	}
-	if provider != "openrouter" && provider != "openai" {
+	if provider != "openrouter" && provider != "openai" && provider != "deepseek" {
 		return false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.HarnessURL, "/")+"/api/config?location%5Bdirectory%5D=%2Fhome%2Fworkspace%2Fproject", nil)

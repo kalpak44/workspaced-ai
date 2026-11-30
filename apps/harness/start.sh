@@ -5,8 +5,8 @@ set -eu
 
 profile=${WORKSPACED_AI_PROVIDER-openrouter}
 case "$profile" in
-  openrouter | openai | openai-chatgpt) ;;
-  *) echo "Unsupported WORKSPACED_AI_PROVIDER: $profile (expected openrouter, openai or openai-chatgpt)" >&2; exit 2 ;;
+  openrouter | openai | openai-chatgpt | deepseek) ;;
+  *) echo "Unsupported WORKSPACED_AI_PROVIDER: $profile (expected openrouter, openai, openai-chatgpt or deepseek)" >&2; exit 2 ;;
 esac
 
 managed=/tmp/workspaced-opencode

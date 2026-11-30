@@ -127,7 +127,8 @@ export function AiConnectorsPanel({ connectorId }: { readonly connectorId?: stri
       </div>}
       {connecting && <p role="status" className="text-sm text-zinc-500">{oauth.status === "waiting" ? "Approve the key in the OpenRouter window." : "Getting your key from OpenRouter…"}</p>}
       {(oauth.status === "blocked" || oauth.status === "failed") && <p role="alert" className="text-sm text-rose-600">{oauth.status === "blocked" ? "Allow pop-ups for this site and try again." : "OpenRouter did not issue a key. Try again or paste a key."}</p>}
-      <TextField id="connector-key" label="API key" hint={providerId === "openrouter" ? "Or paste an existing OpenRouter key. Its current limits and expiry stay in place." : "Paste your OpenAI API key. API usage is billed separately from ChatGPT subscriptions."} type="password" autoComplete="off" maxLength={1000} value={key} disabled={busy || connecting} onChange={event => setKey(event.target.value)} />
+      {providerId === "deepseek" && <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer" className="block text-sm underline underline-offset-4">Create a DeepSeek API key</a>}
+      <TextField id="connector-key" label="API key" hint={providerId === "openrouter" ? "Or paste an existing OpenRouter key. Its current limits and expiry stay in place." : providerId === "deepseek" ? "Paste your DeepSeek API key from platform.deepseek.com. Usage is billed to your DeepSeek account." : "Paste your OpenAI API key. API usage is billed separately from ChatGPT subscriptions."} type="password" autoComplete="off" maxLength={1000} value={key} disabled={busy || connecting} onChange={event => setKey(event.target.value)} />
       <Button label="Save connector" type="submit" busy={busy} disabled={!name.trim() || !key.trim() || !accepted || connecting} />
       </div>
     </form>

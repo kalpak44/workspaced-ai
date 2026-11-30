@@ -7,7 +7,7 @@ import { Button, Select, ChoiceCard, Spinner } from "../atoms";
 import { ChatGptSetupProgress } from "./ChatGptSetupProgress";
 import { ChatGptConnect } from "./ChatGptConnect";
 
-const providerName = (provider: string) => provider === "openai" ? "OpenAI API key" : provider === "openrouter" ? "OpenRouter" : provider;
+const providerName = (provider: string) => provider === "openai" ? "OpenAI API key" : provider === "openrouter" ? "OpenRouter" : provider === "deepseek" ? "DeepSeek" : provider;
 export function WorkspaceAiConnectorPanel({ workspace, onChanged }: { readonly workspace: Workspace; readonly onChanged: (changes: Partial<Workspace>) => void }) {
   const { selected, setSelected, current, status, reading, busy, error, save, refresh } = useWorkspaceAiConnector(workspace, onChanged);
   const available = [...status?.choices ?? []].sort((left, right) => Number(!!right.trial) - Number(!!left.trial));
@@ -29,7 +29,7 @@ export function WorkspaceAiConnectorPanel({ workspace, onChanged }: { readonly w
       <ChoiceCard name="profile-connection-method" value="chatgpt" label="Use ChatGPT plan" detail="Sign in to ChatGPT" icon={Sparkles} checked={method === "chatgpt"} disabled={reading || busy || changing} onChange={() => chooseMethod("chatgpt")} />
     </fieldset>
     <form aria-label="AI connector" className="min-w-0 space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}>
-    {(method === "saved" || choices.length > 0) && <><label htmlFor="workspace-ai-connector" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">AI connector <span className="ml-1 text-xs text-zinc-500">{status?.active?.authType === "chatgpt" ? "ChatGPT sign-in" : (status?.active?.provider ?? workspace.modelProvider) === "openai" ? "OPENAI_API_KEY" : "OPENROUTER_API_KEY"}</span></label>
+    {(method === "saved" || choices.length > 0) && <><label htmlFor="workspace-ai-connector" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">AI connector <span className="ml-1 text-xs text-zinc-500">{status?.active?.authType === "chatgpt" ? "ChatGPT sign-in" : (status?.active?.provider ?? workspace.modelProvider) === "openai" ? "OPENAI_API_KEY" : (status?.active?.provider ?? workspace.modelProvider) === "deepseek" ? "DEEPSEEK_API_KEY" : "OPENROUTER_API_KEY"}</span></label>
     <Select id="workspace-ai-connector" aria-label="Saved connector" className="w-full min-w-0" value={selected} disabled={reading || busy || changing || choices.length === 0} onChange={event => setSelected(event.target.value)}>
       {choices.map(c => <option key={c.id} value={c.id}>{c.name}{c.trial ? " — Default" : c.authType === "chatgpt" ? " — ChatGPT" : ""}</option>)}
     </Select></>}
