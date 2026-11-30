@@ -123,7 +123,7 @@ public class Peers {
     HttpResponse<InputStream> answer;
     try {
       answer = http.send(builder.header(FORWARDED, "1").build(), BodyHandlers.ofInputStream());
-    } catch (IOException e) {
+    } catch (IOException _) {
       throw TunnelException.dropped("the instance holding the harness connection is unreachable");
     } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
