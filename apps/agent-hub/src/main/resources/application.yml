@@ -17,8 +17,8 @@ spring:
     problemdetails:
       enabled: true
 
-  # The API's database and credentials: its migration V15__agent_hub.sql creates the two
-  # tables this app uses, so the API must be deployed first. No password default, so a
+  # The API's database and credentials: migrations V15 and V87 create the agent
+  # tables, so the API must be deployed first. No password default, so a
   # fallback cannot reach production unnoticed.
   datasource:
     url: jdbc:postgresql://${WORKSPACED_DB_HOST:localhost}:${WORKSPACED_DB_PORT:5432}/${WORKSPACED_DB_NAME:workspaced}

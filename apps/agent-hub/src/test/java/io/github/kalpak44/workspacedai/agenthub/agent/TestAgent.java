@@ -9,6 +9,7 @@ import java.security.Signature;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.UUID;
 
 /** A VM's agent as the supervisor is: its own Ed25519 key pair, signing as the protocol says. */
 public final class TestAgent {
@@ -36,11 +37,12 @@ public final class TestAgent {
   public String sign(String method, String path, long timestamp, byte[] body) {
     try {
       var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body));
-      var message = method + "\n" + path + "\n" + timestamp + "\n" + hash;
+      var nonce = UUID.randomUUID().toString();
+      var message = method + "\n" + path + "\n" + timestamp + "\n" + hash + "\n" + nonce;
       var signer = Signature.getInstance("Ed25519");
       signer.initSign(keys.getPrivate());
       signer.update(message.getBytes(StandardCharsets.UTF_8));
-      return Base64.getEncoder().encodeToString(signer.sign());
+      return nonce + ":" + Base64.getEncoder().encodeToString(signer.sign());
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException(e);
     }

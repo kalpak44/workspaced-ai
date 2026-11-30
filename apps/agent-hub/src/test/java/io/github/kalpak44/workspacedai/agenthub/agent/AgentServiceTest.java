@@ -102,6 +102,100 @@ class AgentServiceTest {
   }
 
   @Test
+  void refusesAReplayAcrossServiceInstancesButAllowsFreshRequestsInTheSameSecond() {
+    var request = signed(HARNESS_ROUTE, now());
+    assertThat(service.harness(request)).isEqualTo(HARNESS);
+    var otherHub =
+        new AgentService(store, vmManager, properties, clock, JsonMapper.builder().build());
+    assertThatThrownBy(() -> otherHub.harness(request))
+        .isInstanceOf(SignatureRefusedException.class)
+        .hasMessageContaining("already been used");
+    assertThat(otherHub.harness(signed(HARNESS_ROUTE, now()))).isEqualTo(HARNESS);
+    assertThat(reports).containsExactly("harness " + vm, "harness " + vm);
+  }
+
+  @Test
+  void authenticatesTheNonceBeforeConsumingIt() {
+    var request = signed(READY, now());
+    var signature = request.signature();
+    var tampered =
+        new SignedRequest(
+            request.vmId(),
+            request.timestamp(),
+            "abcdefghijklmnopqrstuvwxyz:" + signature.substring(signature.indexOf(':') + 1),
+            request.method(),
+            request.path(),
+            request.body());
+    assertThatThrownBy(() -> service.ready(tampered)).isInstanceOf(SignatureRefusedException.class);
+    assertThat(store.nonces).isEmpty();
+    service.ready(request);
+    assertThat(store.nonces).hasSize(1);
+  }
+
+  @Test
+  void keepsFutureDatedNoncesThroughTheirEntireAcceptanceWindow() {
+    var request = signed(READY, now() + 60);
+    service.ready(request);
+    assertThat(store.nonces.values()).containsExactly(clock.instant().plusSeconds(120));
+    clock.advance(Duration.ofSeconds(120));
+    assertThatThrownBy(() -> service.ready(request))
+        .isInstanceOf(SignatureRefusedException.class)
+        .hasMessageContaining("already been used");
+    clock.advance(Duration.ofSeconds(1));
+    assertThatThrownBy(() -> service.ready(request))
+        .isInstanceOf(SignatureRefusedException.class)
+        .hasMessageContaining("timestamp");
+  }
+
+  @Test
+  void refusesARequestThatExpiresWhileItsDatabaseClaimIsBlocked() {
+    var slowStore =
+        new InMemoryAgentStore() {
+          @Override
+          public boolean claimNonce(UUID vmId, String nonce, Instant expiresAt) {
+            clock.advance(Duration.ofMinutes(3));
+            return super.claimNonce(vmId, nonce, expiresAt);
+          }
+        };
+    slowStore.keys.put(vm, agent.rawPublicKey());
+    var slowHub =
+        new AgentService(slowStore, vmManager, properties, clock, JsonMapper.builder().build());
+    var request = signed(READY, now());
+    assertThatThrownBy(() -> slowHub.ready(request))
+        .isInstanceOf(SignatureRefusedException.class)
+        .hasMessageContaining("timestamp");
+    assertThat(reports).isEmpty();
+  }
+
+  @Test
+  void aFailedActionStillConsumesTheNonceAndItsRetryNeedsAFreshSignature() {
+    var request = signed(READY, now());
+    gone.add(vm);
+    assertThatThrownBy(() -> service.ready(request)).isInstanceOf(VmNotFoundException.class);
+    gone.clear();
+    assertThatThrownBy(() -> service.ready(request))
+        .isInstanceOf(SignatureRefusedException.class)
+        .hasMessageContaining("already been used");
+    service.ready(signed(READY, now()));
+    assertThat(reports).containsExactly("ready " + vm);
+  }
+
+  @Test
+  void refusesLegacySignaturesWithoutANonce() {
+    var request = signed(READY, now());
+    var legacy =
+        new SignedRequest(
+            request.vmId(),
+            request.timestamp(),
+            request.signature().split(":")[1],
+            request.method(),
+            request.path(),
+            request.body());
+    assertThatThrownBy(() -> service.ready(legacy)).isInstanceOf(SignatureRefusedException.class);
+    assertThat(store.nonces).isEmpty();
+  }
+
+  @Test
   void passesSignedReportsOnAndRecordsWhenTheVmWasSeen() {
     service.ready(signed(READY, now()));
     clock.advance(Duration.ofSeconds(30));

@@ -413,13 +413,28 @@ class TunnelRoutesTest {
     return worker;
   }
 
+  @Test
+  void refusesAReplayedHandshakeAndAcceptsAFreshReconnect() throws Exception {
+    var vm = UUID.randomUUID();
+    var agent = enrolled(vm);
+    var headers = signed(vm, agent);
+    var first = TestSocket.connect(http, tunnel(), headers).get(5, TimeUnit.SECONDS);
+    try {
+      assertThat(handshakeStatus(TestSocket.connect(http, tunnel(), headers))).isEqualTo(401);
+      var fresh = TestSocket.connect(http, tunnel(), signed(vm, agent)).get(5, TimeUnit.SECONDS);
+      fresh.socket.abort();
+    } finally {
+      first.socket.abort();
+    }
+  }
+
   private static Map<String, String> signed(UUID vm, TestAgent agent) {
     var timestamp = Instant.now().getEpochSecond();
     var headers = new HashMap<String, String>();
     headers.put("X-Agent-Vm", vm.toString());
     headers.put("X-Agent-Timestamp", Long.toString(timestamp));
     headers.put(
-        "X-Agent-Signature", agent.sign("GET", "/api/v1/agent/tunnel", timestamp, new byte[0]));
+        "X-Agent-Signature-V2", agent.sign("GET", "/api/v1/agent/tunnel", timestamp, new byte[0]));
     return headers;
   }
 

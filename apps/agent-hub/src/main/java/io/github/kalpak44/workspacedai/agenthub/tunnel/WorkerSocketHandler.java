@@ -55,7 +55,7 @@ public class WorkerSocketHandler extends AbstractWebSocketHandler implements Han
               new SignedRequest(
                   servlet.getHeader("X-Agent-Vm"),
                   servlet.getHeader("X-Agent-Timestamp"),
-                  servlet.getHeader("X-Agent-Signature"),
+                  servlet.getHeader("X-Agent-Signature-V2"),
                   servlet.getMethod(),
                   servlet.getRequestURI(),
                   new byte[0]));

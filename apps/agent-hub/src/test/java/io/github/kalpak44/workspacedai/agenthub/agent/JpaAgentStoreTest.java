@@ -40,6 +40,55 @@ class JpaAgentStoreTest {
   private final UUID vm = UUID.randomUUID();
 
   @Test
+  void concurrentNonceClaimsHaveExactlyOneWinnerAndAreScopedToTheVm() throws Exception {
+    var nonce = UUID.randomUUID().toString();
+    var start = new CountDownLatch(1);
+    var claims = new ArrayList<CompletableFuture<Boolean>>();
+    try (var threads = Executors.newFixedThreadPool(8)) {
+      for (var i = 0; i < 8; i++) {
+        claims.add(
+            CompletableFuture.supplyAsync(
+                () -> {
+                  await(start);
+                  return store.claimNonce(vm, nonce, Instant.now().plusSeconds(120));
+                },
+                threads));
+      }
+      start.countDown();
+      CompletableFuture.allOf(claims.toArray(CompletableFuture[]::new)).get(30, TimeUnit.SECONDS);
+    }
+    assertThat(claims.stream().map(CompletableFuture::join).filter(Boolean::booleanValue))
+        .hasSize(1);
+    assertThat(store.claimNonce(vm, nonce, Instant.now().plusSeconds(120))).isFalse();
+    assertThat(store.claimNonce(UUID.randomUUID(), nonce, Instant.now().plusSeconds(120))).isTrue();
+  }
+
+  @Test
+  void nonceConsumptionSurvivesARollbackOfTheCallingTransaction() {
+    var nonce = UUID.randomUUID().toString();
+    transactions.executeWithoutResult(
+        status -> {
+          assertThat(store.claimNonce(vm, nonce, Instant.now().plusSeconds(120))).isTrue();
+          status.setRollbackOnly();
+        });
+    assertThat(store.claimNonce(vm, nonce, Instant.now().plusSeconds(120))).isFalse();
+  }
+
+  @Test
+  void pruningRetainsLiveNoncesAndRemovesOnlyExpiredOnesWithAMargin() {
+    var nonce = UUID.randomUUID().toString();
+    var recent = UUID.randomUUID().toString();
+    var live = UUID.randomUUID().toString();
+    store.claimNonce(vm, nonce, Instant.now().minusSeconds(120));
+    store.claimNonce(vm, recent, Instant.now().minusSeconds(30));
+    store.claimNonce(vm, live, Instant.now().plusSeconds(120));
+    store.pruneNonces();
+    assertThat(store.claimNonce(vm, nonce, Instant.now().plusSeconds(120))).isTrue();
+    assertThat(store.claimNonce(vm, recent, Instant.now().plusSeconds(120))).isFalse();
+    assertThat(store.claimNonce(vm, live, Instant.now().plusSeconds(120))).isFalse();
+  }
+
+  @Test
   void savingATokenReplacesTheEarlierOneAndRestartsItsAge() {
     store.saveToken(new EnrollmentToken(vm, new byte[] {1}, EXPIRES));
     var earlier = Instant.parse("2020-01-01T00:00:00Z");

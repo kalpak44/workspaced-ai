@@ -60,24 +60,48 @@ its agent and any token still pending for it.
 
 ## Signed requests
 
-Every request after enrollment carries `X-Agent-Vm` (the VM id), `X-Agent-Timestamp` (unix seconds) and
-`X-Agent-Signature`, base64 (standard) of the Ed25519 signature of:
+Every request after enrollment carries `X-Agent-Vm` (the VM id), `X-Agent-Timestamp` (unix seconds),
+and `X-Agent-Signature-V2`. The V2 header is `<NONCE>:<SIGNATURE>`: a fresh cryptographically random
+nonce of at least 128 bits for each HTTP request or tunnel handshake, followed by the standard-base64
+Ed25519 signature of:
 
 ```
-<METHOD>\n<PATH>\n<TIMESTAMP>\n<lowercase hex SHA-256 of the raw body, of the empty string when there is none>
+<METHOD>\n<PATH>\n<TIMESTAMP>\n<lowercase hex SHA-256 of the raw body>\n<NONCE>
 ```
 
-`<PATH>` is the path as sent, `/api/v1` included and the query string excluded, e.g. `/api/v1/agent/heartbeat`. A
-missing or malformed header, a VM with no enrolled key, a signature that does not verify, or a timestamp more than
-60 s from the agent hub's clock either way answers `401`; the reason is logged, not answered. Verification uses the
-JDK's own Ed25519, with no extra library.
+An absent body hashes as an empty byte string. Nonces contain 26–64 ASCII letters, digits, `_` or `-`.
+The supervisor uses Go's `crypto/rand.Text()`. `<PATH>` is the escaped path as sent, `/api/v1` included
+and the query string excluded, e.g. `/api/v1/agent/heartbeat`.
+
+Missing or malformed headers, an unenrolled key, an invalid signature, a timestamp more than 60 s from
+the hub clock in either direction, or an already consumed nonce answer `401`. After signature
+verification, a PostgreSQL unique insert atomically consumes the VM/nonce pair across hub instances.
+It commits independently before the requested action, even if that action fails. Each retry or
+reconnect must be signed again with a fresh nonce; the supervisor already signs each attempt.
+This does not make application actions exactly-once: a fresh retry can repeat an action whose response
+was lost. Signature verification uses the JDK's Ed25519 implementation.
+
+Consumed nonces expire at the signed timestamp plus the configured signature skew, covering the whole
+acceptance window even for future-dated requests. A minute-based cleanup retains another minute of
+margin. Hub clocks must remain synchronized; database failures fail authentication closed.
+
+### Rollout
+
+1. Deploy the API migration `V87__agent_request_nonces.sql`.
+2. Publish and update supervisors on all running VMs. Updated supervisors send both the original
+   `X-Agent-Signature` and the nonce-bearing `X-Agent-Signature-V2`, so they still work with old hubs.
+3. Deploy the updated hub after those supervisors have updated. It requires V2 and never falls back
+   to the replayable legacy signature. Old supervisors will receive `401` until updated.
+
+The old hub remains replayable until step 3. Keeping both signatures in the updated supervisor supports
+rolling back the hub without rolling back supervisors.
 
 ## Database
 
-It shares the API's PostgreSQL database and credentials, and owns no migrations: its two tables, `enrollment_token`
-and `agent`, are created by the API's `V15__agent_hub.sql`. **Deploy the API first**, or the agent hub starts against
-a database without them and every route fails. The tests create the same tables from `src/test/resources/schema.sql`,
-which must stay identical to that migration.
+The hub shares the API's PostgreSQL database and owns no migrations. `V15__agent_hub.sql` creates
+`enrollment_token` and `agent`; `V87__agent_request_nonces.sql` adds `agent_request_nonce` and its expiry
+index. Deploy the API first: Hibernate validates these tables at hub startup. Tests use equivalent
+DDL in `src/test/resources/schema.sql`, which must match both migrations.
 
 ## Tunnel
 

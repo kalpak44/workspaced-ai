@@ -137,25 +137,40 @@ public class AgentService {
         store
             .publicKey(vmId)
             .orElseThrow(() -> new SignatureRefusedException("VM " + vmId + " has no agent"));
-    // A bounded age stops a captured request being replayed later.
-    var age = Duration.between(parseTimestamp(request.timestamp()), clock.instant()).abs();
-    if (age.compareTo(properties.signatureSkew()) > 0) {
-      throw new SignatureRefusedException("the timestamp is too far from this server's clock");
+    var signed = request.signature().split(":", -1);
+    if (signed.length != 2 || !signed[0].matches("[A-Za-z0-9_-]{26,64}")) {
+      throw new SignatureRefusedException("a signed nonce is required");
     }
+    var nonce = signed[0];
+    var timestamp = parseTimestamp(request.timestamp());
+    checkTimestamp(timestamp);
     var message =
         String.join(
             "\n",
             request.method(),
             request.path(),
             request.timestamp(),
-            HexFormat.of().formatHex(Hashes.sha256(request.body())));
+            HexFormat.of().formatHex(Hashes.sha256(request.body())),
+            nonce);
     if (!Ed25519Keys.verify(
         Ed25519Keys.decode(key),
         message.getBytes(StandardCharsets.UTF_8),
-        decodeSignature(request.signature()))) {
+        decodeSignature(signed[1]))) {
       throw new SignatureRefusedException("the signature does not verify");
     }
+    if (!store.claimNonce(vmId, nonce, timestamp.plus(properties.signatureSkew()))) {
+      throw new SignatureRefusedException("the signed nonce has already been used");
+    }
+    // A blocked database claim must not revive a request after its acceptance window closes.
+    checkTimestamp(timestamp);
     return vmId;
+  }
+
+  private void checkTimestamp(Instant timestamp) {
+    var age = Duration.between(timestamp, clock.instant()).abs();
+    if (age.compareTo(properties.signatureSkew()) > 0) {
+      throw new SignatureRefusedException("the timestamp is too far from this server's clock");
+    }
   }
 
   private static boolean whole(JsonNode value) {
@@ -181,7 +196,7 @@ public class AgentService {
     try {
       return Base64.getDecoder().decode(signature);
     } catch (IllegalArgumentException _) {
-      throw new SignatureRefusedException("X-Agent-Signature is not base64");
+      throw new SignatureRefusedException("X-Agent-Signature-V2 is not base64");
     }
   }
 }

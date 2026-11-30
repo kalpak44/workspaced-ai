@@ -27,6 +27,9 @@ public interface AgentStore {
 
   void touch(UUID vmId, Instant seenAt);
 
+  /** Atomically consumes a nonce across hub instances, after its signature has verified. */
+  boolean claimNonce(UUID vmId, String nonce, Instant expiresAt);
+
   /** Forgets the VM's agent and any token still pending for it. */
   void delete(UUID vmId);
 }
