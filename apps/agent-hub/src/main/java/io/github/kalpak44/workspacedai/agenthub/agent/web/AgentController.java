@@ -43,7 +43,7 @@ public class AgentController {
       HttpServletRequest request,
       @RequestHeader(name = "X-Agent-Vm", required = false) String vmId,
       @RequestHeader(name = "X-Agent-Timestamp", required = false) String timestamp,
-      @RequestHeader(name = "X-Agent-Signature", required = false) String signature,
+      @RequestHeader(name = "X-Agent-Signature-V2", required = false) String signature,
       @RequestBody(required = false) byte[] body) {
     agents.ready(signed(request, vmId, timestamp, signature, body));
     return ResponseEntity.noContent().build();
@@ -54,7 +54,7 @@ public class AgentController {
       HttpServletRequest request,
       @RequestHeader(name = "X-Agent-Vm", required = false) String vmId,
       @RequestHeader(name = "X-Agent-Timestamp", required = false) String timestamp,
-      @RequestHeader(name = "X-Agent-Signature", required = false) String signature,
+      @RequestHeader(name = "X-Agent-Signature-V2", required = false) String signature,
       @RequestBody(required = false) byte[] body) {
     var heartbeat = agents.heartbeat(signed(request, vmId, timestamp, signature, body));
     return ResponseEntity.ok(new HeartbeatDto(heartbeat.status(), heartbeat.firewall()));
@@ -66,7 +66,7 @@ public class AgentController {
       HttpServletRequest request,
       @RequestHeader(name = "X-Agent-Vm", required = false) String vmId,
       @RequestHeader(name = "X-Agent-Timestamp", required = false) String timestamp,
-      @RequestHeader(name = "X-Agent-Signature", required = false) String signature,
+      @RequestHeader(name = "X-Agent-Signature-V2", required = false) String signature,
       @RequestBody(required = false) byte[] body) {
     var harness = agents.harness(signed(request, vmId, timestamp, signature, body));
     return ResponseEntity.ok()

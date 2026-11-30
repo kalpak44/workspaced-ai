@@ -43,6 +43,13 @@ public class InMemoryAgentStore implements AgentStore {
     return Optional.ofNullable(keys.get(vmId));
   }
 
+  public final Map<String, Instant> nonces = new ConcurrentHashMap<>();
+
+  @Override
+  public boolean claimNonce(UUID vmId, String nonce, Instant expiresAt) {
+    return nonces.putIfAbsent(vmId + ":" + nonce, expiresAt) == null;
+  }
+
   @Override
   public void touch(UUID vmId, Instant seenAt) {
     if (keys.containsKey(vmId)) {

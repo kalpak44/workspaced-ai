@@ -255,6 +255,40 @@ class AgentHubRoutesTest {
     return body.path("token").asString();
   }
 
+  @Test
+  void rejectsRepeatedHarnessRequestsAndLegacyOnlyHeaders() throws Exception {
+    var vm = UUID.randomUUID();
+    var agent = new TestAgent();
+    var token = token(vm);
+    assertThat(enroll(vm, token, agent.publicKey()).statusCode()).isEqualTo(204);
+    var timestamp = CLOCK.instant().getEpochSecond();
+    var headers =
+        Map.of(
+            "X-Agent-Vm",
+            vm.toString(),
+            "X-Agent-Timestamp",
+            Long.toString(timestamp),
+            "X-Agent-Signature-V2",
+            agent.sign("POST", "/api/v1/agent/harness", timestamp, new byte[0]));
+    assertThat(send("POST", "/agent/harness", null, headers).statusCode()).isEqualTo(200);
+    assertThat(send("POST", "/agent/harness", null, headers).statusCode()).isEqualTo(401);
+    assertThat(
+            send(
+                    "POST",
+                    "/agent/harness",
+                    null,
+                    Map.of(
+                        "X-Agent-Vm",
+                        vm.toString(),
+                        "X-Agent-Timestamp",
+                        Long.toString(timestamp),
+                        "X-Agent-Signature",
+                        headers.get("X-Agent-Signature-V2")))
+                .statusCode())
+        .isEqualTo(401);
+    assertThat(signed(vm, agent, "/agent/harness", timestamp).statusCode()).isEqualTo(200);
+  }
+
   private HttpResponse<String> issue(UUID vm) throws Exception {
     return send("POST", "/internal/enrollments", "{\"vmId\":\"" + vm + "\"}", Map.of());
   }
@@ -277,7 +311,7 @@ class AgentHubRoutesTest {
         Map.of(
             "X-Agent-Vm", vm.toString(),
             "X-Agent-Timestamp", Long.toString(timestamp),
-            "X-Agent-Signature", signature));
+            "X-Agent-Signature-V2", signature));
   }
 
   private HttpResponse<String> send(
