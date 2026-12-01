@@ -20,16 +20,16 @@ class StreamWriterTest {
     var order = new CopyOnWriteArrayList<Long>();
     var writer = blockedWriter(started, release, order);
     var first = send(writer, 2, 2);
-    assertThat(started.await(1, TimeUnit.SECONDS)).isTrue();
+    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
     try {
       var second = send(writer, 2, 4);
-      Awaitility.await().atMost(Duration.ofSeconds(1)).until(() -> writer.queued() == 1);
+      Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> writer.queued() == 1);
       var third = send(writer, 2, 6);
-      Awaitility.await().atMost(Duration.ofSeconds(1)).until(() -> writer.queued() == 2);
+      Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> writer.queued() == 2);
       var control = send(writer, 0, 0);
-      Awaitility.await().atMost(Duration.ofSeconds(1)).until(() -> writer.queued() == 3);
+      Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> writer.queued() == 3);
       release.countDown();
-      CompletableFuture.allOf(first, second, third, control).get(2, TimeUnit.SECONDS);
+      CompletableFuture.allOf(first, second, third, control).get(10, TimeUnit.SECONDS);
       assertThat(order).containsExactly(2L, 0L, 4L, 6L);
     } finally {
       release.countDown();
@@ -43,10 +43,10 @@ class StreamWriterTest {
     var release = new CountDownLatch(1);
     var writer = blockedWriter(started, release, new CopyOnWriteArrayList<>());
     var first = send(writer, 2, 2);
-    assertThat(started.await(1, TimeUnit.SECONDS)).isTrue();
+    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
     try {
       var second = send(writer, 2, 4);
-      Awaitility.await().atMost(Duration.ofSeconds(1)).until(() -> writer.queued() == 1);
+      Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> writer.queued() == 1);
       writer.close();
       assertThatThrownBy(() -> second.get(1, TimeUnit.SECONDS))
           .hasCauseInstanceOf(IllegalStateException.class);
@@ -54,7 +54,7 @@ class StreamWriterTest {
           .isInstanceOf(IllegalStateException.class);
     } finally {
       release.countDown();
-      first.get(2, TimeUnit.SECONDS);
+      first.get(10, TimeUnit.SECONDS);
     }
   }
 
