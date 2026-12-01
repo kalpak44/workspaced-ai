@@ -38,6 +38,21 @@ class HttpVmManagerClientTest {
   }
 
   @Test
+  void recordsSecretCapabilityThroughTheManagerAndPropagatesFailures() {
+    var client = client(fake.url());
+    client.rememberSecretCapability(vm);
+    assertThat(fake.secretCapabilities).contains(vm);
+    assertThat(fake.reports).containsExactly("secret-ownership/capability " + vm);
+    assertThat(fake.bodies).isEmpty();
+    fake.status = 503;
+    assertThatThrownBy(() -> client.rememberSecretCapability(UUID.randomUUID()))
+        .isInstanceOf(VmManagerException.Unavailable.class);
+    fake.status = 404;
+    assertThatThrownBy(() -> client.rememberSecretCapability(vm))
+        .isInstanceOf(VmNotFoundException.class);
+  }
+
+  @Test
   void relaysStateObservationsAndApplicationResults() {
     fake.body = "{\"revision\":1}";
     var client = client(fake.url());

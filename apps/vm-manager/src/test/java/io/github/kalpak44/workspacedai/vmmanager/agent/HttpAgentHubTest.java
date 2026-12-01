@@ -121,6 +121,29 @@ class HttpAgentHubTest {
   }
 
   @Test
+  void secretDeliveryRequiresAnAcknowledgementAndMapsDisconnectedToConflict() {
+    var vm = UUID.randomUUID();
+    status = 200;
+    assertThat(hub(url()).secret(vm, "secrets.put", Map.of("name", "TOKEN", "value", "private")))
+        .isNotNull();
+    assertThat(requests.getFirst()).startsWith("POST /api/v1/internal/vms/" + vm + "/messages ");
+    for (var code : new int[] {404, 409}) {
+      status = code;
+      assertThatThrownBy(() -> hub(url()).secret(vm, "secrets.list", Map.of()))
+          .hasMessageContaining("409")
+          .hasMessageContaining("start the workspace first");
+    }
+    for (var code : new int[] {202, 500, 502}) {
+      status = code;
+      assertThatThrownBy(() -> hub(url()).secret(vm, "secrets.delete", Map.of("name", "TOKEN")))
+          .hasMessageContaining("502")
+          .hasMessageContaining("retry");
+    }
+    assertThatThrownBy(() -> hub(null).secret(vm, "secrets.list", Map.of()))
+        .hasMessageContaining("503");
+  }
+
+  @Test
   void sendsTheServiceAccountTokenAsItIsNow() throws IOException {
     var hub = hub(url());
     hub.revoke(UUID.randomUUID());

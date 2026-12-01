@@ -66,6 +66,61 @@ class EnvelopeCodecTest {
   }
 
   @Test
+  void secretPayloadsEnforceNamesUtf8LimitsAndSortedUniqueHashes() {
+    var id = "01KBDYKGM00000000000000001";
+    codec.encode(
+        "secrets.put", null, Map.of("name", "TOKEN", "value", "é".repeat(32768)), Instant.now());
+    codec.encode("secrets.put", null, Map.of("name", "TOKEN", "value", ""), Instant.now());
+    codec.encode("secrets.delete", null, Map.of("name", "TOKEN"), Instant.now());
+    codec.encode("secrets.list", null, Map.of(), Instant.now());
+    for (var name :
+        List.of(
+            "",
+            "1TOKEN",
+            "a".repeat(101),
+            "USER_TIMEZONE",
+            "OPENCODE_TEST",
+            "OPENAI_API_KEY",
+            "DEEPSEEK_BASE_URL")) {
+      assertThatThrownBy(
+              () ->
+                  codec.encode(
+                      "secrets.put", null, Map.of("name", name, "value", "x"), Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (var value : List.of("é".repeat(32769), "a\0b")) {
+      assertThatThrownBy(
+              () ->
+                  codec.encode(
+                      "secrets.put", null, Map.of("name", "TOKEN", "value", value), Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    var one = Map.of("name", "ALPHA", "sha256", "a".repeat(64));
+    var two = Map.of("name", "TOKEN", "sha256", "b".repeat(64));
+    codec.encode("secrets.list.result", id, Map.of("names", List.of(one, two)), Instant.now());
+    for (var names :
+        List.of(
+            List.of(two, one),
+            List.of(one, one),
+            List.of(Map.of("name", "TOKEN", "sha256", "A".repeat(64))),
+            List.of(Map.of("name", "OPENCODE_PASSWORD", "sha256", "a".repeat(64))))) {
+      assertThatThrownBy(
+              () -> codec.encode("secrets.list.result", id, Map.of("names", names), Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    assertThatThrownBy(
+            () ->
+                codec.encode(
+                    "secrets.list.result", null, Map.of("names", List.of(one)), Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+    assertThatThrownBy(() -> codec.encode("secrets.list", id, Map.of(), Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+    assertThatThrownBy(
+            () -> codec.encode("secrets.list", null, Map.of("unexpected", true), Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+  }
+
+  @Test
   void eventPayloadsEnforceTypesGrammarsUtf8BoundsAndUnsolicitedCorrelation() {
     String id = "01KBDYKGM00000000000000001";
     for (var entry :

@@ -63,6 +63,9 @@ springdoc:
 workspaced:
   features:
     state-v1: ${WORKSPACED_FEATURES_STATE_V1:false}
+    secrets-v1: ${WORKSPACED_FEATURES_SECRETS_V1:false}
+  secrets:
+    migrate: ${WORKSPACED_SECRETS_MIGRATE:false}
   hetzner:
     # A Read & Write token of the Hetzner Cloud project VMs live in. Unset, the app still
     # starts, and anything that needs Hetzner answers 503.

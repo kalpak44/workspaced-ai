@@ -573,8 +573,7 @@ Done when:
 
 ### Phase 5 — Desired state push (`state.v1`)
 
-Java persistence mapping is implemented, but its schema migration is pending resolution of the task's conflicting
-migration-folder rules. VM manager startup and PostgreSQL integration checks require that migration.
+The desired-state schema is installed by VM manager migration `V2__vm_desired_state.sql`.
 
 - [ ] VM manager: the desired-state document (4.7) and a revision counter in the `vm_manager` schema; bump it on
       environment, image, restart and firewall changes.
@@ -599,17 +598,22 @@ Done when:
 - [ ] Supervisor: `secrets.json` store (4.12); handle `secrets.put`, `secrets.delete` and `secrets.list`; merge the
       secrets into the harness environment with today's precedence (the harness environment wins a clash).
 - [ ] Supervisor: generate the harness password, or adopt the one from `/agent/harness` on existing VMs.
-- [ ] VM manager: secret writes and deletes go to the VM through the hub; `409` when the VM is not connected.
-- [ ] API: no change to the secret routes or the names table; the error text explains a stopped workspace.
-- [ ] API: remove `WorkspaceService.password()` and stop sending `OPENCODE_PASSWORD` for VMs with `secrets.v1`.
-- [ ] Migration job in the VM manager, for each connected VM with `secrets.v1`:
+- [x] VM manager: secret writes and deletes go to the VM through the hub; `409` when the VM is not connected.
+- [x] API: no change to the secret routes or the names table; the error text explains a stopped workspace.
+- [x] API: stop generating/sending `OPENCODE_PASSWORD` for VMs with `secrets.v1`; retain legacy generation.
+- [x] Migration job in the VM manager, for each connected VM with `secrets.v1`:
       1. read the user secrets from Vault;
       2. send `secrets.put` for each;
       3. compare `secrets.list` hashes with the Vault values;
       4. on a match, delete the user secrets and the password from Vault;
       5. on a mismatch, keep Vault and alert.
 - [ ] `/agent/harness` stops reading Vault for VMs that have migrated.
-- [ ] Update `docs/vm-manager.md` (VM secrets), `docs/api.md` (workspace secrets) and the Vault policy note.
+      User secrets and both harness password names are omitted after migration, and password generation stops.
+      Full Vault independence remains deferred: provider bindings/credentials and system environment still use
+      Vault under D4. `secrets.v1` requires negotiated `state.v1` support on both sides.
+      All backend secrets flags default off; migration is
+      separately opt-in through `workspaced.secrets.migrate=true`.
+- [x] Update `docs/vm-manager.md` (VM secrets), `docs/api.md` (workspace secrets) and the Vault policy note.
 
 Done when:
 

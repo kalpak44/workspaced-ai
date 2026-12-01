@@ -37,10 +37,11 @@ type Docker interface {
 
 // Harness is the agent-hub's answer to /agent/harness. Environment holds secret values.
 type Harness struct {
-	Supervisor  *update.Release   `json:"supervisor,omitempty"`
-	Image       string            `json:"image"`
-	Revision    int64             `json:"revision"`
-	Environment map[string]string `json:"environment"`
+	secretVersion string
+	Supervisor    *update.Release   `json:"supervisor,omitempty"`
+	Image         string            `json:"image"`
+	Revision      int64             `json:"revision"`
+	Environment   map[string]string `json:"environment"`
 }
 
 // ConfigHash changes whenever the image or any variable does, so a container carrying the
@@ -101,9 +102,16 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 	defer s.lifecycle.Unlock()
 	backoff := s.BackoffMin
 	for ctx.Err() == nil {
-		h, ok := s.fetchHarness(ctx, c, log)
+		h, ok := s.nextHarness(ctx, c, log)
 		if !ok {
 			return
+		}
+		secretVersion, err := s.prepareSecrets(ctx, &h)
+		if err != nil {
+			log.Warn("local harness secrets unavailable, backing off", "retryIn", backoff.String())
+			sleep(ctx, backoff)
+			backoff = s.next(backoff)
+			continue
 		}
 		if s.UpdateDir != "" {
 			// The expected checksum must come from our authenticated TLS control plane.
@@ -144,6 +152,9 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 			}
 			s.revision.Store(h.Revision)
 			s.keepHarnessProfile(h)
+			if secretVersion != "" {
+				s.secrets.Applied(secretVersion)
+			}
 			log.Info("harness answers")
 			s.ready(ctx, c, log)
 			return

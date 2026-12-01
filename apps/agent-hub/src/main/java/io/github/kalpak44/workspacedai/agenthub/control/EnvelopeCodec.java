@@ -86,7 +86,9 @@ public final class EnvelopeCodec {
     var root = read(bytes);
     if (root == null
         || !root.isObject()
-        || !Set.of("firewall.result", "state.desired").contains(root.path("type").asText(""))
+        || !Set.of(
+                "firewall.result", "state.desired", "secrets.put", "secrets.delete", "secrets.list")
+            .contains(root.path("type").asText(""))
         || !root.path("payload").isObject()) throw failure(0, "invalid_payload", null, false);
     validate(new Envelope(null, root.path("type").asText(), null, root.path("payload")));
     return new Message(root.path("type").asText(), root.path("payload"));
@@ -165,6 +167,14 @@ public final class EnvelopeCodec {
           case "event.harness.profile" -> e.re() == null && HarnessEventPayloads.profile(p);
           case "firewall.result" ->
               e.re() == null && ulid(p.path("requestId")) && boundedText(p.path("text"), 65536);
+          case "secrets.put" ->
+              e.re() == null
+                  && SecretPayloads.name(p.path("name"))
+                  && boundedText(p.path("value"), 65536)
+                  && !p.path("value").asText().contains("\0");
+          case "secrets.delete" -> e.re() == null && SecretPayloads.name(p.path("name"));
+          case "secrets.list" -> e.re() == null && p.isEmpty();
+          case "secrets.list.result" -> e.re() != null && SecretPayloads.hashes(p.path("names"));
           case "error" ->
               e.re() != null
                   && text(p.path("code"))
@@ -178,8 +188,12 @@ public final class EnvelopeCodec {
   }
 
   public ByteBuffer encode(String type, String re, Object payload, Instant now) {
+    return encode(Ulids.next(now), type, re, payload, now);
+  }
+
+  public ByteBuffer encode(String id, String type, String re, Object payload, Instant now) {
     ObjectNode node = json.createObjectNode();
-    node.put("v", 1).put("id", Ulids.next(now)).put("type", type).put("ts", now.toString());
+    node.put("v", 1).put("id", id).put("type", type).put("ts", now.toString());
     if (re == null) node.putNull("re");
     else node.put("re", re);
     node.set("payload", json.valueToTree(payload));

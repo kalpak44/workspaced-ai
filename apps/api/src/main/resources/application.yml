@@ -47,6 +47,7 @@ spring:
 
 workspaced:
   features:
+    secrets-v1: ${WORKSPACED_FEATURES_SECRETS_V1:false}
     events-v1: ${WORKSPACED_FEATURES_EVENTS_V1:false}
     harness-events-v1: ${WORKSPACED_FEATURES_HARNESS_EVENTS_V1:false}
   metrics:

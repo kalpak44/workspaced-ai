@@ -5,7 +5,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.vmmanager.TestDatabase;
-import io.github.kalpak44.workspacedai.vmmanager.agent.AgentHub;
+import io.github.kalpak44.workspacedai.vmmanager.agent.HttpAgentHub;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -34,7 +34,7 @@ class DesiredStateTest {
   @Autowired DesiredStateService service;
   @Autowired MeterRegistry meters;
   @MockitoBean SecretStore secrets;
-  @MockitoBean AgentHub hub;
+  @MockitoBean HttpAgentHub hub;
   @MockitoBean VmDnsService dns;
   InMemorySecretStore vault;
   Vm vm;

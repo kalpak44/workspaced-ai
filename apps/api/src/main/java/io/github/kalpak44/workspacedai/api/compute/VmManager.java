@@ -98,6 +98,9 @@ public interface VmManager {
     throw new IllegalStateException("Versioned provider readiness unavailable");
   }
 
+  /** Durable capability ownership, independent of the VM's current connection or agent. */
+  boolean ownsLocalSecrets(UUID vmId);
+
   /** Removes a secret from the workspace's VM; one it does not have, or no VM, is not an error. */
   void removeSecret(UUID workspaceId, String name);
 

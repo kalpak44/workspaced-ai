@@ -217,11 +217,15 @@ func decodeEnvelope(data []byte) (envelope, error) {
 		return e, failure
 	}
 	switch e.Type {
-	case "welcome", "heartbeat.result", "ack", "error":
+	case "welcome", "heartbeat.result", "secrets.list.result", "ack", "error":
 		if e.Re == nil {
 			return e, failure
 		}
 	case "state.desired", "hello", "heartbeat", "reconnect", "firewall.result", "event.firewall.request", "event.files.changed", "event.task.due":
+		if e.Re != nil {
+			return e, failure
+		}
+	case "secrets.put", "secrets.delete", "secrets.list":
 		if e.Re != nil {
 			return e, failure
 		}
@@ -313,6 +317,8 @@ func validPayload(typ string, p map[string]any) bool {
 		return number("revision", 1, 9007199254740991) && (p["result"] == "ok" || p["result"] == "failed") && validStateDetail(p)
 	case "firewall.result":
 		return validFirewallResult(p)
+	case "secrets.put", "secrets.delete", "secrets.list", "secrets.list.result":
+		return validSecretPayload(typ, p)
 	case "event.firewall.request":
 		text, ok := p["text"].(string)
 		return validID(stringValue(p["requestId"])) && ok && len(text) <= 1024 && !strings.ContainsRune(text, 0)

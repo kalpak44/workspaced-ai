@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/control"
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/secrets"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/tunnel"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/update"
 )
@@ -81,6 +82,10 @@ type Supervisor struct {
 	latestDesired       *control.DesiredState
 	desiredVerified     bool
 	profile             atomic.Pointer[managedHarnessProfile]
+	secrets             *secrets.Store
+	control             *control.Client
+
+	initialHarness *Harness
 }
 
 // Run returns nil when ctx is cancelled and an error only for unusable local state.
@@ -112,23 +117,22 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	var controlClient *control.Client
-	var controlDone <-chan struct{}
-	resumeDesired := s.appliedDesired != nil
-	if resumeDesired {
-		controlClient, controlDone = s.startControl(ctx, c, log)
-		s.waitStateNegotiation(ctx, controlClient)
+	s.secrets = secrets.New(s.StateDir)
+	// Retain the legacy password before announcing migration support. The backend
+	// may remove its copy as soon as the secret hashes have been verified.
+	h, ok := s.fetchHarness(ctx, c, log)
+	if !ok {
+		return nil
+	}
+	s.initialHarness = &h
+	controlClient, controlDone := s.startControl(ctx, c, log)
+	if controlClient != nil {
+		controlClient.WaitInitial(ctx)
 	}
 	if controlClient == nil || !controlClient.StateEnabled() {
 		s.bringUp(ctx, c, log, s.ForceRestart)
 	}
 	tunnelDone := s.startTunnel(ctx, c, log)
-	if controlDone == nil {
-		controlClient, controlDone = s.startControl(ctx, c, log)
-	}
-	if resumeDesired && controlClient != nil && controlClient.Connected() {
-		s.heartbeatOnce(ctx, c, controlClient, log)
-	}
 	s.heartbeat(ctx, c, controlClient, log)
 	<-tunnelDone
 	<-controlDone
@@ -151,7 +155,7 @@ func (s *Supervisor) startControl(ctx context.Context, c *Client, log *slog.Logg
 		}
 	}
 	client, err := control.New(control.Config{BaseURL: c.BaseURL, Sign: c.SignHeaders, UserAgent: s.UserAgent,
-		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot, HarnessEvents: s.harnessEvents(log), Streams: streams, ObservedRevision: s.observedRevision.Load,
+		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot, HarnessEvents: s.harnessEvents(log), Streams: streams, Secrets: s.secrets, LegacyPassword: s.initialPassword(), ObservedRevision: s.observedRevision.Load,
 		ApplyDesired: func(ctx context.Context, document control.DesiredState) error {
 			return s.applyDesired(ctx, c, document, log)
 		}})
@@ -160,6 +164,7 @@ func (s *Supervisor) startControl(ctx context.Context, c *Client, log *slog.Logg
 		close(done)
 		return nil, done
 	}
+	s.control = client
 	go func() {
 		defer close(done)
 		if err := client.Run(ctx); err != nil {

@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.vmmanager.vm;
 
+import io.github.kalpak44.workspacedai.vmmanager.secrets.VmLocalSecrets;
 import io.github.kalpak44.workspacedai.vmmanager.vm.SecretStore.Entry;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -43,13 +44,19 @@ public class VmSecretService {
   private final SecretStore store;
   private final ProviderBindingService bindings;
   private final ApplicationEventPublisher events;
+  private final VmLocalSecrets local;
 
   public VmSecretService(VmRepository vms, SecretStore store) {
-    this(vms, store, new ProviderBindingService(store, vms));
+    this(vms, store, new ProviderBindingService(store, vms), null, _ -> {});
   }
 
   public VmSecretService(VmRepository vms, SecretStore store, ProviderBindingService bindings) {
-    this(vms, store, bindings, _ -> {});
+    this(vms, store, bindings, null, _ -> {});
+  }
+
+  public VmSecretService(
+      VmRepository vms, SecretStore store, ProviderBindingService bindings, VmLocalSecrets local) {
+    this(vms, store, bindings, local, _ -> {});
   }
 
   @Autowired
@@ -57,7 +64,9 @@ public class VmSecretService {
       VmRepository vms,
       SecretStore store,
       ProviderBindingService bindings,
+      VmLocalSecrets local,
       ApplicationEventPublisher events) {
+    this.local = local;
     this.events = events;
     this.bindings = bindings;
     this.vms = vms;
@@ -67,6 +76,7 @@ public class VmSecretService {
   /** The system secret first, then the rest by name; the system environment is never listed. */
   public List<VmSecret> list(UUID vmId) {
     requireVm(vmId);
+    if (local != null && local.enabled(vmId)) return local.list(vmId);
     var names = store.read(vmId, Entry.SECRETS).keySet();
     var system =
         names.contains(SYSTEM_SECRET)
@@ -96,8 +106,13 @@ public class VmSecretService {
     }
     // The harness gets both entries merged with the system one winning, so the secret would be
     // silently ignored.
-    if (name.startsWith(RESERVED_PREFIX) || store.read(vmId, Entry.SYSTEM).containsKey(name)) {
+    boolean vmLocal = local != null && local.enabled(vmId);
+    if (name.startsWith(RESERVED_PREFIX) || reservedByEnvironment(vmId, name, vmLocal)) {
       throw new SecretRefusedException(name + " is set by the workspace and cannot be a secret");
+    }
+    if (vmLocal) {
+      local.put(vmId, name, value);
+      return new VmSecret(name, false);
     }
     store.update(
         vmId,
@@ -116,6 +131,13 @@ public class VmSecretService {
           return next;
         });
     return new VmSecret(name, false);
+  }
+
+  private boolean reservedByEnvironment(UUID vmId, String name, boolean vmLocal) {
+    return vmLocal
+        ? List.of("USER_TIMEZONE", "WORKSPACE_HOSTNAME", "WORKSPACE_IP", "OPENROUTER_BASE_URL")
+            .contains(name)
+        : store.read(vmId, Entry.SYSTEM).containsKey(name);
   }
 
   /** The API may rotate the protected key after validating a user's saved connector. */
@@ -149,6 +171,10 @@ public class VmSecretService {
         || name.equals(WORKSPACED_AI_PROVIDER_VALUE)) {
       throw new SecretRefusedException(name + " is the model provider's key and cannot be removed");
     }
+    if (local != null && local.enabled(vmId)) {
+      local.remove(vmId, name);
+      return;
+    }
     store.update(
         vmId,
         Entry.SECRETS,
@@ -174,18 +200,26 @@ public class VmSecretService {
 
   public ProviderBindingServiceConfiguration configuration(UUID vmId) {
     requireVm(vmId);
+    boolean migrated = local != null && local.migrated(vmId);
     var system =
-        store.update(
-            vmId,
-            Entry.SYSTEM,
-            current -> {
-              if (!current.isEmpty()) {
-                return current;
-              }
-              return Map.of(PASSWORD_VARIABLE, password());
-            });
+        migrated
+            ? store.read(vmId, Entry.SYSTEM)
+            : store.update(
+                vmId,
+                Entry.SYSTEM,
+                current -> {
+                  if (!current.isEmpty()) {
+                    return current;
+                  }
+                  return Map.of(PASSWORD_VARIABLE, password());
+                });
     var merged = new HashMap<>(store.read(vmId, Entry.SECRETS));
+    if (migrated) merged.keySet().removeIf(name -> !name.equals(SYSTEM_SECRET));
     merged.putAll(system);
+    if (migrated) {
+      merged.remove(PASSWORD_VARIABLE);
+      merged.remove("OPENCODE_SERVER_PASSWORD");
+    }
     return bindings.configuration(vmId, Map.copyOf(merged));
   }
 
@@ -242,6 +276,7 @@ public class VmSecretService {
   /** Called by {@link VmService} once the VM's server is gone. */
   void deleteAll(UUID vmId) {
     store.deleteAll(vmId);
+    if (local != null) local.delete(vmId);
   }
 
   public Long providerRevision(UUID vmId) {

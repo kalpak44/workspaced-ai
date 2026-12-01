@@ -18,6 +18,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/harnessevents"
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/secrets"
 )
 
 // Config is fixed for the client's lifetime. Zero durations use the wire defaults.
@@ -38,6 +39,10 @@ type Config struct {
 	ApplyDesired     func(context.Context, DesiredState) error
 	ObservedRevision func() int64
 
+	Secrets *secrets.Store
+
+	// LegacyPassword is fetched before hello, so migration cannot erase it first.
+	LegacyPassword string
 	// ResultOwner overrides workspace ownership for unprivileged integration tests.
 	ResultOwner func() (int, int)
 	Streams     *StreamConfig
@@ -56,6 +61,10 @@ type Client struct {
 	active     *session
 	ready      chan struct{}
 	eventRetry time.Time
+
+	initial        chan struct{}
+	initialOnce    sync.Once
+	secretsEnabled atomic.Bool
 }
 
 type session struct {
@@ -72,6 +81,7 @@ type session struct {
 	streams      *streams
 
 	harnessEvents bool
+	secrets       bool
 }
 
 type pending struct {
@@ -130,7 +140,7 @@ func New(cfg Config) (*Client, error) {
 			return nil, fmt.Errorf("control boot id: %w", err)
 		}
 	}
-	return &Client{cfg: cfg, url: u.String(), path: u.EscapedPath(), bootID: bootID, ready: make(chan struct{}, 1)}, nil
+	return &Client{cfg: cfg, url: u.String(), path: u.EscapedPath(), bootID: bootID, ready: make(chan struct{}, 1), initial: make(chan struct{})}, nil
 }
 
 // Ready signals successful control.v1 negotiation, so the owner can report immediately.
@@ -161,6 +171,7 @@ func (c *Client) Run(ctx context.Context) error {
 	backoff := c.cfg.BackoffMin
 	for ctx.Err() == nil {
 		negotiated, after, err := c.connect(ctx)
+		c.initialOnce.Do(func() { close(c.initial) })
 		if ctx.Err() != nil {
 			break
 		}
@@ -251,11 +262,18 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	seconds := min(w.HeartbeatSeconds, int64((1<<63-1)/time.Second))
 	s := &session{conn: conn, done: make(chan struct{}), interval: time.Duration(seconds) * time.Second,
 		serverTime: w.ServerTime, received: time.Now(), eventReplies: make(chan envelope, 16),
-		tasks: slices.Contains(w.Features, "tasks.v1") && slices.Contains(w.Features, "events.v1")}
+		tasks:   slices.Contains(w.Features, "tasks.v1") && slices.Contains(w.Features, "events.v1"),
+		secrets: c.cfg.Secrets != nil && c.cfg.ApplyDesired != nil && slices.Contains(w.Features, "secrets.v1") && slices.Contains(w.Features, "state.v1")}
 	if c.cfg.ApplyDesired != nil && slices.Contains(w.Features, "state.v1") {
 		s.stateDesired = make(chan envelope, 1)
 		s.stateReplies = make(chan envelope, 16)
 	}
+	if s.secrets {
+		if _, err := c.cfg.Secrets.Password(ctx, c.cfg.LegacyPassword); err != nil {
+			return false, 0, errors.New("local harness password unavailable")
+		}
+	}
+	c.secretsEnabled.Store(s.secrets)
 	streamCtx, stopStreams := context.WithCancel(ctx)
 	if c.cfg.Streams != nil && c.cfg.Streams.Proxy != nil && slices.Contains(w.Features, "streams.v1") {
 		s.streams = newStreams(streamCtx, c.cfg.Streams.Proxy, newStreamWriter(streamCtx, conn, c.cfg.Timeout),
@@ -271,6 +289,7 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	s.harnessEvents = c.cfg.HarnessEvents != nil && slices.Contains(w.Features, "events.v1") && slices.Contains(w.Features, "harness-events.v1")
 	c.mu.Lock()
 	c.active = s
+	c.initialOnce.Do(func() { close(c.initial) })
 	select {
 	case c.ready <- struct{}{}:
 	default:
@@ -328,6 +347,10 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 		switch e.Type {
 		case "state.desired":
 			if err := c.receiveDesired(ctx, s, e); err != nil {
+				return true, 0, err
+			}
+		case "secrets.put", "secrets.delete", "secrets.list":
+			if err := c.secretMessage(ctx, s, e); err != nil {
 				return true, 0, err
 			}
 		case "heartbeat.result", "error":

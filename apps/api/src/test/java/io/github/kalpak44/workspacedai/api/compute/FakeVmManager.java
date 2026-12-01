@@ -9,6 +9,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -52,6 +53,8 @@ class FakeVmManager implements AutoCloseable {
   final List<String> powerActions = new CopyOnWriteArrayList<>();
   final Map<UUID, Map<String, String>> secrets = new ConcurrentHashMap<>();
   final Map<UUID, JsonNode> firewalls = new ConcurrentHashMap<>();
+  final Set<UUID> secretCapabilities = ConcurrentHashMap.newKeySet();
+  volatile String ownershipBody;
   volatile int status = 0;
   volatile String detail = "";
 
@@ -68,6 +71,18 @@ class FakeVmManager implements AutoCloseable {
 
   private void vms(HttpExchange exchange) throws IOException {
     var path = exchange.getRequestURI().getPath();
+    if (path.endsWith("/secret-ownership")) {
+      var id = UUID.fromString(path.split("/")[4]);
+      answer(
+          exchange,
+          200,
+          ownershipBody != null
+              ? ownershipBody
+              : "{\"known\":"
+                  + secretCapabilities.contains(id)
+                  + ",\"migrated\":false,\"names\":[]}");
+      return;
+    }
     if (path.endsWith("/firewall")) {
       firewall(exchange, UUID.fromString(path.split("/")[4]));
       return;

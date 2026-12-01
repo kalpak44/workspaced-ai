@@ -38,12 +38,15 @@ class MessagesController {
   }
 
   @PostMapping(path = "/internal/vms/{vmId}/messages", consumes = "application/json")
-  ResponseEntity<Void> send(@PathVariable UUID vmId, HttpServletRequest request)
-      throws IOException {
+  ResponseEntity<?> send(@PathVariable UUID vmId, HttpServletRequest request) throws IOException {
     var body = request.getInputStream().readNBytes(MAX_BODY + 1);
     if (body.length > MAX_BODY)
       throw new MessageException(HttpStatus.PAYLOAD_TOO_LARGE, "message is too large");
     var message = codec.message(body);
+    if (message.type().startsWith("secrets.")) {
+      if (control.hasLocalConnection(vmId)) return ResponseEntity.ok(control.secret(vmId, message));
+      return forwardSecret(vmId, request, body);
+    }
     switch (control.send(vmId, message)) {
       case SENT -> {
         count(message.type(), "sent");
@@ -77,6 +80,17 @@ class MessagesController {
     }
     count(message.type(), "no_connection");
     throw new MessageException(HttpStatus.NOT_FOUND, "the VM has no control connection");
+  }
+
+  private ResponseEntity<?> forwardSecret(UUID vmId, HttpServletRequest request, byte[] body) {
+    if (request.getHeader(Peers.FORWARDED) == null) {
+      var owner = connections.owner(vmId).filter(o -> !control.local(o));
+      if (owner.isPresent())
+        return peers.forwardSecret(
+            owner.get().pod(), vmId, body, request.getHeader(InternalRoutesFilter.TOKEN_HEADER));
+    }
+    throw new MessageException(
+        HttpStatus.CONFLICT, "start the workspace first; the VM is not connected");
   }
 
   private void count(String type, String outcome) {

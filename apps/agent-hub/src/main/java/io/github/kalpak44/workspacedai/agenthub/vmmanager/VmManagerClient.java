@@ -46,5 +46,10 @@ public interface VmManagerClient {
     return null;
   }
 
+  /** Records negotiated local-secret ownership before welcome; failures must fail negotiation. */
+  default void rememberSecretCapability(UUID vmId) {
+    throw new VmManagerException("secret capability ownership unavailable");
+  }
+
   default void stateApplied(UUID vmId, long revision, String result) {}
 }

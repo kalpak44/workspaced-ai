@@ -343,7 +343,7 @@ public class WorkspaceService {
                         provider.baseUrl(),
                         Harness.TIME_ZONE_VARIABLE,
                         timeZone),
-                secrets(provider, apiKey)));
+                secrets(id, provider, apiKey)));
     price.ifPresent(monthly -> billing.startCharging(id, ownerId, monthly));
     var entity =
         transactions.execute(
@@ -429,7 +429,9 @@ public class WorkspaceService {
     }
   }
 
-  private static Map<String, String> secrets(ModelProvider provider, String apiKey) {
+  private Map<String, String> secrets(UUID id, ModelProvider provider, String apiKey) {
+    if (runtime.secretsOnVm(id))
+      return apiKey == null ? Map.of() : Map.of(provider.apiKeyVariable(), apiKey);
     return apiKey == null
         ? Map.of(Harness.PASSWORD_VARIABLE, password())
         : Map.of(provider.apiKeyVariable(), apiKey, Harness.PASSWORD_VARIABLE, password());

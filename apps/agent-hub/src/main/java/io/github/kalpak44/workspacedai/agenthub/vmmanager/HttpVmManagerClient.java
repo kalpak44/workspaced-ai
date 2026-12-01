@@ -93,6 +93,11 @@ public class HttpVmManagerClient implements VmManagerClient {
   }
 
   @Override
+  public void rememberSecretCapability(UUID vmId) {
+    send(vmId, "POST", "secret-ownership/capability", null);
+  }
+
+  @Override
   public void stateApplied(UUID vmId, long revision, String result) {
     send(
         vmId,

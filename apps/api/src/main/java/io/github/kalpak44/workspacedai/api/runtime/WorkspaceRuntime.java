@@ -54,6 +54,10 @@ public interface WorkspaceRuntime {
    */
   void putSecret(UUID workspaceId, String name, String value);
 
+  default boolean secretsOnVm(UUID workspaceId) {
+    return false;
+  }
+
   /** Replaces the protected model-provider key, without allowing user secrets to overwrite it. */
   void replaceProviderKey(UUID workspaceId, String value);
 

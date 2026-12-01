@@ -21,6 +21,7 @@ import (
 )
 
 const desiredHarnessLabel = "io.workspaced.desired-harness"
+const secretVersionLabel = "io.workspaced.secrets-version"
 
 // Only the nonsecret snapshot is persisted. Credentials still come from /agent/harness.
 func (s *Supervisor) loadDesired() error {
@@ -147,7 +148,13 @@ func (s *Supervisor) verifyDesired(ctx context.Context, document control.Desired
 	if cur == nil || !cur.Running || cur.Labels[desiredHarnessLabel] != stateHash(document.Harness) {
 		return errors.New("desired harness is not running with the requested configuration")
 	}
-	return s.applyDesiredFirewall(document.Firewall, log)
+	if err := s.applyDesiredFirewall(document.Firewall, log); err != nil {
+		return err
+	}
+	if version := cur.Labels[secretVersionLabel]; version != "" && s.secrets != nil {
+		s.secrets.Applied(version)
+	}
+	return nil
 }
 
 func (s *Supervisor) saveDesired(document control.DesiredState, log *slog.Logger) error {
@@ -235,6 +242,12 @@ func (s *Supervisor) desiredHarness(ctx context.Context, c *Client, desired cont
 	for name, value := range desired.Environment {
 		h.Environment[name] = value
 	}
+	version, err := s.prepareSecrets(ctx, &h)
+	if err != nil {
+		return Harness{}, fmt.Errorf("prepare desired harness secrets: %w", err)
+	}
+	h.secretVersion = version
+	s.initialHarness = nil
 	return h, nil
 }
 
@@ -250,6 +263,9 @@ func (s *Supervisor) replaceDesiredHarness(ctx context.Context, h Harness, cur *
 	spec := harnessSpec(h)
 	spec.Image = imageID
 	spec.Labels[desiredHarnessLabel] = signature
+	if h.secretVersion != "" {
+		spec.Labels[secretVersionLabel] = h.secretVersion
+	}
 	id, err := s.Docker.Create(ctx, harnessName, spec)
 	if err != nil {
 		return fmt.Errorf("create desired harness: %w", err)

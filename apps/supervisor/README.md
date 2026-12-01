@@ -15,10 +15,11 @@ without removing that container. The persistent workspace home is mounted unchan
 signed with an Ed25519 key that never leaves the
 VM; the environment's values are never logged.
 
-After the first ready report, the supervisor also opens one signed WebSocket to
+Before the first harness start, the supervisor also opens one signed WebSocket to
 `{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1`, `events.v1`, `tasks.v1`,
-`state.v1` (when desired-state application is configured), `harness-events.v1` (when the harness subscriber
-is configured), and `streams.v1` (when the harness proxy is configured), with its version and boot id,
+`state.v1` (when desired-state application is configured), `secrets.v1`, `harness-events.v1` (when the
+harness subscriber is configured), and `streams.v1` (when the harness proxy is configured), with its
+version and boot id,
 pings every 25 s (10 s pong timeout), and reconnects with 1 s to 60 s exponential backoff and
 jitter. A hub `reconnect` hint adds its minimum delay; replacement connections reconnect normally.
 When `welcome.features` includes `control.v1`, it reports immediately and then at the negotiated
@@ -28,7 +29,43 @@ is absent, the socket closes and signed POST heartbeats continue. A disconnected
 result missing after 10 s also falls back to one POST for that interval; reports are not replayed.
 Set `SUPERVISOR_CONTROL=off` in the supervisor process environment and restart it to disable all
 control connection dialing. It is enabled by default. Tunnel workers and `/agent/harness` keep
-their existing roles.
+their existing roles. At startup the harness configuration is fetched before hello, retaining
+the existing password before migration can remove the backend copy. The first container start
+waits at most 10 s for the initial capability decision; failed connections fall back immediately.
+
+When `welcome.features` includes both `secrets.v1` and its prerequisite `state.v1`, the
+supervisor accepts `secrets.put`, `secrets.delete` and `secrets.list`. The backend enables
+this with `workspaced.features.secrets-v1` (environment `WORKSPACED_FEATURES_SECRETS_V1`),
+default false. The supervisor announces `control.v1`, `events.v1`, `tasks.v1`, `state.v1`
+and `secrets.v1`; secrets require negotiated state support. Without selection, the legacy environment is used unchanged
+and no secret files are read or written.
+
+User secrets live in `${SUPERVISOR_STATE_DIR}/secrets.json` (default
+`/var/lib/workspaced/secrets.json`), outside the workspace home. The supervisor runs as root;
+the state directory is mode 0700 and secret files are mode 0600, owned by that process.
+Writes use a temporary file, file sync, atomic rename and directory sync before ack.
+Deletes are idempotent. A list replies once with sorted names and lowercase SHA-256 hashes
+of exact UTF-8 values, without values or the managed password. Names follow
+`[A-Za-z_][A-Za-z0-9_]{0,99}`; values allow at most 65,536 UTF-8 bytes and no NUL, with at
+most 50 user secrets. `OPENCODE_*`, provider credentials and the existing harness-managed
+environment names are refused. Provider keys continue to arrive from the backend.
+
+After negotiation, the password is saved before processing secret messages: the existing
+`OPENCODE_PASSWORD` (or `OPENCODE_SERVER_PASSWORD`) is adopted, otherwise 32 random bytes
+are generated and hex encoded. `${SUPERVISOR_STATE_DIR}/harness-password` persists it
+separately from user secrets. A harness restart merges a fresh local snapshot with the
+backend environment; backend variables win collisions. If the backend omits its password,
+the saved password supplies `OPENCODE_PASSWORD`. The tunnel uses the running container's
+password. Secret changes mark the local snapshot as requiring restart and never alter a
+running container. The API continues to own the UI's existing `restartRequired` metadata.
+A write during startup remains pending after that startup completes. During a reconnect,
+local recovery retains the last capability decision until a new welcome replaces it.
+
+Migration must await every `secrets.put` ack and a correlated `secrets.list.result` whose
+hashes match Vault before deleting the central password or user secrets, including when
+the user-secret list is empty. Hello alone does not prove password persistence. The
+supervisor saves the password before enabling secret operations or replying to that list;
+a password storage failure closes the connection without a migration success reply.
 
 The supervisor also announces `state.v1`. The backend selects it only when
 `workspaced.features.state-v1` (`WORKSPACED_FEATURES_STATE_V1`, default false) is enabled.

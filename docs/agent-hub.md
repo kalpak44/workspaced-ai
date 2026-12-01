@@ -126,7 +126,9 @@ rolling back the hub without rolling back supervisors.
 The hub shares the API's PostgreSQL database and owns no migrations. `V15__agent_hub.sql` creates
 `enrollment_token` and `agent`; `V87__agent_request_nonces.sql` adds `agent_request_nonce` and its expiry
 index. `V88__vm_connection.sql` adds the control ownership registry `vm_connection`; `V89__vm_event.sql` adds
-the event inbox and indexes on `processed_at` and `(vm_id, received_at)`. The existing `V10__shedlock.sql` table
+the event inbox and indexes on `processed_at` and `(vm_id, received_at)`. Secret capability ownership belongs
+exclusively to the VM manager in its own schema; the hub has no entity, repository or DDL for it. Ownership
+deliberately survives agent revocation to prevent falling back to central writes. The existing `V10__shedlock.sql` table
 coordinates the hub's daily retention job. Deploy the API first: Hibernate validates the mapped agent tables
 at hub startup, including the registry and event tables. Tests use equivalent DDL in `src/test/resources/schema.sql`, which must match these migrations.
 
@@ -368,3 +370,28 @@ mvn fmt:format                                            # fixes what the fmt:c
 mvn verify                                                # tests (Docker needed) plus the 80% line floor
 mvn -DskipTests spring-boot:build-image                   # buildpacks image, no Dockerfile
 ```
+
+## VM-local secrets
+
+`WORKSPACED_FEATURES_SECRETS_V1` (`workspaced.features.secrets-v1`) defaults to false. The hub selects
+`secrets.v1` only when the supervisor announces it and `state.v1` is negotiated through the enabled
+desired-state backend. State negotiation requires `control.v1` and the hub and VM manager state flags.
+Before welcome, `HttpVmManagerClient` records durable ownership with
+`POST /api/v1/vms/{id}/secret-ownership/capability` over the same private VM manager transport as ready,
+heartbeat and desired state, with the same network restrictions and no additional HTTP credential. Only the
+authenticated, selected capability is reported. Failure prevents welcome and secret delivery; retrying the
+announcement preserves existing migration state and leases. A later disconnect or agent revocation cannot send
+secret writes back to Vault.
+
+The existing authenticated `POST /api/v1/internal/vms/{vmId}/messages` accepts `secrets.put`, `secrets.delete`
+and `secrets.list` from its existing authorized callers. The hub validates names, UTF-8 value bounds, NUL exclusion
+and returned hash lists. It routes to the current registry owner with the same caller token and one-hop loop guard.
+For secrets, `200` means a correlated durable VM acknowledgement (or the `secrets.list.result` payload), whereas
+`firewall.result` retains its existing `202` send semantics. No connection or no negotiated capability returns
+`409`; a disconnect, timeout or remote refusal after dispatch returns `502` and can be retried. Secret replies
+never enter the event inbox. Pending replies are limited to 16 per connection and expire after five seconds;
+peer forwarding has a seven-second timeout. Secret values, request bodies and remote error text are never logged.
+
+Deploy API migration `V90__workspace_secret_operation.sql` and VM manager migration
+`V3__vm_secret_state.sql` before the new services, and keep feature flags consistent across backend services. Provider credentials
+remain under D4, so the signed `/agent/harness` route can still require Vault after user-secret migration.

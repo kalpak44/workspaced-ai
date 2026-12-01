@@ -13,8 +13,11 @@ import java.nio.file.Files;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -70,6 +73,24 @@ public class HttpAgentHub implements AgentHub {
     if (response.statusCode() != 204) {
       throw failed(response);
     }
+  }
+
+  public JsonNode secret(UUID vmId, String type, Map<String, String> payload) {
+    if (!properties.isConfigured())
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "agent hub is not configured");
+    var response =
+        send(
+            "POST",
+            "/internal/vms/" + vmId + "/messages",
+            json.writeValueAsString(Map.of("type", type, "payload", payload)));
+    if (response.statusCode() == 404 || response.statusCode() == 409)
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT, "start the workspace first; the VM is not connected for secrets.v1");
+    if (response.statusCode() != 200)
+      throw new ResponseStatusException(
+          HttpStatus.BAD_GATEWAY, "secret acknowledgement unavailable; retry the operation");
+    return json.readTree(response.body());
   }
 
   @Override

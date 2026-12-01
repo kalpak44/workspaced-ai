@@ -257,7 +257,8 @@ Capabilities are exact strings; unknown capabilities are ignored. `welcome.featu
 capabilities, gateway support, backend support and enabled feature flags (`workspaced.features.<capability>`, off by
 default; `control.v1` uses `workspaced.features.control-v1`, env `WORKSPACED_FEATURES_CONTROL_V1`; `events.v1` uses
 `workspaced.features.events-v1`, env `WORKSPACED_FEATURES_EVENTS_V1`; `harness-events.v1` uses
-`workspaced.features.harness-events-v1`, env `WORKSPACED_FEATURES_HARNESS_EVENTS_V1`). A VM uses a
+`workspaced.features.harness-events-v1`, env `WORKSPACED_FEATURES_HARNESS_EVENTS_V1`; `secrets.v1` uses
+`workspaced.features.secrets-v1`, env `WORKSPACED_FEATURES_SECRETS_V1`). A VM uses a
 feature only after the backend lists it. Features remain fixed for that connection.
 
 | Capability | Requires | Messages or frames enabled |
@@ -294,7 +295,7 @@ unless its type says so. `re` is null except for explicit replies. An acknowledg
 | `event.harness.completion` | `sessionId:string`, `messageId:string` | Acknowledged, durable outbox. Harness identifiers, each 1–100 Unicode characters, excluding NUL. Only completed assistant messages; backend reads usage itself. |
 | `event.harness.profile` | `revision:integer`, `provider:string`, `live:boolean` | Acknowledged. Reports managed provider-profile readiness, not permission to activate it. Revision belongs to the provider binding, not the desired document. Provider is a runtime profile id matching `[A-Za-z0-9][A-Za-z0-9_-]{0,99}`, such as `openrouter`, `deepseek`, `openai` or `openai-chatgpt`. The API reads readiness itself; this event is only a reconciliation hint, including when `live:false`. |
 | `event.services.status` | `name:string`, `state:"running"|"exited"|"stopped"`, `since:UTC instant` | Acknowledged. Service filename without `.sh`, using the task-name grammar; since is when this state began. |
-| `secrets.list.result` | `names:object[]`, each `{name:string,sha256:string}` | Reply with `re:secrets.list.id`, no ack. Hash of each stored value's exact UTF-8 bytes; never the value. Sorted by name; at most 50 user secrets. |
+| `secrets.list.result` | `names:object[]`, each `{name:string,sha256:string}` | Reply with `re:secrets.list.id`, no ack. Lowercase hexadecimal SHA-256 of each stored value's exact UTF-8 bytes; never the value. Sorted by name; at most 50 user secrets. |
 | `ack` | `{}` | Reply only; no ack of an ack. |
 | `error` | `code:string`, `message:string`, `retryAfterMs?:integer` | Reply only; error handling below applies in both directions. |
 
@@ -347,7 +348,10 @@ Proposed (D5). An uncertain connected write returns a retryable failure, not a c
 sets the same value again. There is no durable central queue of secret values.
 
 The supervisor generates and stores its harness password locally. Existing VMs adopt the password already obtained
-from `/agent/harness`. Until secrets migration is enabled, system secrets still arrive through that route. Merge
+from `/agent/harness` (`OPENCODE_PASSWORD`, or the legacy `OPENCODE_SERVER_PASSWORD`). Before accepting any
+secret operation, including an empty migration list, the supervisor must durably persist that password. After
+migration the backend omits both password names and user secrets; provider credentials remain on their existing
+path under D4. Until secrets migration is enabled, system secrets still arrive through that route. Merge
 local secrets into the harness environment on restart; desired harness environment wins a name clash.
 
 Example correlated acknowledgement:

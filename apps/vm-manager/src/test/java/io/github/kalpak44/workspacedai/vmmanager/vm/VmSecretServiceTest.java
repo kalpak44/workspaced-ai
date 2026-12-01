@@ -2,7 +2,9 @@ package io.github.kalpak44.workspacedai.vmmanager.vm;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
 
+import io.github.kalpak44.workspacedai.vmmanager.secrets.VmLocalSecrets;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -243,5 +245,58 @@ class VmSecretServiceTest {
     assertThatThrownBy(() -> service.environment(other)).isInstanceOf(VmNotFoundException.class);
     assertThat(store.entries).containsOnlyKeys(vm);
     assertThat(store.system).containsOnlyKeys(vm);
+  }
+
+  @Test
+  void migratedHarnessOmitsUserSecretsAndBothPasswordNamesWithoutRegeneratingThem() {
+    var local = mock(VmLocalSecrets.class);
+    when(local.migrated(vm)).thenReturn(true);
+    var migratedService =
+        new VmSecretService(vms, store, new ProviderBindingService(store, vms), local);
+    store.entries.put(
+        vm, Map.of("OPENROUTER_API_KEY", "provider", "TOKEN", "retained-before-cleanup"));
+    store.system.put(
+        vm,
+        Map.of(
+            "OPENCODE_PASSWORD",
+            "legacy",
+            "OPENCODE_SERVER_PASSWORD",
+            "alias",
+            "USER_TIMEZONE",
+            "UTC"));
+    assertThat(migratedService.environment(vm))
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.of("OPENROUTER_API_KEY", "provider", "USER_TIMEZONE", "UTC"));
+    store.system.put(vm, Map.of());
+    assertThat(migratedService.environment(vm))
+        .containsExactlyEntriesOf(Map.of("OPENROUTER_API_KEY", "provider"));
+    assertThat(store.system.get(vm)).isEmpty();
+  }
+
+  @Test
+  void localSecretRoutesUseTheVmAndKeepLegacyVaultValuesUntilMigration() {
+    var local = mock(VmLocalSecrets.class);
+    when(local.enabled(vm)).thenReturn(true);
+    var localService =
+        new VmSecretService(vms, store, new ProviderBindingService(store, vms), local);
+    when(local.list(vm)).thenReturn(List.of(new VmSecret("TOKEN", false)));
+    assertThat(localService.list(vm)).containsExactly(new VmSecret("TOKEN", false));
+    localService.add(vm, "TOKEN", "local");
+    verify(local).put(vm, "TOKEN", "local");
+    localService.remove(vm, "TOKEN");
+    verify(local).remove(vm, "TOKEN");
+    assertThat(store.entries.get(vm)).containsOnlyKeys("OPENROUTER_API_KEY");
+    for (var name :
+        List.of(
+            "USER_TIMEZONE",
+            "WORKSPACE_HOSTNAME",
+            "WORKSPACE_IP",
+            "OPENROUTER_BASE_URL",
+            "OPENCODE_CONFIG")) {
+      assertThatThrownBy(() -> localService.add(vm, name, "x"))
+          .isInstanceOf(SecretRefusedException.class);
+    }
+    localService.deleteAll(vm);
+    verify(local).delete(vm);
   }
 }

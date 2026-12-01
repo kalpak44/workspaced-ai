@@ -5,7 +5,7 @@ under the `/api/v1` context path on port 8080: Swagger UI is at `/api/v1/swagger
 `/api/v1/v3/api-docs`, health at `/api/v1/actuator/health`.
 
 It is internal: the cluster runs it behind a ClusterIP Service, `workspaced-ai-vm-manager:8080`, with no IngressRoute,
-and only the workspace API calls it. Every error body is an RFC 9457 problem detail (`application/problem+json`).
+and only the workspace API and agent hub call it. Every error body is an RFC 9457 problem detail (`application/problem+json`).
 
 ## VMs
 
@@ -124,7 +124,7 @@ second server for a workspace that has one; a failed read is retried every minut
 
 ## VM secrets
 
-Each VM keeps its secrets in Vault, one KV v2 entry per VM at `secret/workspaced-ai/vms/<vm id>` holding one key per
+Legacy VMs keep their secrets in Vault, one KV v2 entry per VM at `secret/workspaced-ai/vms/<vm id>` holding one key per
 secret. `OPENROUTER_API_KEY` is the system secret: set when the VM is created, and never added, replaced or removed
 through these routes. A user may add up to 50 more. The harness environment the API hands over at creation
 (`OPENROUTER_BASE_URL`, `OPENCODE_PASSWORD`, …) lives in a second entry, `<vm id>/system`, which these routes
@@ -141,6 +141,43 @@ secret, it is the system secret, its name is in the harness environment or start
 shadowed), or the VM already holds 50; adding never replaces. A change is a check-and-set write
 of the whole entry, so two concurrent adds cannot both pass the limit, and the entry keeps one version, so a removed
 value is not left in its history. Without `WORKSPACED_VAULT_URL` these routes and creating a VM answer `503`.
+
+With `WORKSPACED_FEATURES_SECRETS_V1=true` (default false) and negotiated `secrets.v1`, writes and deletes
+instead use the hub's control message route. Success waits for the VM's durable acknowledgement; a stopped or
+disconnected VM answers `409` with “start the workspace first”, and an uncertain delivery answers a retryable
+failure. The VM command is idempotent, so an unconfirmed write can be retried with the same value. User names,
+migration status and a per-VM operation lease live in `vm_manager.vm_secret_state`, mapped and written only by
+the VM manager. The API and hub use its internal HTTP routes rather than accessing this table; values are never
+queued or stored in PostgreSQL. Ownership survives disconnect and agent revocation, and is removed when the VM is destroyed.
+Local names remain listable after migration without reading Vault. API listing continues to include its managed
+provider key from workspace metadata. VMs that have never negotiated this capability retain the Vault path.
+
+Ownership routes use the same private ClusterIP and network restrictions as the existing VM manager routes;
+no additional HTTP credential is required. The hub calls the capability route only after authenticating the
+supervisor and selecting `secrets.v1`, before sending welcome. The API queries ownership regardless of the
+current connection or agent enrollment. A failed query fails the operation rather than selecting legacy storage.
+
+| Method | Path | Answers |
+|--------|------|---------|
+| `GET` | `/api/v1/vms/{id}/secret-ownership` | `200` and `{"known":true,"migrated":false,"names":[]}`, or `404` for an unknown VM |
+| `POST` | `/api/v1/vms/{id}/secret-ownership/capability` | `200` and `{}`, or `404` for an unknown VM |
+
+Capability recording is idempotent and preserves names, migration status and active leases. An existing VM
+without recorded capability returns `known:false`, `migrated:false` and no names. Leases are acquired and
+released only inside the VM manager. Ownership reads and capability announcements run outside caller database
+transactions, and each VM manager persistence transaction ends before any network call.
+
+Migration also requires `WORKSPACED_SECRETS_MIGRATE=true` (`workspaced.secrets.migrate`, default false).
+Every minute the job checks each known capable VM's connection, copies the Vault user secrets with acknowledged
+`secrets.put` commands, and compares the complete name set and exact UTF-8 SHA-256 hashes from `secrets.list`.
+Only a full match and an unchanged source permit marking the VM migrated and removing user values and both
+password names from Vault. Provider keys and nonsecret system environment remain. New local writes and migration
+are serialized by a 15-minute database lease; transactions end before network calls. Cleanup can be retried after
+a crash without overwriting newer local values. Completion, deferral and mismatch alerts identify only the VM and
+a sanitized reason; they never log values or envelopes. Fix a mismatch before retrying migration.
+
+Deploy API migration `V90__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before the new hub and VM manager. Selection also requires
+negotiated `state.v1` support on both sides. Keep all backend feature flags consistent during rollout.
 
 `PUT /api/v1/vms/{id}/environment/{name}` with `{"value": "…"}` sets one variable of the harness environment, and
 `DELETE` on the same path removes it; both answer `204`. The API uses it for the workspace's `USER_TIMEZONE`. The value
@@ -192,7 +229,11 @@ has been behind for more than five minutes. Canary restart/firewall latency stil
 and the VM's secrets, its key and its harness environment merged, the harness environment winning a clash. It is the
 only route that returns values, and only the agent hub calls it, for a VM that signed its request. A VM with no harness
 environment, one created before it existed, is given an `OPENCODE_PASSWORD` on its first call, written with
-check-and-set so two concurrent calls agree on one. No image configured answers `503`.
+check-and-set so two concurrent calls agree on one. After migration, `/agent/harness` omits user secrets,
+`OPENCODE_PASSWORD` and `OPENCODE_SERVER_PASSWORD` and never generates a replacement central password.
+The supervisor supplies its durable local values when starting the harness. Provider bindings, their credentials
+and the retained system environment still come from Vault under D4, so a sealed Vault can still prevent fetching
+this configuration. No image configured answers `503`.
 
 On every VM start and workspace restart, the supervisor fetches this configuration and pulls the configured
 image even when cached. It compares immutable image IDs, so a moved tag also replaces an existing container.
@@ -206,7 +247,10 @@ The VM manager holds no Vault credential. It signs in through Vault's Kubernetes
 `workspaced-ai-vm-manager`, bound to its own ServiceAccount, with a short-lived token projected into the pod, and
 renews the sign-in before its one-hour lease runs out. The role's policy reaches only `secret/data/workspaced-ai/vms/*`
 and its metadata, so it can read neither its own Hetzner token nor any other secret. Locally,
-`WORKSPACED_VAULT_TOKEN` takes a token directly.
+`WORKSPACED_VAULT_TOKEN` takes a token directly. Phase 6 does not change this policy: migration needs read/update
+access to the user and system entries, and provider bindings and firewall records still require their existing
+access. Do not remove the VM-manager policy after migrating user secrets. KV entries keep at most one version,
+so migration cleanup does not leave the removed values in readable entry history.
 
 ## VM options
 

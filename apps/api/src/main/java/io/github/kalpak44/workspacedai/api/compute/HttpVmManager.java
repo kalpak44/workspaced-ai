@@ -241,6 +241,17 @@ public class HttpVmManager implements VmManager {
   }
 
   @Override
+  public boolean ownsLocalSecrets(UUID vmId) {
+    var response = send(get(VMS_PATH + vmId + "/secret-ownership"));
+    expect(response, 200);
+    var known = read(response).path("known");
+    if (!known.isBoolean()) {
+      throw new VmManagerFailedException("sent secret ownership without a known flag");
+    }
+    return known.asBoolean();
+  }
+
+  @Override
   public void removeSecret(UUID workspaceId, String name) {
     var vm = vmIdOf(workspaceId);
     if (vm.isEmpty()) {
@@ -248,6 +259,7 @@ public class HttpVmManager implements VmManager {
     }
     var path = VMS_PATH + vm.get() + "/secrets/" + URLEncoder.encode(name, StandardCharsets.UTF_8);
     var response = send(request(path).DELETE());
+    if (response.statusCode() == 409) throw new VmSecretRefusedException(detail(response));
     if (response.statusCode() != 404) {
       expect(response, 204);
     }

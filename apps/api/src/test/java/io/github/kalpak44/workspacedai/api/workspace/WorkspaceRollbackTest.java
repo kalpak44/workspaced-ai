@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,10 +15,12 @@ import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.firewall.FirewallRequests;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.provider.ModelProvider;
+import io.github.kalpak44.workspacedai.api.runtime.WorkspaceEnvironment;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -87,5 +90,17 @@ class WorkspaceRollbackTest {
   @Test
   void reportsAnUnknownIdWithoutTouchingTheRuntime() {
     assertThat(service.delete(UUID.randomUUID())).isFalse();
+  }
+
+  @Test
+  void generatesAPasswordOnlyForLegacyVms() {
+    var environment = ArgumentCaptor.forClass(WorkspaceEnvironment.class);
+    service.create(TestUsers.ADMIN, "Legacy", ModelProvider.OPENROUTER, "sk-or-1", null, "UTC");
+    verify(runtime).start(any(), any(), any(), any(), environment.capture());
+    assertThat(environment.getValue().secrets()).containsKey("OPENCODE_PASSWORD");
+    when(runtime.secretsOnVm(any())).thenReturn(true);
+    service.create(TestUsers.ADMIN, "Local", ModelProvider.OPENROUTER, "sk-or-1", null, "UTC");
+    verify(runtime, times(2)).start(any(), any(), any(), any(), environment.capture());
+    assertThat(environment.getValue().secrets()).containsOnlyKeys("OPENROUTER_API_KEY");
   }
 }

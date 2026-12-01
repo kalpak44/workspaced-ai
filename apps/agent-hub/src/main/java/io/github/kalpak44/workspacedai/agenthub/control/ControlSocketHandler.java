@@ -8,6 +8,7 @@ import io.github.kalpak44.workspacedai.agenthub.events.EventRateLimiter;
 import io.github.kalpak44.workspacedai.agenthub.events.VmEventStore;
 import io.github.kalpak44.workspacedai.agenthub.streams.StreamConnection;
 import io.github.kalpak44.workspacedai.agenthub.streams.StreamProperties;
+import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmManagerClient;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmNotFoundException;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.websocket.Session;
@@ -48,6 +49,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The signed control upgrade, negotiation and lifetime. No legacy tunnel state is shared. */
@@ -72,6 +74,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   private final boolean streamsEnabled;
   private final StreamProperties streamProperties;
   private final boolean harnessEventsEnabled;
+  private final VmManagerClient manager;
+  private final boolean secretsEnabled;
   private final VmEventStore events;
   private final EventRateLimiter rateLimit;
   // One entry per live VM; Tomcat bounds all accepted sockets with max-connections.
@@ -91,7 +95,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       VmEventStore events,
       EventRateLimiter rateLimit,
       StateControl states,
-      StreamProperties streamProperties) {
+      StreamProperties streamProperties,
+      VmManagerClient manager) {
     this.agents = agents;
     this.store = store;
     this.codec = codec;
@@ -107,6 +112,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     this.streamsEnabled = features.streamsV1();
     this.streamProperties = streamProperties;
     this.harnessEventsEnabled = features.harnessEventsV1();
+    this.manager = manager;
+    this.secretsEnabled = features.secretsV1();
     this.events = events;
     this.rateLimit = rateLimit;
     meters.gauge("agent.hub.control.connections", connections, Map::size);
@@ -302,6 +309,11 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
           c.send("ack", envelope.id(), Map.of());
           return;
         }
+        if (c.secrets && List.of("ack", "error", "secrets.list.result").contains(envelope.type())) {
+          codec.validate(envelope);
+          c.secretReplies.accept(envelope);
+          return;
+        }
         // Future capabilities are refused without interpreting their payloads.
         if (!List.of("hello", "heartbeat", "ack", "error").contains(envelope.type())) {
           c.error(envelope.id(), "capability_required");
@@ -333,7 +345,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
                         true,
                         capabilities.contains("state.v1"))
                     : null;
-            c.state = desired != null && desired.isObject();
+            c.state = capabilities.contains("state.v1") && desired != null && desired.isObject();
+            c.secrets = c.state && secretsEnabled && capabilities.contains("secrets.v1");
             if (c.control && streamsEnabled && capabilities.contains("streams.v1")) {
               c.streams.set(new StreamConnection(json, meters, streamProperties, c::sendFrame));
             }
@@ -344,6 +357,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
             if (c.state) selected.add("state.v1");
             if (c.streams.get() != null) selected.add("streams.v1");
             if (c.harnessEvents) selected.add("harness-events.v1");
+            if (c.secrets) selected.add("secrets.v1");
             if (!store.hello(
                 c.owner, envelope.payload().path("supervisorVersion").asText(), selected)) {
               c.close(1008);
@@ -353,6 +367,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
               c.close(1008);
               return;
             }
+            if (c.secrets) manager.rememberSecretCapability(c.identity.vmId());
             c.negotiated = true;
             c.send(
                 "welcome",
@@ -403,6 +418,44 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     }
   }
 
+  boolean hasLocalConnection(UUID vmId) {
+    var c = connections.get(vmId);
+    return c != null
+        && running
+        && c.negotiated
+        && c.session.isOpen()
+        && store.current(c.owner, c.identity);
+  }
+
+  JsonNode secret(UUID vmId, EnvelopeCodec.Message message) {
+    var c = connections.get(vmId);
+    if (!hasLocalConnection(vmId) || c == null)
+      throw new MessageException(HttpStatus.NOT_FOUND, "the VM has no control connection");
+    var id = Ulids.next(clock.instant());
+    CompletableFuture<JsonNode> reply;
+    synchronized (c) {
+      if (!c.secrets)
+        throw new MessageException(
+            HttpStatus.CONFLICT, "start the workspace first; secrets.v1 is not connected");
+      reply = c.secretReplies.register(id, message.type());
+      try {
+        c.session.sendMessage(
+            new BinaryMessage(
+                codec.encode(id, message.type(), null, message.payload(), clock.instant())));
+        count("out", message.type());
+      } catch (IOException | RuntimeException _) {
+        c.secretReplies.remove(id);
+        throw new MessageException(
+            HttpStatus.BAD_GATEWAY, "secret delivery failed; retry the operation");
+      }
+    }
+    try {
+      return SecretReplies.await(reply);
+    } finally {
+      c.secretReplies.remove(id);
+    }
+  }
+
   private void eventCount(String type, String outcome) {
     meters.counter("agent.hub.events", "type", type, "outcome", outcome).increment();
   }
@@ -449,6 +502,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   @Override
   public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
     if (session.getAttributes().get(CONNECTION) instanceof Connection c) {
+      c.secretReplies.close();
       connections.remove(c.identity.vmId(), c);
       var streams = c.streams.get();
       if (streams != null) streams.disconnected();
@@ -593,6 +647,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     boolean state;
     final AtomicReference<StreamConnection> streams = new AtomicReference<>();
     boolean harnessEvents;
+    boolean secrets;
+    final SecretReplies secretReplies = new SecretReplies();
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
       this.session = session;

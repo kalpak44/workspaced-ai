@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -77,6 +78,35 @@ class VmWorkspaceRuntimeTest {
     verify(vmManager).putSecret(workspace, "GITHUB_TOKEN", "ghp_x");
     verify(vmManager).removeSecret(workspace, "GITHUB_TOKEN");
     assertThat(runtime.secret(workspace, "GITHUB_TOKEN")).isEmpty();
+  }
+
+  @Test
+  void localSecretOwnershipRequiresTheFlagAndSurvivesADisconnectedVm() {
+    var vm = UUID.randomUUID();
+    when(vmManager.vmIdFor(workspace)).thenReturn(Optional.of(vm));
+    when(vmManager.ownsLocalSecrets(vm)).thenReturn(true);
+    var local =
+        new VmWorkspaceRuntime(
+            vmManager, new AgentHubProperties(null, null), true, vmManager::ownsLocalSecrets);
+    assertThat(local.secretsOnVm(workspace)).isTrue();
+    assertThat(runtime.secretsOnVm(workspace)).isFalse();
+    var legacy =
+        new VmWorkspaceRuntime(vmManager, new AgentHubProperties(null, null), true, _ -> false);
+    assertThat(legacy.secretsOnVm(workspace)).isFalse();
+    assertThat(local.secretsOnVm(UUID.randomUUID())).isFalse();
+  }
+
+  @Test
+  void unavailableOwnershipDoesNotSelectLegacyStorage() {
+    var vm = UUID.randomUUID();
+    when(vmManager.vmIdFor(workspace)).thenReturn(Optional.of(vm));
+    when(vmManager.ownsLocalSecrets(vm))
+        .thenThrow(new VmManagerUnavailableException("unavailable", null));
+    var local =
+        new VmWorkspaceRuntime(
+            vmManager, new AgentHubProperties(null, null), true, vmManager::ownsLocalSecrets);
+    assertThatThrownBy(() -> local.secretsOnVm(workspace))
+        .isInstanceOf(VmManagerUnavailableException.class);
   }
 
   @Test

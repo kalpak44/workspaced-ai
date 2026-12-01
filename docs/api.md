@@ -440,8 +440,8 @@ them rather than failing.
 ## Workspace secrets
 
 Environment variables a workspace keeps secret. The database holds their names only; each value goes to the VM
-manager, which keeps it in Vault beside the provider key (see [vm-manager.md](vm-manager.md#vm-secrets)), and is never
-returned. The provider key is listed first, marked `managed`, and is not a database row at all. A workspace holds at
+manager, which uses Vault for legacy VMs and durable local storage for negotiated `secrets.v1` VMs
+(see [vm-manager.md](vm-manager.md#vm-secrets)); values are never returned. The provider key is listed first, marked `managed`, and is not a database row at all. A workspace holds at
 most 50 besides it; the API counts before it calls the VM manager, which holds the same limit.
 
 | Method   | Path                                     | Body                                   | Answers                                    |
@@ -453,8 +453,24 @@ most 50 besides it; the API counts before it calls the VM manager, which holds t
 A name must be a valid environment variable name (`[A-Za-z_][A-Za-z0-9_]*`, at most 100 characters), else `400`.
 `409` means the workspace already has that secret, holds 50 already, has no VM yet, or its provider or harness sets it (`OPENROUTER_API_KEY`,
 `OPENROUTER_BASE_URL`, `OPENCODE_SERVER_PASSWORD`, `OPENCODE_SERVER_USERNAME`), which no user secret may shadow or
-remove. A pod reads its environment once, when it starts,
-so a running workspace sees a change only after it restarts.
+remove. With `WORKSPACED_FEATURES_SECRETS_V1=true` (default false), a VM that has negotiated `secrets.v1`
+keeps that ownership across disconnects and agent revocation. `HttpVmManager` queries
+`GET /api/v1/vms/{id}/secret-ownership` over its existing private VM manager HTTP transport, with the same
+network restrictions and no additional HTTP credential. The VM manager alone maps and owns the durable
+capability, migration status, names and migration lease; the API has no table access. A failed ownership query
+fails the operation rather than falling back to central storage. A stopped/disconnected VM returns `409` with
+“start the workspace first”;
+no secret value is queued centrally. An uncertain connected write returns a retryable failure. The API updates
+its existing names table and `restartRequired` only after acknowledgement, using a short database lease to fence
+concurrent writes and leaving transactions closed during VM delivery. This API lease stays in the API's own
+`workspace_secret_operation` table (`V90`); VM migration leases remain inside the VM manager. Listing still works
+while stopped.
+A harness reads its environment once, when it starts, so a running workspace sees a change only after it restarts.
+
+The API stops generating `OPENCODE_PASSWORD` for a workspace whose VM has negotiated `secrets.v1`; legacy VMs
+retain password generation. The supervisor adopts its existing password before migration and supplies the local
+copy thereafter. Deploy `V90__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before enabling the feature in the API, hub and VM manager.
+`secrets.v1` requires Phase 5 `state.v1` support; keep the flag off until that integration is installed.
 
 ## Workspace time zone
 

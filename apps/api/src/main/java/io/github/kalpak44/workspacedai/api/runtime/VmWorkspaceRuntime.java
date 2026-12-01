@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -32,14 +33,26 @@ public class VmWorkspaceRuntime implements WorkspaceRuntime {
 
   private final VmManager vmManager;
   private final AgentHubProperties agentHub;
+  private final boolean secretsEnabled;
+  private final Predicate<UUID> localSecrets;
 
   // A workspace keeps its one VM until it is deleted, so its id never needs refreshing, and the
   // harness is asked for on every call to it.
   private final ConcurrentMap<UUID, UUID> vmIds = new ConcurrentHashMap<>();
 
   public VmWorkspaceRuntime(VmManager vmManager, AgentHubProperties agentHub) {
+    this(vmManager, agentHub, false, _ -> false);
+  }
+
+  public VmWorkspaceRuntime(
+      VmManager vmManager,
+      AgentHubProperties agentHub,
+      boolean secretsEnabled,
+      Predicate<UUID> localSecrets) {
     this.vmManager = vmManager;
     this.agentHub = agentHub;
+    this.secretsEnabled = secretsEnabled;
+    this.localSecrets = localSecrets;
   }
 
   /**
@@ -96,6 +109,11 @@ public class VmWorkspaceRuntime implements WorkspaceRuntime {
   public ProviderReceipt providerReceipt(UUID id) {
     var result = vmManager.providerReceipt(id);
     return new ProviderReceipt(result.revision(), result.readyRevision());
+  }
+
+  @Override
+  public boolean secretsOnVm(UUID workspaceId) {
+    return secretsEnabled && vmId(workspaceId).map(localSecrets::test).orElse(false);
   }
 
   @Override

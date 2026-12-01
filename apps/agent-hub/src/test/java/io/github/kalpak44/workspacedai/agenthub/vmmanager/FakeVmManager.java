@@ -27,6 +27,7 @@ public class FakeVmManager implements AutoCloseable {
   private final HttpServer server;
   public final List<String> reports = new CopyOnWriteArrayList<>();
   public final List<String> bodies = new CopyOnWriteArrayList<>();
+  public final Set<UUID> secretCapabilities = ConcurrentHashMap.newKeySet();
   public final Set<UUID> gone = ConcurrentHashMap.newKeySet();
   public volatile int status = 0;
   public volatile String vmStatus = "READY";
@@ -48,7 +49,7 @@ public class FakeVmManager implements AutoCloseable {
     // Parse the VM id and action from the request route.
     var parts = exchange.getRequestURI().getPath().split("/");
     var id = UUID.fromString(parts[4]);
-    var route = parts[5];
+    var route = parts.length > 6 ? parts[5] + "/" + parts[6] : parts[5];
     var method = route.equals("harness") ? "GET" : "POST";
     int code;
     if (status != 0) {
@@ -58,6 +59,7 @@ public class FakeVmManager implements AutoCloseable {
     } else if (gone.contains(id)) {
       code = 404;
     } else {
+      if (route.equals("secret-ownership/capability")) secretCapabilities.add(id);
       reports.add(route + " " + id);
       var sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
       if (!sent.isEmpty()) {

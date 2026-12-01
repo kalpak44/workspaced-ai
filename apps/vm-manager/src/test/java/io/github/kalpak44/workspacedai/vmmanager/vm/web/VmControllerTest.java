@@ -60,6 +60,31 @@ class VmControllerTest {
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
+  void recordsSecretCapabilityIdempotentlyAndReadsOwnershipWhileStopped() throws Exception {
+    var created =
+        send(
+            "POST",
+            "",
+            "{\"workspaceId\":\"" + UUID.randomUUID() + "\",\"userId\":\"" + USER + KEY + "}");
+    assertThat(created.statusCode()).isEqualTo(201);
+    var id = JSON.readValue(created.body(), VmDto.class).id();
+    var route = "/" + id + "/secret-ownership";
+    var initial = send("GET", route, null);
+    assertThat(initial.statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(initial.body()).path("known").asBoolean()).isFalse();
+    assertThat(send("POST", route + "/capability", null).statusCode()).isEqualTo(200);
+    assertThat(send("POST", route + "/capability", null).statusCode()).isEqualTo(200);
+    assertThat(send("POST", "/" + id + "/stop", null).statusCode()).isEqualTo(202);
+    var owned = send("GET", route, null);
+    assertThat(owned.statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(owned.body()))
+        .isEqualTo(JSON.readTree("{\"known\":true,\"migrated\":false,\"names\":[]}"));
+    var missing = "/" + UUID.randomUUID() + "/secret-ownership";
+    assertThat(send("GET", missing, null).statusCode()).isEqualTo(404);
+    assertThat(send("POST", missing + "/capability", null).statusCode()).isEqualTo(404);
+  }
+
+  @Test
   void createsAChatGptSetupWithoutAnyProviderCredential() throws Exception {
     var response =
         send(

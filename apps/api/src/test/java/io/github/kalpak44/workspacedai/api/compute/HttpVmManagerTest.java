@@ -35,6 +35,26 @@ class HttpVmManagerTest {
   }
 
   @Test
+  void readsDurableSecretOwnershipAndFailsClosedWhenItCannotBeDetermined() {
+    var vm = UUID.randomUUID();
+    assertThat(vmManager.ownsLocalSecrets(vm)).isFalse();
+    fake.secretCapabilities.add(vm);
+    assertThat(vmManager.ownsLocalSecrets(vm)).isTrue();
+    fake.ownershipBody = "{}";
+    assertThatThrownBy(() -> vmManager.ownsLocalSecrets(vm))
+        .isInstanceOf(VmManagerFailedException.class);
+    fake.ownershipBody = "not json";
+    assertThatThrownBy(() -> vmManager.ownsLocalSecrets(vm))
+        .isInstanceOf(VmManagerFailedException.class);
+    fake.status = 503;
+    assertThatThrownBy(() -> vmManager.ownsLocalSecrets(vm))
+        .isInstanceOf(VmManagerUnavailableException.class);
+    fake.status = 500;
+    assertThatThrownBy(() -> vmManager.ownsLocalSecrets(vm))
+        .isInstanceOf(VmManagerFailedException.class);
+  }
+
+  @Test
   void rotatesTheProtectedKeyThroughTheDedicatedRoute() {
     var vm =
         vmManager.create(workspace, user, ComputeProvider.HETZNER, "cx23", "old-key", Map.of());

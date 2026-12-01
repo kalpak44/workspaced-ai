@@ -58,6 +58,7 @@ workspaced:
     tasks-v1: ${WORKSPACED_FEATURES_TASKS_V1:false}
     streams-v1: ${WORKSPACED_FEATURES_STREAMS_V1:false}
     harness-events-v1: ${WORKSPACED_FEATURES_HARNESS_EVENTS_V1:false}
+    secrets-v1: ${WORKSPACED_FEATURES_SECRETS_V1:false}
   agent-hub:
     control:
       pod: ${POD_IP:${workspaced.agent-hub.peers.self:local}}
