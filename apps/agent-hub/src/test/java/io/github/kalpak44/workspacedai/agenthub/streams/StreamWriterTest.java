@@ -77,6 +77,18 @@ class StreamWriterTest {
   }
 
   private static CompletableFuture<Void> send(StreamWriter writer, int type, long stream) {
-    return CompletableFuture.runAsync(() -> writer.send(new Frame(type, stream, new byte[1])));
+    var done = new CompletableFuture<Void>();
+    Thread.ofPlatform()
+        .daemon()
+        .start(
+            () -> {
+              try {
+                writer.send(new Frame(type, stream, new byte[1]));
+                done.complete(null);
+              } catch (Throwable failure) {
+                done.completeExceptionally(failure);
+              }
+            });
+    return done;
   }
 }
