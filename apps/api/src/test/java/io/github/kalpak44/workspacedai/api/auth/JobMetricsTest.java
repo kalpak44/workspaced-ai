@@ -5,40 +5,69 @@ import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.JobMetrics;
+import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
+import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
+import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.firewall.*;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.*;
 import io.github.kalpak44.workspacedai.api.task.*;
 import io.github.kalpak44.workspacedai.api.workspace.*;
+import io.github.kalpak44.workspacedai.api.workspace.ReadyWorkspaces;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class JobMetricsTest {
   final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   final JobMetrics metrics = new JobMetrics(registry);
+  final VmManager vmManager = mock(VmManager.class);
+  final ReadyWorkspaces readyWorkspaces = new ReadyWorkspaces(vmManager);
   final WorkspaceRepository workspaces = mock(WorkspaceRepository.class);
   final WorkspaceRuntime runtime = mock(WorkspaceRuntime.class);
+  final WorkspaceJobExecutor executor = new WorkspaceJobExecutor(2, 10);
+
+  @AfterEach
+  void closeExecutor() {
+    executor.close();
+  }
 
   @Test
   void taskPassIncludesUnavailableAndFailedVisits() {
     var failed = UUID.randomUUID();
-    when(workspaces.findAllIds()).thenReturn(List.of(failed, UUID.randomUUID()));
+    var ids = List.of(failed, UUID.randomUUID());
+    when(workspaces.findAllIds()).thenReturn(ids);
+    ready(ids);
     when(runtime.harness(failed)).thenThrow(new IllegalStateException("unavailable"));
     new TaskRunner(
-            workspaces, runtime, mock(TaskService.class), mock(SessionService.class), metrics)
+            workspaces,
+            readyWorkspaces,
+            runtime,
+            mock(TaskService.class),
+            mock(SessionService.class),
+            metrics,
+            executor)
         .run();
     recorded("TaskRunner", 2);
   }
 
   @Test
   void firewallPassCountsOnlyTheOptedInSelection() {
-    when(workspaces.findFirewallAgentAllowedIds()).thenReturn(List.of(UUID.randomUUID()));
+    var ids = List.of(UUID.randomUUID());
+    when(workspaces.findFirewallAgentAllowedIds()).thenReturn(ids);
+    ready(ids);
     new FirewallRequests(
-            workspaces, runtime, mock(Harness.class), mock(FirewallService.class), metrics)
+            workspaces,
+            readyWorkspaces,
+            runtime,
+            mock(Harness.class),
+            mock(FirewallService.class),
+            metrics,
+            executor)
         .run();
     recorded("FirewallRequests", 1);
   }
@@ -92,7 +121,13 @@ class JobMetricsTest {
     when(workspaces.findAllIds()).thenThrow(new IllegalStateException("unavailable"));
     var runner =
         new TaskRunner(
-            workspaces, runtime, mock(TaskService.class), mock(SessionService.class), metrics);
+            workspaces,
+            readyWorkspaces,
+            runtime,
+            mock(TaskService.class),
+            mock(SessionService.class),
+            metrics,
+            executor);
     assertThatThrownBy(runner::run).isInstanceOf(IllegalStateException.class);
     recorded("TaskRunner", 0);
   }
@@ -100,9 +135,23 @@ class JobMetricsTest {
   @Test
   void emptyPassRecordsZero() {
     new FirewallRequests(
-            workspaces, runtime, mock(Harness.class), mock(FirewallService.class), metrics)
+            workspaces,
+            readyWorkspaces,
+            runtime,
+            mock(Harness.class),
+            mock(FirewallService.class),
+            metrics,
+            executor)
         .run();
     recorded("FirewallRequests", 0);
+  }
+
+  private void ready(List<UUID> ids) {
+    when(vmManager.vms())
+        .thenReturn(
+            ids.stream()
+                .map(id -> new ProvisionedVm(UUID.randomUUID(), id, "cx23", "READY"))
+                .toList());
   }
 
   private void recorded(String job, int visited) {

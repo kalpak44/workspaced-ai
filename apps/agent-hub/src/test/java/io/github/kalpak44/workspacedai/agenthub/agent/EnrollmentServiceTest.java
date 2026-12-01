@@ -25,7 +25,8 @@ class EnrollmentServiceTest {
           Duration.ofSeconds(60),
           Duration.ofSeconds(10),
           Duration.ofSeconds(10),
-          64);
+          64,
+          Duration.ofMinutes(1));
   final EnrollmentService service =
       new EnrollmentService(store, properties, clock, TransactionOperations.withoutTransaction());
   final TestAgent agent = new TestAgent();

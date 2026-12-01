@@ -15,6 +15,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param workerWait how long a call to a VM's harness waits for one of its tunnel workers to come
  *     free or connect before it answers 503
  * @param maxWorkers how many tunnel workers one VM may hold open, idle and busy together
+ * @param touchInterval the minimum time between last-seen writes for one VM in this hub instance
  */
 @ConfigurationProperties("workspaced.agent-hub")
 public record AgentHubProperties(
@@ -23,4 +24,5 @@ public record AgentHubProperties(
     @DefaultValue("60s") Duration signatureSkew,
     @DefaultValue("10s") Duration vmManagerTimeout,
     @DefaultValue("10s") Duration workerWait,
-    @DefaultValue("64") int maxWorkers) {}
+    @DefaultValue("64") int maxWorkers,
+    @DefaultValue("PT1M") Duration touchInterval) {}

@@ -1,10 +1,12 @@
 package io.github.kalpak44.workspacedai.agenthub.agent;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Both tables as maps, for services tested without a database. */
 public class InMemoryAgentStore implements AgentStore {
@@ -12,6 +14,7 @@ public class InMemoryAgentStore implements AgentStore {
   public final Map<UUID, EnrollmentToken> tokens = new ConcurrentHashMap<>();
   public final Map<UUID, byte[]> keys = new ConcurrentHashMap<>();
   public final Map<UUID, Instant> lastSeen = new ConcurrentHashMap<>();
+  public final List<UUID> touches = new CopyOnWriteArrayList<>();
 
   @Override
   public void saveToken(EnrollmentToken token) {
@@ -52,6 +55,7 @@ public class InMemoryAgentStore implements AgentStore {
 
   @Override
   public void touch(UUID vmId, Instant seenAt) {
+    touches.add(vmId);
     if (keys.containsKey(vmId)) {
       lastSeen.put(vmId, seenAt);
     }

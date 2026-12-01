@@ -1,9 +1,11 @@
 package io.github.kalpak44.workspacedai.api.firewall;
 
 import io.github.kalpak44.workspacedai.api.JobMetrics;
+import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
 import io.github.kalpak44.workspacedai.api.compute.FirewallRule;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
+import io.github.kalpak44.workspacedai.api.workspace.ReadyWorkspaces;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.util.List;
 import java.util.UUID;
@@ -36,20 +38,26 @@ public class FirewallRequests {
   private static final Logger LOG = LoggerFactory.getLogger(FirewallRequests.class);
 
   private final WorkspaceRepository workspaces;
+  private final ReadyWorkspaces readyWorkspaces;
   private final WorkspaceRuntime runtime;
   private final Harness harness;
   private final FirewallService service;
 
   private final JobMetrics metrics;
+  private final WorkspaceJobExecutor executor;
 
   public FirewallRequests(
       WorkspaceRepository workspaces,
+      ReadyWorkspaces readyWorkspaces,
       WorkspaceRuntime runtime,
       Harness harness,
       FirewallService service,
-      JobMetrics metrics) {
+      JobMetrics metrics,
+      WorkspaceJobExecutor executor) {
+    this.executor = executor;
     this.metrics = metrics;
     this.workspaces = workspaces;
+    this.readyWorkspaces = readyWorkspaces;
     this.runtime = runtime;
     this.harness = harness;
     this.service = service;
@@ -63,14 +71,16 @@ public class FirewallRequests {
       lockAtMostFor = "PT5M")
   public void run() {
     try (var pass = metrics.start("FirewallRequests")) {
-      for (var workspaceId : workspaces.findFirewallAgentAllowedIds()) {
-        pass.visit();
-        try {
-          answer(workspaceId);
-        } catch (RuntimeException e) {
-          LOG.warn("Could not answer the firewall request of workspace {}", workspaceId, e);
-        }
-      }
+      executor.forEach(
+          readyWorkspaces.filter(workspaces.findFirewallAgentAllowedIds()),
+          workspaceId -> {
+            pass.visit();
+            try {
+              answer(workspaceId);
+            } catch (RuntimeException e) {
+              LOG.warn("Could not answer the firewall request of workspace {}", workspaceId, e);
+            }
+          });
     }
   }
 

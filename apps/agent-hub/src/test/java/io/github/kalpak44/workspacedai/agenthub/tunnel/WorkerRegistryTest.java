@@ -22,7 +22,8 @@ class WorkerRegistryTest {
               Duration.ofSeconds(60),
               Duration.ofSeconds(10),
               Duration.ZERO,
-              64),
+              64,
+              Duration.ofMinutes(1)),
           meters);
   final UUID vm = UUID.randomUUID();
 

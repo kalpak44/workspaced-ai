@@ -16,6 +16,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -74,7 +78,8 @@ class AgentServiceTest {
           Duration.ofSeconds(60),
           Duration.ofSeconds(10),
           Duration.ofSeconds(10),
-          64);
+          64,
+          Duration.ofMinutes(1));
   final AgentService service =
       new AgentService(store, vmManager, properties, clock, JsonMapper.builder().build(), meters);
   final TestAgent agent = new TestAgent();
@@ -110,7 +115,92 @@ class AgentServiceTest {
     assertThatThrownBy(() -> service.ready(request)).isInstanceOf(SignatureRefusedException.class);
     assertThat(meters.get("agent.hub.nonce.claims").counter().count()).isEqualTo(1);
     assertThat(meters.get("agent.hub.touch.writes").counter().count()).isEqualTo(1);
+    assertThat(meters.get("agent.hub.touch.skipped").counter().count()).isZero();
     assertThat(meters.getMeters()).allSatisfy(m -> assertThat(m.getId().getTags()).isEmpty());
+  }
+
+  @Test
+  void throttlesAllFourEntryPointsButStillAuthenticatesAndForwardsEveryRequest() {
+    var firstSeen = clock.instant();
+    service.ready(signed(READY, now()));
+    assertThat(store.touches).containsExactly(vm);
+    assertThat(store.lastSeen).containsEntry(vm, firstSeen);
+
+    clock.advance(Duration.ofSeconds(59));
+    service.heartbeat(signed(HEARTBEAT, now()));
+    service.harness(signed(HARNESS_ROUTE, now()));
+    service.connect(signed("/api/v1/agent/tunnel", now()));
+    assertThat(store.touches).containsExactly(vm);
+    assertThat(store.lastSeen).containsEntry(vm, firstSeen);
+    assertThat(store.nonces).hasSize(4);
+    assertThat(reports).containsExactly("ready " + vm, "heartbeat " + vm, "harness " + vm);
+
+    clock.advance(Duration.ofSeconds(1));
+    service.connect(signed("/api/v1/agent/tunnel", now()));
+    assertThat(store.touches).containsExactly(vm, vm);
+    assertThat(store.lastSeen).containsEntry(vm, clock.instant());
+    assertThat(meters.get("agent.hub.touch.writes").counter().count()).isEqualTo(2);
+    assertThat(meters.get("agent.hub.touch.skipped").counter().count()).isEqualTo(3);
+    assertThat(meters.get("agent.hub.nonce.claims").counter().count()).isEqualTo(5);
+  }
+
+  @Test
+  void throttlesDifferentVmsIndependently() {
+    var otherVm = UUID.randomUUID();
+    store.keys.put(otherVm, agent.rawPublicKey());
+    var request = signed(READY, now());
+    var otherRequest =
+        new SignedRequest(
+            otherVm.toString(),
+            request.timestamp(),
+            request.signature(),
+            request.method(),
+            request.path(),
+            request.body());
+    service.ready(signed(READY, now()));
+    service.ready(otherRequest);
+    service.ready(signed(READY, now()));
+    assertThat(store.touches).containsExactly(vm, otherVm);
+    assertThat(meters.get("agent.hub.touch.writes").counter().count()).isEqualTo(2);
+    assertThat(meters.get("agent.hub.touch.skipped").counter().count()).isEqualTo(1);
+  }
+
+  @Test
+  void concurrentCallsWriteAtMostOncePerInterval() throws Exception {
+    for (var interval = 0; interval < 2; interval++) {
+      var requests =
+          IntStream.range(0, 32).mapToObj(_ -> signed("/api/v1/agent/tunnel", now())).toList();
+      var start = new CountDownLatch(1);
+      try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+        var calls =
+            requests.stream()
+                .map(
+                    request ->
+                        workers.submit(
+                            () -> {
+                              start.await();
+                              return service.connect(request);
+                            }))
+                .toList();
+        start.countDown();
+        for (var call : calls) assertThat(call.get(10, TimeUnit.SECONDS)).isEqualTo(vm);
+      }
+      assertThat(store.touches).hasSize(interval + 1);
+      clock.advance(Duration.ofMinutes(1));
+    }
+    assertThat(meters.get("agent.hub.touch.writes").counter().count()).isEqualTo(2);
+    assertThat(meters.get("agent.hub.touch.skipped").counter().count()).isEqualTo(62);
+    assertThat(meters.get("agent.hub.nonce.claims").counter().count()).isEqualTo(64);
+  }
+
+  @Test
+  void refusesARevokedAgentEvenWhenItsTouchWouldBeSkipped() {
+    service.ready(signed(READY, now()));
+    store.delete(vm);
+    var request = signed(READY, now());
+    assertThatThrownBy(() -> service.ready(request)).isInstanceOf(SignatureRefusedException.class);
+    assertThat(store.touches).containsExactly(vm);
+    assertThat(meters.get("agent.hub.touch.skipped").counter().count()).isZero();
   }
 
   @Test
@@ -124,6 +214,8 @@ class AgentServiceTest {
         .hasMessageContaining("already been used");
     assertThat(otherHub.harness(signed(HARNESS_ROUTE, now()))).isEqualTo(HARNESS);
     assertThat(reports).containsExactly("harness " + vm, "harness " + vm);
+    assertThat(store.touches).containsExactly(vm, vm);
+    assertThat(meters.get("agent.hub.touch.writes").counter().count()).isEqualTo(2);
   }
 
   @Test
@@ -211,7 +303,7 @@ class AgentServiceTest {
   @Test
   void passesSignedReportsOnAndRecordsWhenTheVmWasSeen() {
     service.ready(signed(READY, now()));
-    clock.advance(Duration.ofSeconds(30));
+    clock.advance(Duration.ofMinutes(1));
     service.heartbeat(signed(HEARTBEAT, now()));
     assertThat(reports).containsExactly("ready " + vm, "heartbeat " + vm);
     assertThat(store.lastSeen).containsEntry(vm, clock.instant());

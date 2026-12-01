@@ -28,6 +28,7 @@ spring:
     password: ${WORKSPACED_DB_PASSWORD}
     hikari:
       pool-name: workspaced-pool
+      maximum-pool-size: 10
 
   jpa:
     # Flyway creates the tables; a mapping that drifts from them fails at startup instead
@@ -45,6 +46,9 @@ spring:
         max-page-size: 100
 
 workspaced:
+  # Shared by task and firewall passes; must stay below Hikari's maximum pool size.
+  tasks:
+    parallelism: ${WORKSPACED_TASKS_PARALLELISM:8}
   ai:
     openai-api-key-enabled: ${WORKSPACED_AI_OPENAI_API_KEY_ENABLED:true}
   # The private service that creates the Hetzner VMs workspaces run on. Left unset, as it is

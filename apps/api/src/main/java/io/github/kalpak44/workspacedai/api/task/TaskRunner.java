@@ -1,9 +1,11 @@
 package io.github.kalpak44.workspacedai.api.task;
 
 import io.github.kalpak44.workspacedai.api.JobMetrics;
+import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.SessionService;
+import io.github.kalpak44.workspacedai.api.workspace.ReadyWorkspaces;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -21,7 +23,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>One API instance runs a minute's pass: the others find the lock held and skip theirs. A minute
  * nothing ran in, because the workspace was stopped or a pass was still running, is not made up
- * later, as with cron.
+ * later, as with cron. Workspaces share the bounded job executor; waiting for all of them keeps the
+ * lock on the pass.
  */
 @Component
 public class TaskRunner {
@@ -29,20 +32,26 @@ public class TaskRunner {
   private static final Logger LOG = LoggerFactory.getLogger(TaskRunner.class);
 
   private final WorkspaceRepository workspaces;
+  private final ReadyWorkspaces readyWorkspaces;
   private final WorkspaceRuntime runtime;
   private final TaskService tasks;
   private final SessionService sessions;
 
   private final JobMetrics metrics;
+  private final WorkspaceJobExecutor executor;
 
   public TaskRunner(
       WorkspaceRepository workspaces,
+      ReadyWorkspaces readyWorkspaces,
       WorkspaceRuntime runtime,
       TaskService tasks,
       SessionService sessions,
-      JobMetrics metrics) {
+      JobMetrics metrics,
+      WorkspaceJobExecutor executor) {
+    this.executor = executor;
     this.metrics = metrics;
     this.workspaces = workspaces;
+    this.readyWorkspaces = readyWorkspaces;
     this.runtime = runtime;
     this.tasks = tasks;
     this.sessions = sessions;
@@ -53,14 +62,16 @@ public class TaskRunner {
   public void run() {
     try (var pass = metrics.start("TaskRunner")) {
       var minute = Instant.now().truncatedTo(ChronoUnit.MINUTES);
-      for (var workspaceId : workspaces.findAllIds()) {
-        pass.visit();
-        try {
-          runDue(workspaceId, minute);
-        } catch (RuntimeException e) {
-          LOG.warn("Could not check the tasks of workspace {}", workspaceId, e);
-        }
-      }
+      executor.forEach(
+          readyWorkspaces.filter(workspaces.findAllIds()),
+          workspaceId -> {
+            pass.visit();
+            try {
+              runDue(workspaceId, minute);
+            } catch (RuntimeException e) {
+              LOG.warn("Could not check the tasks of workspace {}", workspaceId, e);
+            }
+          });
     }
   }
 

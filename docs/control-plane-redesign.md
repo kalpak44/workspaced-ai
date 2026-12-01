@@ -448,17 +448,34 @@ Done when:
 
 Buys headroom while the rest is built. All of it is backend-only.
 
-- [ ] `TaskRunner`: handle workspaces in parallel on a bounded pool (for example 16), while keeping one ShedLock for
+- [x] `TaskRunner`: handle workspaces in parallel on a bounded pool (default 8), while keeping one ShedLock for
       the pass.
-- [ ] `TaskRunner`: visit only workspaces whose VM is `READY`, selected in the database query instead of asking the
+- [x] `TaskRunner`: visit only workspaces whose VM is `READY`, selected in the database query instead of asking the
       runtime for each id.
 - [ ] `TaskRunner`: cache each task file by name and modification time from the directory listing; read only files
       that changed.
-- [ ] `FirewallRequests`: the same parallel pool and `READY` filter.
-- [ ] Hub: throttle `touch` to once a minute per VM in memory.
-- [ ] Remove `workspaced-firewall.path` and `workspaced-firewall.service` from `packer/workspace-vm/setup.sh` (in
+- [x] `FirewallRequests`: the same parallel pool and `READY` filter.
+- [x] Hub: throttle `touch` to once a minute per VM in memory.
+- [x] Remove `workspaced-firewall.path` and `workspaced-firewall.service` from `packer/workspace-vm/setup.sh` (in
       homelab-infra). The supervisor applies and confirms the rules itself, and the boot-time load stays in
       `nftables.service`.
+
+The API jobs share `workspaced.tasks.parallelism` workers, default 8, validated below Hikari's maximum pool size
+(default 10). Each pass waits for every workspace, even if its scheduler thread is interrupted. Selection uses
+`EXISTS` against the VM manager's existing `vm_manager.vm` table in the same database, whose `status` distinguishes
+`READY` from `STOPPED`, `PROVISIONING` and `RESTARTING`. The runtime still resolves selected workspaces' harness
+endpoints; no status column or migration is added to the API's schema.
+
+Task-file caching is deferred: `/api/fs/list` returns `FileSystem.Entry` objects with only `path` and `type`
+(`docs/opencode-openapi.json`), with no modification time and no additional properties. Every listed task is
+therefore still read on each pass, so an edited file cannot be served from a stale cache.
+
+Local load test (`mvn -q -f apps/api/pom.xml -Dtest=TaskRunnerLoad test`): 1,000 ready workspaces, two task files
+each, and 100 ms latency per listing or read. The sequential baseline took 311.829 s; the shared pool with 8
+workers took 39.428 s. Both passes recorded 1,000 visits through `JobMetrics`, with 3,000 harness calls each.
+This meets the 60 s pass budget, but does not meet the under-10-second completion check below. Production latency
+and today's fleet duration have not been measured in this run. The load test is excluded from default test
+discovery by its class name and runs only when selected explicitly.
 
 Done when:
 

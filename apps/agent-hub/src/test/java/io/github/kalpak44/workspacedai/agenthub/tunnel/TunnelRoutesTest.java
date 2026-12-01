@@ -54,6 +54,7 @@ class TunnelRoutesTest {
   @Autowired EnrollmentService enrollments;
   @Autowired WorkerRegistry registry;
   @Autowired AgentRepository agents;
+  @Autowired org.springframework.core.env.Environment environment;
 
   private final HttpClient http = HttpClient.newHttpClient();
 
@@ -71,7 +72,12 @@ class TunnelRoutesTest {
     assertThat(response.body())
         .contains(
             "# TYPE agent_hub_nonce_claims_total counter",
-            "# TYPE agent_hub_touch_writes_total counter");
+            "# TYPE agent_hub_touch_writes_total counter",
+            "# TYPE agent_hub_touch_skipped_total counter");
+    var pod = environment.getProperty("HOSTNAME", "local");
+    assertThat(response.body().lines().filter(line -> !line.startsWith("#") && !line.isBlank()))
+        .isNotEmpty()
+        .allSatisfy(line -> assertThat(line).contains("pod=\"" + pod + "\""));
     assertThat(
             http.send(
                     HttpRequest.newBuilder(

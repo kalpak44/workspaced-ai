@@ -35,6 +35,9 @@ spring:
     open-in-view: false
 
 management:
+  metrics:
+    tags:
+      pod: ${HOSTNAME:local}
   endpoints:
     web:
       exposure:
@@ -56,6 +59,8 @@ workspaced:
     worker-wait: ${WORKSPACED_AGENT_HUB_WORKER_WAIT:10s}
     # How many tunnel workers one VM may hold open, idle and busy together.
     max-workers: ${WORKSPACED_AGENT_HUB_MAX_WORKERS:64}
+    # Minimum time between last-seen writes for one VM in this hub instance.
+    touch-interval: ${WORKSPACED_AGENT_HUB_TOUCH_INTERVAL:PT1M}
     # The other instances a call is carried through when the VM's workers connected to one of
     # them. Blank runs alone; in the cluster, a headless Service resolving to each ready pod,
     # and this pod's own address, which is left out.

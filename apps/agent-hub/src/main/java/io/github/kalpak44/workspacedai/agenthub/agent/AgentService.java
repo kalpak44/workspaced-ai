@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class AgentService {
 
   private final Counter nonceClaims;
-  private final Counter touches;
+  private final LastSeenWriter lastSeen;
   private final AgentStore store;
   private final VmManagerClient vmManager;
   private final AgentHubProperties properties;
@@ -38,7 +38,7 @@ public class AgentService {
       JsonMapper json,
       MeterRegistry registry) {
     this.nonceClaims = registry.counter("agent.hub.nonce.claims");
-    this.touches = registry.counter("agent.hub.touch.writes");
+    this.lastSeen = new LastSeenWriter(store, clock, properties.touchInterval(), registry);
     this.store = store;
     this.vmManager = vmManager;
     this.properties = properties;
@@ -53,8 +53,7 @@ public class AgentService {
    */
   public void ready(SignedRequest request) {
     var vmId = authenticate(request);
-    store.touch(vmId, clock.instant());
-    touches.increment();
+    lastSeen.touch(vmId);
     Long revision = null;
     try {
       var node = json.readTree(request.body()).path("revision");
@@ -75,8 +74,7 @@ public class AgentService {
    */
   public Heartbeat heartbeat(SignedRequest request) {
     var vmId = authenticate(request);
-    store.touch(vmId, clock.instant());
-    touches.increment();
+    lastSeen.touch(vmId);
     JsonNode supervisor = null;
     JsonNode firewallReport = null;
     try {
@@ -120,8 +118,7 @@ public class AgentService {
    */
   public byte[] harness(SignedRequest request) {
     var vmId = authenticate(request);
-    store.touch(vmId, clock.instant());
-    touches.increment();
+    lastSeen.touch(vmId);
     return vmManager.harness(vmId);
   }
 
@@ -133,8 +130,7 @@ public class AgentService {
    */
   public UUID connect(SignedRequest request) {
     var vmId = authenticate(request);
-    store.touch(vmId, clock.instant());
-    touches.increment();
+    lastSeen.touch(vmId);
     return vmId;
   }
 

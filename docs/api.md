@@ -465,6 +465,19 @@ system environment, so neither a secret nor a variable of that name can override
 harness reads it only at start, a change sets `restartRequired`, as a secret or variable change does, until the
 workspace restarts.
 
+## Scheduled tasks
+
+`TaskRunner` checks schedules once a minute, using one minute captured at the start of the pass for every
+workspace. Each task or firewall pass lists VMs once through the VM manager API and intersects its existing
+workspace selection with the ids whose VM status is `READY`. Stopped, provisioning, restarting and VM-less
+workspaces are not polled. If listing VMs fails, the pass logs one warning and uses its unfiltered selection,
+so a VM manager outage does not stop tasks; firewall selection still requires the agent opt-in. Each due task
+runs once in its own session, with its existing task name and prompt. Missed minutes are not made up later.
+
+Task files in `~/.config/workspaced/tasks/` are still listed and read on each pass. The harness's `/api/fs/list`
+entries contain only `path` and `type`, with no modification time, so files cannot be cached safely by their
+listing metadata. Edits and deletions continue to take effect on the next pass.
+
 ## Workspace firewall
 
 What the internet may reach on a workspace's VM. The VM manager keeps rules in Vault for host nftables,
@@ -487,8 +500,9 @@ while visible and when it regains focus, so assistant changes appear without reo
 
 `allowed` is on for a new workspace; the agent still asks in the chat before it opens a port. With it on, the agent's `firewall` tool writes one request line to `~/.config/workspaced/firewall/request` —
 `list`, `open <port>[/tcp|udp] [<source>]`, `open icmp [<source>]`, `close <port>[/tcp|udp]` or `close icmp` — and the
-API, polling every few seconds and only in workspaces that allow it, carries it out and writes the address and the
-resulting rules, or `error: <reason>`, to `result` beside it. Opening a port it already has replaces that rule.
+API, polling every few seconds in workspaces that allow it, applies the same `READY` filter and VM-list failure
+fallback described above. It carries the request out and writes the address and resulting rules, or
+`error: <reason>`, to `result` beside it. Opening a port it already has replaces that rule.
 
 ## Workspace metrics
 
@@ -560,16 +574,27 @@ The schema is created by Flyway from `apps/api/src/main/resources/db/migration` 
 
 `TaskRunner.run`, `FirewallRequests.run`, `AiUsage.reconcile` and the scheduled no-argument
 `ProviderBindings.reconcile` record one timer and one visit summary for each pass, including empty passes and
-passes that fail while selecting records. Locks, queries, scheduling intervals and per-record exception handling
-are unchanged.
+passes that fail while selecting records.
+
+Task and firewall passes share a dedicated executor with `workspaced.tasks.parallelism` workers
+(`WORKSPACED_TASKS_PARALLELISM`, default `8`). Workspaces run in parallel; each workspace's operations stay in
+order. Both passes wait for all submitted work before returning, including on scheduler interruption, so their
+existing ShedLocks cover the whole pass within the unchanged maximum lock durations. The executor drains on
+application shutdown. Scheduling intervals and per-workspace exception handling stay the same.
+
+Parallelism must be positive and below `spring.datasource.hikari.maximum-pool-size` (explicitly `10` by default);
+an invalid setting prevents startup. The shared bound leaves database capacity for other requests even when both
+jobs run at once. Ready selection uses the VM manager API and requires no access to its database tables.
 
 | Micrometer name | Type | Tags | Meaning |
 |---|---|---|---|
 | `control.plane.job.duration` | Timer | `job=TaskRunner`, `FirewallRequests`, `AiUsage` or `ProviderBindings` | Whole pass duration, including record selection. |
 | `control.plane.job.visited` | Distribution summary | Same `job` values | Records inspected per pass, including unavailable or failed visits. |
 
-Task and firewall passes count workspaces returned by their existing queries. Usage counts sessions returned for
-tracked dispatches. Provider reconciliation counts every non-draft workspace inspected, including those without a
+Task and firewall passes count workspaces selected after the `READY` filter (or the fallback selection when
+listing VMs fails), including unavailable or failed visits; firewall selection also requires the agent opt-in.
+Visit counting is safe across executor workers, and the timer includes waiting for the last workspace. Usage
+counts sessions returned for tracked dispatches. Provider reconciliation counts every non-draft workspace inspected, including those without a
 switch in flight. Direct calls to per-workspace reconciliation or usage collection do not record a scheduled pass.
 No workspace, session or user identifier is a metric tag.
 

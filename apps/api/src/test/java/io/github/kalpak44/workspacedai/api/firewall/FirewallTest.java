@@ -15,6 +15,7 @@ import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.compute.FirewallRule;
 import io.github.kalpak44.workspacedai.api.compute.FirewallRuleRejectedException;
+import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmFirewall;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.harness.FakeOpenCode;
@@ -267,9 +268,13 @@ class FirewallTest {
   }
 
   private UUID create() {
-    return workspaces
-        .create(TestUsers.ADMIN, "Research", ModelProvider.OPENROUTER, "sk-or-1", null, "UTC")
-        .id();
+    var id =
+        workspaces
+            .create(TestUsers.ADMIN, "Research", ModelProvider.OPENROUTER, "sk-or-1", null, "UTC")
+            .id();
+    when(vmManager.vms())
+        .thenReturn(List.of(new ProvisionedVm(UUID.randomUUID(), id, "cx23", "READY")));
+    return id;
   }
 
   private HttpResponse<String> send(String method, UUID id, String path, String json)

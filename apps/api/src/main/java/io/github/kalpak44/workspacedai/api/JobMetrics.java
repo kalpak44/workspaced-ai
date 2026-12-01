@@ -3,6 +3,7 @@ package io.github.kalpak44.workspacedai.api;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Component;
 
 /** Counts inspected records, including failed visits, without tagging their identities. */
@@ -27,7 +28,7 @@ public class JobMetrics {
     private final Timer.Sample sample;
     private final Timer duration;
     private final DistributionSummary visits;
-    private int visited;
+    private final AtomicInteger visited = new AtomicInteger();
 
     private Pass(Timer.Sample sample, Timer duration, DistributionSummary visits) {
       this.sample = sample;
@@ -36,12 +37,12 @@ public class JobMetrics {
     }
 
     public void visit() {
-      visited++;
+      visited.incrementAndGet();
     }
 
     @Override
     public void close() {
-      visits.record(visited);
+      visits.record(visited.get());
       sample.stop(duration);
     }
   }

@@ -4,6 +4,7 @@ import javax.sql.DataSource;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +18,13 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 @EnableSchedulerLock(defaultLockAtMostFor = "PT30M")
 public class SchedulingConfiguration {
+
+  @Bean(destroyMethod = "close")
+  WorkspaceJobExecutor workspaceJobExecutor(
+      @Value("${workspaced.tasks.parallelism:8}") int parallelism,
+      @Value("${spring.datasource.hikari.maximum-pool-size:10}") int databasePoolSize) {
+    return new WorkspaceJobExecutor(parallelism, databasePoolSize);
+  }
 
   @Bean
   LockProvider lockProvider(DataSource dataSource) {

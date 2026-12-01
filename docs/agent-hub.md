@@ -36,7 +36,7 @@ From the API:
 |--------|-------------------------------------------|-----------------------------------------------------------------|
 | any    | `/api/v1/internal/vms/{vmId}/harness/**`  | the VM's harness's answer, or `503` when none of its workers is free within 10 s |
 
-`ready`, `heartbeat` and `harness` record when the VM was last seen and call the VM manager's `POST /vms/{id}/ready`,
+`ready`, `heartbeat` and `harness` call the VM manager's `POST /vms/{id}/ready`,
 `/heartbeat` or `GET /vms/{id}/harness`. A heartbeat answers the VM's status there (`READY`, `RESTARTING`,
 `PROVISIONING`), which is how the supervisor learns to recreate its harness. A heartbeat body carrying the VM's
 memory (`{"memory": {"totalBytes", "availableBytes"}}`) is passed on when the numbers are plausible; any other body is
@@ -44,6 +44,14 @@ dropped without failing the heartbeat. `harness` passes the VM manager's body
 through unread and unlogged, since it holds the VM's secret values, with `Cache-Control: no-store`. The VM manager
 answering `404` (the VM was deleted) answers `404`, `503` (no harness image or no Vault) answers `503`; anything else
 it fails with, or not answering within 10 s, answers `502`.
+
+Those three routes and every tunnel worker handshake also record the agent's last-seen time, at most once per
+minute per VM in each hub instance (`workspaced.agent-hub.touch-interval`, default `PT1M`). Every call still checks
+the signature and claims its nonce; only the last-seen write is skipped. The first call after a hub restart writes.
+Successful writes are remembered in memory, with expired entries removed on writes and a cap of 10,000 VMs;
+evicting an entry at the cap can allow that VM's next write early. Each replica throttles independently. This
+timestamp has no reader outside the agent entity; the VM manager's separate last-seen time still advances on
+every heartbeat.
 
 ## Enrollment
 
@@ -130,29 +138,37 @@ Workers live in this pod's memory, which is why it runs as one replica, replaced
 | `WORKSPACED_SIGNATURE_SKEW`    | `60s`                                            | how far a timestamp may be from this clock  |
 | `WORKSPACED_AGENT_HUB_WORKER_WAIT` | `10s`                                        | how long a call waits for a free worker     |
 | `WORKSPACED_AGENT_HUB_MAX_WORKERS` | `64`                                         | how many workers one VM may hold open       |
+| `WORKSPACED_AGENT_HUB_TOUCH_INTERVAL` | `PT1M`                                    | minimum time between last-seen writes per VM per hub; `PT0S` writes every time |
+| `HOSTNAME`                    | `local`                                          | pod name on every metric                   |
 
 ## Control plane metrics
 
 Actuator exposes health and Prometheus at `/api/v1/actuator/health` and `/api/v1/actuator/prometheus`.
 The Prometheus registry uses the Spring Boot-managed Micrometer version. The metrics endpoint is for internal
 scraping; the public ingress continues to route only `/api/v1/agent/*`.
+Every meter has the common `pod` tag from `HOSTNAME`, falling back to `local`. This keeps the replicas' counters
+in separate series when Prometheus scrapes through their shared Service. The table lists additional tags.
 
 | Micrometer name | Type | Tags | Recorded when |
 |---|---|---|---|
 | `agent.hub.tunnel.exchanges` | Counter | `kind=http` or `ws`; `outcome=sent` or `send_failed` | A local worker is handed an exchange head. |
 | `agent.hub.nonce.claims` | Counter | None | A nonce claim succeeds, including when a later action fails. |
 | `agent.hub.touch.writes` | Counter | None | A last-seen store call returns successfully. |
+| `agent.hub.touch.skipped` | Counter | None | An authenticated call skips the last-seen write within the interval. |
 
 Only the pod dispatching to a local worker counts the exchange, so peer forwarding does not double-count it.
 `sent` means the head was sent, not that the harness returned a successful response; `send_failed` counts a dead
 worker's failed head send, including attempts retried on another worker. Waiting without a worker is not a dispatch.
-The touch counter counts successful store calls; a concurrent revocation can make that call update no row.
+The touch write counter counts only successful store calls, excluding throttled calls and failed writes; a
+concurrent revocation can make a successful call update no row. Failed writes are retried on the next call.
 No meter uses a VM, workspace or user identifier as a tag.
 
-Prometheus exposes these counters as `agent_hub_tunnel_exchanges_total`, `agent_hub_nonce_claims_total` and
-`agent_hub_touch_writes_total`. Use `sum by (kind, outcome) (increase(agent_hub_tunnel_exchanges_total[1m]))` for
+Prometheus exposes these counters as `agent_hub_tunnel_exchanges_total`, `agent_hub_nonce_claims_total`,
+`agent_hub_touch_writes_total` and `agent_hub_touch_skipped_total`. Use
+`sum by (kind, outcome) (increase(agent_hub_tunnel_exchanges_total[1m]))` for
 exchanges per minute, and `sum(rate(agent_hub_nonce_claims_total[1m]))` or
-`sum(rate(agent_hub_touch_writes_total[1m]))` for writes per second. Dashboard setup and production measurements
+`sum(rate(agent_hub_touch_writes_total[1m]))` for writes per second. Each `rate` or `increase` runs per pod before
+the sum, so counters do not interleave. Dashboard setup and production measurements
 remain operator tasks.
 
 ## Code layout

@@ -26,7 +26,8 @@ class HttpVmManagerClientTest {
             Duration.ofSeconds(60),
             Duration.ofSeconds(2),
             Duration.ofSeconds(10),
-            64);
+            64,
+            Duration.ofMinutes(1));
     return new HttpVmManagerClient(
         properties, HttpClient.newHttpClient(), JsonMapper.builder().build());
   }

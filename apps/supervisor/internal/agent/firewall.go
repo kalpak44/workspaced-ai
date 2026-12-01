@@ -166,7 +166,7 @@ func (s *Supervisor) applyFirewall(rules []FirewallRule, log *slog.Logger) {
 		log.Error("firewall rules not written", "error", errString(firstErr(werr, cerr)))
 		return
 	}
-	// The rename is what the path unit sees, so it never reads a half-written file.
+	// Renamed into place, so a boot-time load never reads a half-written file.
 	if err := os.Rename(tmp.Name(), s.FirewallFile); err != nil {
 		log.Error("firewall rules not written", "error", err.Error())
 		return
