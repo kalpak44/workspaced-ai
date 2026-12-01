@@ -53,6 +53,7 @@ management:
 workspaced:
   features:
     control-v1: ${WORKSPACED_FEATURES_CONTROL_V1:false}
+    state-v1: ${WORKSPACED_FEATURES_STATE_V1:false}
     events-v1: ${WORKSPACED_FEATURES_EVENTS_V1:false}
     tasks-v1: ${WORKSPACED_FEATURES_TASKS_V1:false}
   agent-hub:

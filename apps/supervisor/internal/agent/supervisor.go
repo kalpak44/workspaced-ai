@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -71,12 +72,23 @@ type Supervisor struct {
 	// password is the harness password of the container running now.
 	password atomic.Pointer[string]
 	revision atomic.Int64
+
+	observedRevision    atomic.Int64
+	desiredTasksEnabled atomic.Bool
+	lifecycle           sync.Mutex
+	firewallMu          sync.Mutex
+	appliedDesired      *control.DesiredState
+	latestDesired       *control.DesiredState
+	desiredVerified     bool
 }
 
 // Run returns nil when ctx is cancelled and an error only for unusable local state.
 func (s *Supervisor) Run(ctx context.Context) error {
 	if err := os.MkdirAll(s.StateDir, 0o700); err != nil {
 		return fmt.Errorf("state dir: %w", err)
+	}
+	if err := s.loadDesired(); err != nil {
+		return err
 	}
 	env, err := ReadEnvFile(s.EnvFile)
 	if err != nil {
@@ -99,9 +111,23 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	s.bringUp(ctx, c, log, s.ForceRestart)
+	var controlClient *control.Client
+	var controlDone <-chan struct{}
+	resumeDesired := s.appliedDesired != nil
+	if resumeDesired {
+		controlClient, controlDone = s.startControl(ctx, c, log)
+		s.waitStateNegotiation(ctx, controlClient)
+	}
+	if controlClient == nil || !controlClient.StateEnabled() {
+		s.bringUp(ctx, c, log, s.ForceRestart)
+	}
 	tunnelDone := s.startTunnel(ctx, c, log)
-	controlClient, controlDone := s.startControl(ctx, c, log)
+	if controlDone == nil {
+		controlClient, controlDone = s.startControl(ctx, c, log)
+	}
+	if resumeDesired && controlClient != nil && controlClient.Connected() {
+		s.heartbeatOnce(ctx, c, controlClient, log)
+	}
 	s.heartbeat(ctx, c, controlClient, log)
 	<-tunnelDone
 	<-controlDone
@@ -115,7 +141,10 @@ func (s *Supervisor) startControl(ctx context.Context, c *Client, log *slog.Logg
 		return nil, done
 	}
 	client, err := control.New(control.Config{BaseURL: c.BaseURL, Sign: c.SignHeaders, UserAgent: s.UserAgent,
-		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot})
+		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot, ObservedRevision: s.observedRevision.Load,
+		ApplyDesired: func(ctx context.Context, document control.DesiredState) error {
+			return s.applyDesired(ctx, c, document, log)
+		}})
 	if err != nil {
 		log.Error("control not started", "error", err.Error())
 		close(done)
@@ -283,7 +312,11 @@ func (s *Supervisor) heartbeat(ctx context.Context, c *Client, connection *contr
 		case <-t.C:
 		case <-ready:
 		}
-		s.keepRunning(ctx, c, log)
+		if connection != nil && connection.StateEnabled() {
+			s.keepDesiredRunning(ctx, c, log)
+		} else {
+			s.keepRunning(ctx, c, log)
+		}
 		s.heartbeatOnce(ctx, c, connection, log)
 		interval := s.Heartbeat
 		if connection != nil {
@@ -295,6 +328,7 @@ func (s *Supervisor) heartbeat(ctx context.Context, c *Client, connection *contr
 
 func (s *Supervisor) heartbeatOnce(ctx context.Context, c *Client, connection *control.Client, log *slog.Logger) {
 	report := s.report(log)
+	stateEnabled := connection != nil && connection.StateEnabled()
 	if connection != nil && connection.Connected() {
 		harness := control.Harness{}
 		cur, err := s.Docker.Inspect(ctx, harnessName)
@@ -307,7 +341,7 @@ func (s *Supervisor) heartbeatOnce(ctx context.Context, c *Client, connection *c
 		}
 		body, err := connection.Heartbeat(ctx, report, harness)
 		if err == nil {
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !stateEnabled {
 				s.applyHeartbeat(ctx, c, body, log)
 			}
 			return
@@ -324,7 +358,9 @@ func (s *Supervisor) heartbeatOnce(ctx context.Context, c *Client, connection *c
 		log.Warn("heartbeat failed", "status", status, "error", errString(err))
 		return
 	}
-	s.applyHeartbeat(ctx, c, body, log)
+	if !stateEnabled {
+		s.applyHeartbeat(ctx, c, body, log)
+	}
 }
 
 // applyHeartbeat preserves the legacy reply semantics for both transports.
@@ -357,7 +393,12 @@ func (s *Supervisor) applyHeartbeat(ctx context.Context, c *Client, body []byte,
 
 // report is the heartbeat's body; nil sends none, which costs only the memory reading.
 func (s *Supervisor) report(log *slog.Logger) []byte {
+	s.firewallMu.Lock()
+	defer s.firewallMu.Unlock()
 	report := map[string]any{}
+	if observed := s.observedRevision.Load(); observed > 0 {
+		report["observedRevision"] = observed
+	}
 	if s.firewallReport != nil {
 		s.verifyFirewall(log)
 		report["firewallReport"] = s.firewallReport

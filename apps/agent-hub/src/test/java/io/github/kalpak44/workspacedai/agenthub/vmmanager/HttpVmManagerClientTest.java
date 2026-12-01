@@ -38,6 +38,19 @@ class HttpVmManagerClientTest {
   }
 
   @Test
+  void relaysStateObservationsAndApplicationResults() {
+    fake.body = "{\"revision\":1}";
+    var client = client(fake.url());
+    assertThat(client.observeState(vm, 0, true, true).path("revision").asLong()).isEqualTo(1);
+    client.stateApplied(vm, 1, "failed");
+    var json = JsonMapper.builder().build();
+    assertThat(json.readTree(fake.bodies.getFirst()).path("selected").asBoolean()).isTrue();
+    assertThat(json.readTree(fake.bodies.get(1)).path("result").asText()).isEqualTo("failed");
+    fake.body = "";
+    assertThat(client.observeState(vm, 1, false, true)).isNull();
+  }
+
+  @Test
   void forwardsVersionedReadinessWithoutUsingTheLegacyRoute() {
     client(fake.url()).ready(vm, 42L);
     assertThat(fake.reports).containsExactly("ready-binding " + vm);

@@ -27,7 +27,7 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.reqs = append(d.reqs, r.Method+" "+r.URL.RequestURI())
 	switch {
 	case r.Method == "GET" && r.URL.Path == "/containers/workspaced-harness/json":
-		_, _ = io.WriteString(w, `{"Id":"abc","Image":"sha256:1","State":{"Running":true},"Config":{"Labels":{"k":"v"}}}`)
+		_, _ = io.WriteString(w, `{"Id":"abc","Image":"sha256:1","State":{"Running":true},"Config":{"Labels":{"k":"v"},"Env":["OPENCODE_SERVER_PASSWORD=installed-password"]}}`)
 	case r.Method == "GET" && r.URL.Path == "/containers/missing/json",
 		r.Method == "GET" && r.URL.Path == "/images/ghcr.io/x/missing:1/json",
 		r.Method == "DELETE" && r.URL.Path == "/containers/missing":
@@ -76,6 +76,9 @@ func TestClientOverUnixSocket(t *testing.T) {
 	got, err := c.Inspect(ctx, "workspaced-harness")
 	if err != nil || got.ID != "abc" || got.ImageID != "sha256:1" || !got.Running || got.Labels["k"] != "v" {
 		t.Fatalf("inspect: %+v %v", got, err)
+	}
+	if len(got.Env) != 1 || got.Env[0] != "OPENCODE_SERVER_PASSWORD=installed-password" {
+		t.Fatal("inspect lost installed credentials")
 	}
 	if got, err := c.Inspect(ctx, "missing"); got != nil || err != nil {
 		t.Fatalf("inspect missing: %+v %v", got, err)

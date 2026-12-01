@@ -61,6 +61,8 @@ springdoc:
     tagsSorter: alpha
 
 workspaced:
+  features:
+    state-v1: ${WORKSPACED_FEATURES_STATE_V1:false}
   hetzner:
     # A Read & Write token of the Hetzner Cloud project VMs live in. Unset, the app still
     # starts, and anything that needs Hetzner answers 503.

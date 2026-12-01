@@ -83,10 +83,10 @@ public final class EnvelopeCodec {
     var root = read(bytes);
     if (root == null
         || !root.isObject()
-        || !root.path("type").asText("").equals("firewall.result")
+        || !Set.of("firewall.result", "state.desired").contains(root.path("type").asText(""))
         || !root.path("payload").isObject()) throw failure(0, "invalid_payload", null, false);
-    validate(new Envelope(null, "firewall.result", null, root.path("payload")));
-    return new Message("firewall.result", root.path("payload"));
+    validate(new Envelope(null, root.path("type").asText(), null, root.path("payload")));
+    return new Message(root.path("type").asText(), root.path("payload"));
   }
 
   public Envelope decode(byte[] bytes) {
@@ -141,6 +141,8 @@ public final class EnvelopeCodec {
                   && nullableText(p, "status")
                   && p.has("firewall")
                   && (p.path("firewall").isNull() || rules(p.path("firewall")));
+          case "state.desired" -> e.re() == null && StatePayloads.desired(p, this::rules);
+          case "state.applied" -> StatePayloads.applied(p);
           case "reconnect" -> e.re() == null && integer(p.path("afterMs"), 0, 60000);
           case "ack" -> e.re() != null;
           case "event.task.due" -> e.re() == null && task(p);

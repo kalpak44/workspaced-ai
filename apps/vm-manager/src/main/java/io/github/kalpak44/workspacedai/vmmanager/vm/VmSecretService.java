@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -41,13 +42,23 @@ public class VmSecretService {
   private final VmRepository vms;
   private final SecretStore store;
   private final ProviderBindingService bindings;
+  private final ApplicationEventPublisher events;
 
   public VmSecretService(VmRepository vms, SecretStore store) {
     this(vms, store, new ProviderBindingService(store, vms));
   }
 
-  @Autowired
   public VmSecretService(VmRepository vms, SecretStore store, ProviderBindingService bindings) {
+    this(vms, store, bindings, _ -> {});
+  }
+
+  @Autowired
+  public VmSecretService(
+      VmRepository vms,
+      SecretStore store,
+      ProviderBindingService bindings,
+      ApplicationEventPublisher events) {
+    this.events = events;
     this.bindings = bindings;
     this.vms = vms;
     this.store = store;
@@ -208,6 +219,7 @@ public class VmSecretService {
           }
           return next;
         });
+    events.publishEvent(new DesiredStateChanged(vmId));
   }
 
   /**

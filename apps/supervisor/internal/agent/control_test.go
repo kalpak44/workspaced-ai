@@ -221,7 +221,10 @@ func TestControlHeartbeatUsesReportAndAppliesReplyOrFallsBack(t *testing.T) {
 			log := discardLog()
 			s.bringUp(context.Background(), c, log, false)
 			connection, err := control.New(control.Config{BaseURL: c.BaseURL, Sign: c.SignHeaders, UserAgent: testUA, Version: s.Version,
-				Log: log, Timeout: 100 * time.Millisecond, BackoffMin: time.Second})
+				Log: log, Timeout: 100 * time.Millisecond, BackoffMin: time.Second,
+				ApplyDesired: func(ctx context.Context, document control.DesiredState) error {
+					return s.applyDesired(ctx, c, document, log)
+				}})
 			if err != nil {
 				t.Fatal(err)
 			}

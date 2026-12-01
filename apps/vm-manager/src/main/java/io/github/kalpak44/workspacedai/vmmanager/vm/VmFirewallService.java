@@ -20,6 +20,8 @@ import java.util.regex.Pattern;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -116,6 +118,8 @@ public class VmFirewallService {
     return new FirewallRule(rule.protocol(), rule.port(), rule.sourceIps(), null);
   }
 
+  private final ApplicationEventPublisher events;
+
   public VmFirewallService(
       VmRepository vms,
       HetznerClient hetzner,
@@ -124,6 +128,19 @@ public class VmFirewallService {
       SecretStore store,
       VmReportRepository reports,
       JsonMapper json) {
+    this(vms, hetzner, inventory, clock, store, reports, json, _ -> {});
+  }
+
+  @Autowired
+  public VmFirewallService(
+      VmRepository vms,
+      HetznerClient hetzner,
+      VmInventory inventory,
+      Clock clock,
+      SecretStore store,
+      VmReportRepository reports,
+      JsonMapper json,
+      ApplicationEventPublisher events) {
     this.vms = vms;
     this.hetzner = hetzner;
     this.inventory = inventory;
@@ -131,6 +148,7 @@ public class VmFirewallService {
     this.store = store;
     this.reports = reports;
     this.json = json;
+    this.events = events;
   }
 
   /** Made before the server it protects, so the server is behind it from its first boot. */
@@ -190,6 +208,7 @@ public class VmFirewallService {
       var text = json.writeValueAsString(valid);
       store.update(vmId, Entry.FIREWALL, _ -> Map.of(RULES, text));
     }
+    events.publishEvent(new DesiredStateChanged(vmId));
     return valid;
   }
 

@@ -571,15 +571,18 @@ Done when:
 
 ### Phase 5 — Desired state push (`state.v1`)
 
+Java persistence mapping is implemented, but its schema migration is pending resolution of the task's conflicting
+migration-folder rules. VM manager startup and PostgreSQL integration checks require that migration.
+
 - [ ] VM manager: the desired-state document (4.7) and a revision counter in the `vm_manager` schema; bump it on
       environment, image, restart and firewall changes.
-- [ ] VM manager: push `state.desired` through the hub on every bump; send it again when a heartbeat is behind for
+- [x] VM manager: push `state.desired` through the hub on every bump; send it again when a heartbeat is behind for
       more than 2 intervals.
-- [ ] VM manager: restart becomes `restartGeneration + 1`; `VmStatus.RESTARTING` is derived from "revision not yet
+- [x] VM manager: restart becomes `restartGeneration + 1`; `VmStatus.RESTARTING` is derived from "revision not yet
       applied" rather than set as a command.
 - [ ] Supervisor: apply the document as one unit (4.7), report `state.applied` and `observedRevision`; keep obeying
       heartbeat-reply commands for backends without `state.v1`.
-- [ ] Metric and alert: convergence time.
+- [x] Metric and alert: convergence time.
 
 Done when:
 

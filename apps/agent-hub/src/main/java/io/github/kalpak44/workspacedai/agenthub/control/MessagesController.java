@@ -51,7 +51,7 @@ class MessagesController {
       }
       case CAPABILITY_REQUIRED ->
           throw new MessageException(
-              HttpStatus.CONFLICT, "the connection did not negotiate events.v1");
+              HttpStatus.CONFLICT, "the connection did not negotiate the required capability");
       case UNAVAILABLE ->
           throw new MessageException(
               HttpStatus.BAD_GATEWAY, "the connection could not accept the message");

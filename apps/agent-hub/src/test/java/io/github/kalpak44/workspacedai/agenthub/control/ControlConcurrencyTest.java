@@ -50,9 +50,10 @@ class ControlConcurrencyTest {
             Clock.systemUTC(),
             meters,
             new ControlProperties("test"),
-            new FeatureProperties(true, false, false),
+            new FeatureProperties(true, false, false, false),
             mock(VmEventStore.class),
-            new EventRateLimiter());
+            new EventRateLimiter(),
+            mock(StateControl.class));
     when(session.getAttributes()).thenReturn(attrs);
     when(session.isOpen()).thenAnswer(_ -> open.get());
     when(store.claim(identity, "test")).thenReturn(owner);

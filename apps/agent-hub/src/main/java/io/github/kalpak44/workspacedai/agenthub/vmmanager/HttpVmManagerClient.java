@@ -80,6 +80,27 @@ public class HttpVmManagerClient implements VmManagerClient {
     return send(vmId, "GET", "harness", null);
   }
 
+  @Override
+  public JsonNode observeState(UUID vmId, long revision, boolean hello, boolean selected) {
+    var body =
+        send(
+            vmId,
+            "POST",
+            "state/observe",
+            json.writeValueAsString(
+                Map.of("observedRevision", revision, "hello", hello, "selected", selected)));
+    return body.length == 0 ? null : json.readTree(body);
+  }
+
+  @Override
+  public void stateApplied(UUID vmId, long revision, String result) {
+    send(
+        vmId,
+        "POST",
+        "state/applied",
+        json.writeValueAsString(Map.of("revision", revision, "result", result)));
+  }
+
   // Only the status goes into a failure: the harness body carries the VM's secret values.
   private byte[] send(UUID vmId, String method, String route, String body) {
     var base = withoutTrailingSlashes(properties.vmManagerUrl().toString());

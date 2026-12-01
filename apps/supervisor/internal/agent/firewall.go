@@ -132,6 +132,8 @@ func (s *Supervisor) verifyFirewall(log *slog.Logger) {
 // The saved file is not evidence of kernel application: reload it after a failure or
 // supervisor restart, even when its contents have not changed.
 func (s *Supervisor) applyFirewall(rules []FirewallRule, log *slog.Logger) {
+	s.firewallMu.Lock()
+	defer s.firewallMu.Unlock()
 	if s.FirewallFile == "" {
 		return
 	}

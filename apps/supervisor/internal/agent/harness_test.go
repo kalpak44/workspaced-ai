@@ -32,6 +32,7 @@ type fakeContainer struct {
 	// answers is whether the harness inside responds on its port.
 	answers bool
 	labels  map[string]string
+	env     []string
 }
 
 // fakeDocker keeps one container and serves the health URL from its state.
@@ -41,6 +42,7 @@ type fakeDocker struct {
 	nextID        int
 	unhealthy     int // the next n containers created never answer
 	failCreate    int
+	failStart     int
 	calls         []string
 	specs         []docker.ContainerSpec
 	healthURL     string
@@ -81,7 +83,7 @@ func (d *fakeDocker) Inspect(_ context.Context, name string) (*docker.Container,
 	if name != harnessName || d.c == nil {
 		return nil, nil
 	}
-	return &docker.Container{ID: d.c.id, ImageID: d.c.imageID, Running: d.c.running, Labels: d.c.labels}, nil
+	return &docker.Container{ID: d.c.id, ImageID: d.c.imageID, Running: d.c.running, Labels: d.c.labels, Env: slices.Clone(d.c.env)}, nil
 }
 
 func (d *fakeDocker) ImageID(_ context.Context, ref string) (string, error) {
@@ -133,7 +135,7 @@ func (d *fakeDocker) Create(_ context.Context, name string, spec docker.Containe
 		return "", errors.New("name " + name + " already in use")
 	}
 	d.nextID++
-	d.c = &fakeContainer{id: "c" + strconv.Itoa(d.nextID), imageID: spec.Image, labels: spec.Labels, answers: d.unhealthy == 0}
+	d.c = &fakeContainer{id: "c" + strconv.Itoa(d.nextID), imageID: spec.Image, labels: spec.Labels, env: slices.Clone(spec.Env), answers: d.unhealthy == 0}
 	if d.unhealthy > 0 {
 		d.unhealthy--
 	}
@@ -145,6 +147,10 @@ func (d *fakeDocker) Start(_ context.Context, id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.record("start")
+	if d.failStart > 0 {
+		d.failStart--
+		return errors.New("start failed")
+	}
 	if d.c == nil || d.c.id != id {
 		return errors.New("no such container " + id)
 	}

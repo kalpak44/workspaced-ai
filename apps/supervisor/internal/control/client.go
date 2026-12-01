@@ -33,6 +33,10 @@ type Config struct {
 	BackoffMax time.Duration
 	StateDir   string
 	HomeRoot   string
+
+	ApplyDesired     func(context.Context, DesiredState) error
+	ObservedRevision func() int64
+
 	// ResultOwner overrides workspace ownership for unprivileged integration tests.
 	ResultOwner func() (int, int)
 }
@@ -59,6 +63,8 @@ type session struct {
 	pending      *pending
 	eventReplies chan envelope
 	tasks        bool
+	stateDesired chan envelope
+	stateReplies chan envelope
 }
 
 type pending struct {
@@ -192,8 +198,8 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(maxControl + 5)
 	hello, err := newEnvelope("hello", nil, map[string]any{
-		"supervisorVersion": c.cfg.Version, "capabilities": []string{"control.v1", "events.v1", "tasks.v1"},
-		"observedRevision": 0, "bootId": c.bootID,
+		"supervisorVersion": c.cfg.Version, "capabilities": c.capabilities(),
+		"observedRevision": c.observedRevision(), "bootId": c.bootID,
 	})
 	if err != nil {
 		return false, 0, err
@@ -239,6 +245,10 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	s := &session{conn: conn, done: make(chan struct{}), interval: time.Duration(seconds) * time.Second,
 		serverTime: w.ServerTime, received: time.Now(), eventReplies: make(chan envelope, 16),
 		tasks: slices.Contains(w.Features, "tasks.v1") && slices.Contains(w.Features, "events.v1")}
+	if c.cfg.ApplyDesired != nil && slices.Contains(w.Features, "state.v1") {
+		s.stateDesired = make(chan envelope, 1)
+		s.stateReplies = make(chan envelope, 16)
+	}
 	c.mu.Lock()
 	c.active = s
 	select {
@@ -249,6 +259,12 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	pingCtx, stopPing := context.WithCancel(ctx)
 	pingDone := make(chan struct{})
 	go c.ping(pingCtx, conn, pingDone)
+	stateDone := make(chan struct{})
+	if s.stateDesired != nil {
+		go func() { defer close(stateDone); c.runState(pingCtx, s) }()
+	} else {
+		close(stateDone)
+	}
 	var eventHandler *events
 	eventsDone := make(chan struct{})
 	if slices.Contains(w.Features, "events.v1") {
@@ -276,13 +292,24 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 		conn.CloseNow()
 		<-pingDone
 		<-eventsDone
+		<-stateDone
 	}()
 	for {
 		e, err := c.read(ctx, conn)
 		if err != nil {
 			return true, 0, err
 		}
+		if s.stateReplies != nil && (e.Type == "ack" || e.Type == "error") {
+			select {
+			case s.stateReplies <- e:
+			default:
+			}
+		}
 		switch e.Type {
+		case "state.desired":
+			if err := c.receiveDesired(ctx, s, e); err != nil {
+				return true, 0, err
+			}
 		case "heartbeat.result", "error":
 			if eventHandler != nil && e.Type == "error" {
 				// Record throttling before dispatch: an immediately following reconnect may
@@ -391,7 +418,7 @@ func (c *Client) Heartbeat(ctx context.Context, report []byte, harness Harness) 
 		return nil, errors.New("control heartbeat unavailable")
 	}
 	offset := s.clockOffset(time.Now()).Milliseconds()
-	payload["observedRevision"], payload["clockOffsetMs"], payload["harness"] = 0, offset, harness
+	payload["observedRevision"], payload["clockOffsetMs"], payload["harness"] = c.observedRevision(), offset, harness
 	e, err := newEnvelope("heartbeat", nil, payload)
 	if err != nil {
 		c.mu.Unlock()
@@ -417,6 +444,9 @@ func (c *Client) Heartbeat(ctx context.Context, report []byte, harness Harness) 
 	defer cancel()
 	if err := c.write(waitCtx, s.conn, e); err != nil {
 		return nil, err
+	}
+	if s.stateDesired != nil {
+		return nil, nil
 	}
 	select {
 	case result := <-p.result:

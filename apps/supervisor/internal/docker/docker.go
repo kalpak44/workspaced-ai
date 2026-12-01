@@ -42,6 +42,8 @@ type Container struct {
 	ImageID string
 	Running bool
 	Labels  map[string]string
+	// Env is used only to recover the running harness's tunnel credentials.
+	Env []string
 }
 
 // ContainerSpec is the create body; field names are the Engine API's.
@@ -86,7 +88,10 @@ func (c *Client) Inspect(ctx context.Context, name string) (*Container, error) {
 		Id     string
 		Image  string
 		State  struct{ Running bool }
-		Config struct{ Labels map[string]string }
+		Config struct {
+			Labels map[string]string
+			Env    []string
+		}
 	}
 	status, err := c.call(ctx, http.MethodGet, "/containers/"+name+"/json", nil, &out)
 	if status == http.StatusNotFound {
@@ -95,7 +100,7 @@ func (c *Client) Inspect(ctx context.Context, name string) (*Container, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Container{ID: out.Id, ImageID: out.Image, Running: out.State.Running, Labels: out.Config.Labels}, nil
+	return &Container{ID: out.Id, ImageID: out.Image, Running: out.State.Running, Labels: out.Config.Labels, Env: out.Config.Env}, nil
 }
 
 // ImageID resolves a pulled reference to its immutable local image ID.

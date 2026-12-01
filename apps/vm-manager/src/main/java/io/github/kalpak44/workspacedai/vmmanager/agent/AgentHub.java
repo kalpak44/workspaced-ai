@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.vmmanager.agent;
 
+import io.github.kalpak44.workspacedai.vmmanager.vm.DesiredState;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,4 +22,6 @@ public interface AgentHub {
 
   /** Forgets the VM's agent and any token it was issued; one with neither is not an error. */
   void revoke(UUID vmId);
+
+  default void desiredState(UUID vmId, DesiredState document) {}
 }

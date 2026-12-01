@@ -43,7 +43,7 @@ From either the API or VM manager (service account TokenReview, using `X-Agent-H
 |---|---|---|---|
 | `POST` | `/api/v1/internal/vms/{vmId}/messages` | `{"type":"firewall.result","payload":{"requestId":"<ULID>","text":"…"}}` | `202` sent, `404` disconnected, `409` capability absent; `400` invalid, `413` oversized, `502` transport/peer failure |
 
-Only `firewall.result` is accepted. Bodies have a 524,288-byte limit, strict UTF-8/JSON parsing, and the protocol's
+`firewall.result` and `state.desired` are accepted. Bodies have a 524,288-byte limit, strict UTF-8/JSON parsing, and the protocol's
 payload checks (including at most 65,536 UTF-8 bytes of result text). The owning pod sends the command on the
 VM's control connection with a new envelope id and `re:null`. `202` means the frame was sent; the supervisor's
 later ack confirms its local write. The hub does not queue or retry backend commands. A caller retry retains
@@ -156,11 +156,27 @@ fixed allowlist.
 The endpoint remains available with `workspaced.features.control-v1=false` (the default), configured by
 `WORKSPACED_FEATURES_CONTROL_V1`. `welcome.features` is the intersection of announced capabilities and enabled
 backend support. This backend supports `control.v1`, `events.v1` and `tasks.v1`; other capabilities retain their legacy paths.
+backend support. This backend supports `control.v1`, `events.v1` and `state.v1`; other capabilities retain their legacy paths.
 With the flag off, welcome lists no features and the socket closes, so the supervisor keeps signed POST
 heartbeats. With the flag on and `control.v1` announced, welcome selects it and sets `heartbeatSeconds:30`.
 Control heartbeats reuse the POST's VM manager forwarding and the same throttled last-seen writer, without
 claiming another nonce. Until `state.v1` is negotiated, `heartbeat.result` returns the existing status and firewall
 commands, correlated to the heartbeat id. No heartbeat envelope is persisted.
+
+### Desired state
+
+`workspaced.features.state-v1` defaults to false (`WORKSPACED_FEATURES_STATE_V1`). Enable it in both the hub and
+VM manager, alongside the hub's control flag. The supervisor must announce `state.v1`; the hub checks the VM
+manager's support before selecting it. Welcome is followed immediately by the current `state.desired` snapshot.
+The VM manager's internal `/vms/{id}/state/observe` route handles hello and heartbeat revisions and returns a
+snapshot when delivery or repair is due. Selected connections receive no `heartbeat.result` commands.
+
+Backend pushes use the existing `/internal/vms/{vmId}/messages` route with
+`{"type":"state.desired","payload":<desired-state document>}`. The owning pod requires negotiated `state.v1`
+and validates the complete snapshot before sending it. A receipt ack confirms delivery only. The hub relays
+`state.applied` revision/result to `/vms/{id}/state/applied` and acknowledges only after that call succeeds;
+temporary VM manager failures return `unavailable`, allowing the supervisor to retry. Sanitized diagnostic detail
+is validated but not stored or logged. Heartbeat repair and hello recover lost pushes without a central command queue.
 
 `vm_connection` stores this pod's address (`POD_IP`, falling back to the configured peer self address, or `local`),
 connection time, supervisor version and negotiated features in `capabilities`. This lets API polling hand off
@@ -230,6 +246,7 @@ with `1001`, and removes this pod's registry rows. Control sockets do not replac
 | `WORKSPACED_AGENT_HUB_TOUCH_INTERVAL` | `PT1M`                                    | minimum time between last-seen writes per VM per hub; `PT0S` writes every time |
 | `WORKSPACED_FEATURES_CONTROL_V1` | `false`                                    | enable negotiated control heartbeats; endpoint stays available |
 | `WORKSPACED_FEATURES_EVENTS_V1` | `false` | enable negotiated event ingestion and firewall result delivery |
+| `WORKSPACED_FEATURES_STATE_V1` | `false` | enable desired-state negotiation and application-report relay; also enable in VM manager |
 | `POD_IP`                      | peer self address, or `local`                    | owning pod address in `vm_connection` |
 | `HOSTNAME`                    | `local`                                          | pod name on every metric                   |
 

@@ -2,6 +2,7 @@ package io.github.kalpak44.workspacedai.vmmanager.agent;
 
 import static io.github.kalpak44.workspacedai.vmmanager.util.UrlPaths.withoutTrailingSlashes;
 
+import io.github.kalpak44.workspacedai.vmmanager.vm.DesiredState;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -9,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -68,6 +70,17 @@ public class HttpAgentHub implements AgentHub {
     if (response.statusCode() != 204) {
       throw failed(response);
     }
+  }
+
+  @Override
+  public void desiredState(UUID vmId, DesiredState document) {
+    if (!properties.isConfigured()) return;
+    var response =
+        send(
+            "POST",
+            "/internal/vms/" + vmId + "/messages",
+            json.writeValueAsString(Map.of("type", "state.desired", "payload", document)));
+    if (response.statusCode() != 202) throw failed(response);
   }
 
   // Root-only, since the token in it enrolls the VM; the supervisor drops it once used.

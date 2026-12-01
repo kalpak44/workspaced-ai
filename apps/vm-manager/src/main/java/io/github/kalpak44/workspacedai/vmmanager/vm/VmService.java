@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
@@ -42,6 +43,7 @@ public class VmService {
   private final WorkspaceLock creating;
   private final ApplicationEventPublisher events;
   private final Clock clock;
+  private final DesiredStateService states;
 
   public VmService(
       VmRepository vms,
@@ -56,6 +58,37 @@ public class VmService {
       WorkspaceLock creating,
       ApplicationEventPublisher events,
       Clock clock) {
+    this(
+        vms,
+        options,
+        hetzner,
+        hetznerProperties,
+        inventory,
+        secrets,
+        firewalls,
+        noLoginKey,
+        agentHub,
+        creating,
+        events,
+        clock,
+        null);
+  }
+
+  @Autowired
+  public VmService(
+      VmRepository vms,
+      VmOptionService options,
+      HetznerClient hetzner,
+      HetznerProperties hetznerProperties,
+      VmInventory inventory,
+      VmSecretService secrets,
+      VmFirewallService firewalls,
+      NoLoginSshKey noLoginKey,
+      AgentHub agentHub,
+      WorkspaceLock creating,
+      ApplicationEventPublisher events,
+      Clock clock,
+      DesiredStateService states) {
     this.vms = vms;
     this.options = options;
     this.hetzner = hetzner;
@@ -68,15 +101,18 @@ public class VmService {
     this.creating = creating;
     this.events = events;
     this.clock = clock;
+    this.states = states;
   }
 
   /** Oldest first; only that workspace's when one is given. */
   public List<Vm> list(Optional<UUID> workspaceId) {
-    return workspaceId.map(vms::findByWorkspaceId).orElseGet(vms::findAll);
+    return workspaceId.map(vms::findByWorkspaceId).orElseGet(vms::findAll).stream()
+        .map(this::status)
+        .toList();
   }
 
   public Vm get(UUID id) {
-    return vms.findById(id).orElseThrow(() -> new VmNotFoundException(id));
+    return status(vms.findById(id).orElseThrow(() -> new VmNotFoundException(id)));
   }
 
   /**
@@ -223,8 +259,19 @@ public class VmService {
     }
   }
 
+  private Vm status(Vm vm) {
+    return states == null ? vm : states.status(vm);
+  }
+
   /** A stopped VM has nothing to reboot, so it stays stopped. */
   public Vm restart(UUID id) {
+    var current = get(id);
+    if (current.status() != VmStatus.STOPPED && states != null && states.negotiated(id)) {
+      states.restart(id);
+      var restarted = get(id);
+      events.publishEvent(new VmEvent.Changed(restarted));
+      return restarted;
+    }
     return change(
         id, vm -> vm.status() == VmStatus.STOPPED ? vm : vm.withStatus(VmStatus.RESTARTING));
   }
@@ -268,8 +315,9 @@ public class VmService {
 
   private Vm change(UUID id, UnaryOperator<Vm> update) {
     var changed = vms.update(id, update).orElseThrow(() -> new VmNotFoundException(id));
-    events.publishEvent(new VmEvent.Changed(changed));
-    return changed;
+    var visible = status(changed);
+    events.publishEvent(new VmEvent.Changed(visible));
+    return visible;
   }
 
   /** The VM, and whether this request is the one that created it. */

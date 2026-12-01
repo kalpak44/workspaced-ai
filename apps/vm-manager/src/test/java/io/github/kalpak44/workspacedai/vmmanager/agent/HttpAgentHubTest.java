@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.kalpak44.workspacedai.vmmanager.vm.DesiredState;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -13,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
@@ -87,6 +89,26 @@ class HttpAgentHubTest {
         .contains("WORKSPACED_VM_ID=" + vm)
         .contains("WORKSPACED_AGENT_URL=https://agent.example/api/v1")
         .contains("WORKSPACED_ENROLLMENT_TOKEN=t0k3n");
+  }
+
+  @Test
+  void pushesDesiredStateWithTheExistingCallerTokenAndReportsRefusals() throws IOException {
+    var vm = UUID.randomUUID();
+    var document =
+        new DesiredState(
+            1, new DesiredState.Harness("image", Map.of(), 0), null, new DesiredState.Tasks(true));
+    Files.writeString(dir.resolve("token"), "caller-token");
+    status = 202;
+    hub(url()).desiredState(vm, document);
+    assertThat(requests.getFirst()).startsWith("POST /api/v1/internal/vms/" + vm + "/messages ");
+    assertThat(requests.getFirst()).contains("\"type\":\"state.desired\"", "\"revision\":1");
+    assertThat(tokens).containsExactly("caller-token");
+    status = 409;
+    assertThatThrownBy(() -> hub(url()).desiredState(vm, document))
+        .isInstanceOf(AgentHubException.class);
+    requests.clear();
+    hub(null).desiredState(vm, document);
+    assertThat(requests).isEmpty();
   }
 
   @Test

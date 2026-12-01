@@ -64,6 +64,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   private final boolean enabled;
   private final boolean eventsEnabled;
   private final boolean tasksEnabled;
+  private final boolean stateEnabled;
+  private final StateControl states;
   private final VmEventStore events;
   private final EventRateLimiter rateLimit;
   // One entry per live VM; Tomcat bounds all accepted sockets with max-connections.
@@ -81,7 +83,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       ControlProperties properties,
       FeatureProperties features,
       VmEventStore events,
-      EventRateLimiter rateLimit) {
+      EventRateLimiter rateLimit,
+      StateControl states) {
     this.agents = agents;
     this.store = store;
     this.codec = codec;
@@ -92,6 +95,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     this.enabled = features.controlV1();
     this.eventsEnabled = features.eventsV1();
     this.tasksEnabled = features.tasksV1();
+    this.stateEnabled = features.stateV1();
+    this.states = states;
     this.events = events;
     this.rateLimit = rateLimit;
     meters.gauge("agent.hub.control.connections", connections, Map::size);
@@ -264,6 +269,12 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
           }
           return;
         }
+        if (envelope.type().equals("state.applied") && c.state) {
+          codec.validate(envelope);
+          states.applied(c.identity.vmId(), envelope.payload());
+          c.send("ack", envelope.id(), Map.of());
+          return;
+        }
         // Future capabilities are refused without interpreting their payloads.
         if (!List.of("hello", "heartbeat", "ack", "error").contains(envelope.type())) {
           c.error(envelope.id(), "capability_required");
@@ -285,10 +296,20 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
             c.control = enabled;
             c.events = enabled && eventsEnabled && capabilities.contains("events.v1");
             c.tasks = c.events && tasksEnabled && capabilities.contains("tasks.v1");
+            var desired =
+                stateEnabled && enabled
+                    ? states.observe(
+                        c.identity.vmId(),
+                        envelope.payload(),
+                        true,
+                        capabilities.contains("state.v1"))
+                    : null;
+            c.state = desired != null && desired.isObject();
             var selected = new ArrayList<String>();
             if (c.control) selected.add("control.v1");
             if (c.events) selected.add("events.v1");
             if (c.tasks) selected.add("tasks.v1");
+            if (c.state) selected.add("state.v1");
             if (!store.hello(
                 c.owner, envelope.payload().path("supervisorVersion").asText(), selected)) {
               c.close(1008);
@@ -305,6 +326,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
                     30,
                     "features",
                     selected));
+            if (c.state) c.send("state.desired", null, desired);
             if (!enabled) c.close(1000);
           }
           case "heartbeat" -> {
@@ -317,8 +339,10 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
             var payload = new HashMap<String, Object>();
             payload.put("status", heartbeat.status());
             payload.put("firewall", heartbeat.firewall());
-            // state.v1 is not supported or selected by this backend yet.
-            c.send("heartbeat.result", envelope.id(), payload);
+            if (c.state) {
+              var desired = states.observe(c.identity.vmId(), envelope.payload(), false, true);
+              if (desired != null && desired.isObject()) c.send("state.desired", null, desired);
+            } else c.send("heartbeat.result", envelope.id(), payload);
           }
           default -> {
             /* No ack/error reply loops. */
@@ -362,7 +386,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       return Delivery.NO_CONNECTION;
     synchronized (c) {
       if (!c.session.isOpen()) return Delivery.NO_CONNECTION;
-      if (!c.events) return Delivery.CAPABILITY_REQUIRED;
+      if (message.type().equals("state.desired") ? !c.state : !c.events)
+        return Delivery.CAPABILITY_REQUIRED;
       return c.send(message.type(), null, message.payload()) ? Delivery.SENT : Delivery.UNAVAILABLE;
     }
   }
@@ -515,6 +540,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     boolean control;
     boolean events;
     boolean tasks;
+    boolean state;
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
       this.session = session;

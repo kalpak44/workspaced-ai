@@ -41,4 +41,10 @@ public interface VmManagerClient {
    * @throws VmManagerException it could not be asked, or did not answer as expected
    */
   byte[] harness(UUID vmId);
+
+  default JsonNode observeState(UUID vmId, long revision, boolean hello, boolean selected) {
+    return null;
+  }
+
+  default void stateApplied(UUID vmId, long revision, String result) {}
 }

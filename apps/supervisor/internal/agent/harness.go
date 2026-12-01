@@ -97,6 +97,8 @@ func harnessSpec(h Harness) docker.ContainerSpec {
 // bringUp fetches the harness config, ensures the container, waits until it answers and
 // reports ready. It returns only once ready is posted or ctx ends.
 func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, force bool) {
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
 	backoff := s.BackoffMin
 	for ctx.Err() == nil {
 		h, ok := s.fetchHarness(ctx, c, log)

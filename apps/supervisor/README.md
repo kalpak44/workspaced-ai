@@ -21,12 +21,42 @@ pings every 25 s (10 s pong timeout), and reconnects with 1 s to 60 s exponentia
 jitter. A hub `reconnect` hint adds its minimum delay; replacement connections reconnect normally.
 When `welcome.features` includes `control.v1`, it reports immediately and then at the negotiated
 interval (30 s), carrying the existing heartbeat report plus harness state and clock offset.
-The correlated result uses the same restart and firewall handler as POST replies. If the feature
+Without `state.v1`, the correlated result uses the same restart and firewall handler as POST replies. If the feature
 is absent, the socket closes and signed POST heartbeats continue. A disconnected socket or a
 result missing after 10 s also falls back to one POST for that interval; reports are not replayed.
 Set `SUPERVISOR_CONTROL=off` in the supervisor process environment and restart it to disable all
 control connection dialing. It is enabled by default. Tunnel workers and `/agent/harness` keep
 their existing roles.
+
+The supervisor also announces `state.v1`. The backend selects it only when
+`workspaced.features.state-v1` (`WORKSPACED_FEATURES_STATE_V1`, default false) is enabled.
+When selected, a valid `state.desired` is acknowledged on receipt, then applied by one worker:
+pull the image before stopping the old harness, recreate only when the desired image,
+environment or restart generation changes, confirm harness health, apply and verify the
+firewall, and install task policy. A null firewall leaves the existing rules alone. Task
+policy is available through `DesiredTasksEnabled`; firing still requires `tasks.v1`.
+Successful application durably replaces the root-only `state-v1.json` snapshot in the state
+directory before advancing `observedRevision`. Hello and control heartbeats carry that
+revision, and POST heartbeats include it after a document has been applied.
+
+`state.applied` reports success or a sanitized failure separately from the receipt ack. The
+report retries with its original identity until acknowledged or superseded by newer state.
+Application failures retry with exponential 1–60 s backoff; a failed pull keeps the old
+harness running and leaves the observed revision unchanged. Queued documents coalesce to
+the highest revision. Older revisions cannot roll back applied state, and a repeated
+successful document does not pull, recreate or reload the firewall. After a supervisor
+restart, the saved revision is reported immediately; the repeated document confirms health
+and reloads the firewall without recreating an unchanged harness. Tunnel credentials are
+recovered from that container's Docker configuration. An unexpected exit restarts the
+desired harness. Heartbeat-reply commands are ignored on a connection that selected
+`state.v1`; connections without it retain the legacy behavior described above.
+
+Until `secrets.v1`, a recreated harness still obtains credentials through `/agent/harness`.
+That endpoint mixes secrets and nonsecret variables, so its environment is retained and
+the desired environment is overlaid on it. Removing a nonsecret variable from desired
+state cannot remove a value still supplied by that endpoint; the backend must also remove
+it there until the secret-only interface is available. Desired snapshots contain only the
+nonsecret wire document, never the fetched credentials.
 
 When `welcome.features` also includes `events.v1`, the supervisor watches the fixed file
 interface under `/home/workspace/.config/workspaced` (`SUPERVISOR_HOME_ROOT` overrides the
@@ -79,7 +109,8 @@ Files:
 - `/etc/workspaced/agent.env` (`SUPERVISOR_CONFIG`) — `WORKSPACED_VM_ID`, `WORKSPACED_AGENT_URL`,
   `WORKSPACED_ENROLLMENT_TOKEN`. The token line is removed once enrollment succeeds.
 - `/var/lib/workspaced` (`SUPERVISOR_STATE_DIR`) — `agent.key` (Ed25519 seed, 0600) and the
-  `enrolled` marker that makes a restart skip enrollment.
+  `enrolled` marker that makes a restart skip enrollment; `state-v1.json` (0600) records
+  the last successfully applied nonsecret desired document and revision.
 - `/var/run/docker.sock` (`SUPERVISOR_DOCKER_SOCKET`) — the system Docker daemon that runs the
   harness. The harness itself only gets the rootless socket `/run/workspace-docker/docker.sock`.
 

@@ -147,6 +147,45 @@ value is not left in its history. Without `WORKSPACED_VAULT_URL` these routes an
 wins over a secret of the same name, and the harness sees it from its next start. The key and `OPENCODE_` names are
 refused with `409`, since they are set only when the VM is created.
 
+### Desired state (`state.v1`)
+
+`WORKSPACED_FEATURES_STATE_V1` binds `workspaced.features.state-v1` and defaults to false. Enable it in the VM
+manager and agent hub, with the hub's `control.v1` enabled and a supervisor that announces `state.v1`. Without
+selection, restarts and firewall commands retain the existing heartbeat-reply behavior. Roll back the flag in
+both services together and reconnect supervisors so they negotiate again.
+
+For selected VMs, `DesiredStateStore` persists a complete snapshot and convergence tracking in
+`vm_manager.vm_desired_state`, using JPA transactions and row locks. Its VM foreign key cascades deletion.
+The snapshot contains the harness image, nonsecret system environment, restart generation, firewall rules and
+task policy; task firing still requires `tasks.v1`. Passwords, provider keys, user secret values and `OPENCODE_*`
+settings never enter it. The existing `/harness` secret/provider-binding route remains available in this phase.
+Vault remains the existing configuration source; the last persisted snapshot can be served when it is unavailable.
+
+Environment and firewall writes publish a configuration change after storage. Each actual image, environment,
+firewall or restart-generation change increments the per-VM revision and sends `state.desired` through the hub's
+existing backend message route. Image configuration changes are detected on hello or the next heartbeat.
+Unchanged snapshots keep their revision. A selected restart increments `restartGeneration`; the visible status
+is `RESTARTING` while the observed revision lags. A receipt ack and a failed application leave it pending.
+Stopped VMs stay stopped, and a successful application does not replace the power-on `PROVISIONING` status.
+
+The hub calls these internal routes (all under `/api/v1`):
+
+| Route | Request | Result |
+|---|---|---|
+| `POST /vms/{id}/state/observe` | `{observedRevision, hello, selected}` | Snapshot on selected hello, changed configuration or overdue repair; empty when disabled/not due. |
+| `POST /vms/{id}/state/applied` | `{revision, result:"ok"\|"failed"}` | Records successful application, or leaves failed state pending; `{}` on success. |
+
+Revision 0 means no observed state; future revisions are refused. Repairs start after more than two 30-second
+intervals with a lagging observation, at the first qualifying heartbeat (normally 90 seconds after a lost push).
+Sends and Vault reads happen outside database transactions. A failed push leaves the snapshot durable for repair.
+
+`/api/v1/supervisor-metrics` includes the cumulative histogram `workspaced_state_convergence_seconds`, with fixed
+buckets from 100 ms through five minutes, plus `_count` and `_sum`. Micrometer also records
+`workspaced.state.convergence` and `workspaced.state.apply.failures`; tags contain no VM or workspace identifiers.
+Convergence measures the first delivery attempt for a revision through its first successful application report;
+duplicate reports do not count twice. A ShedLock-protected check logs a warning every minute when any selected VM
+has been behind for more than five minutes. Canary restart/firewall latency still needs deployment measurement.
+
 ### Harness
 
 `GET /api/v1/vms/{id}/harness` answers `{"image": "…", "environment": {…}}`: the image from `WORKSPACED_HARNESS_IMAGE`

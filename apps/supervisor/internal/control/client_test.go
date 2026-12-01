@@ -329,7 +329,7 @@ func TestUnknownTypesAndNoReplyLoops(t *testing.T) {
 		if p.Code != "unknown_type" {
 			t.Errorf("error code = %s", p.Code)
 		}
-		if !writeHub(t, conn, "state.desired", nil, map[string]any{}) {
+		if !writeHub(t, conn, "state.desired", nil, testDesired(1)) {
 			return
 		}
 		reply, ok = readHub(t, conn)

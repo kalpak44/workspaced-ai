@@ -332,7 +332,8 @@ class ControlRoutesTest {
                   .counter()
                   .count())
           .isGreaterThanOrEqualTo(1);
-      client.send(codec.encode("state.applied", ORIGINAL_ID, Map.of(), NOW));
+      client.send(
+          codec.encode("state.applied", ORIGINAL_ID, Map.of("revision", 1, "result", "ok"), NOW));
       assertThat(client.envelope().path("payload").path("code").asText())
           .isEqualTo("capability_required");
       client.send(codec.encode("ack", ORIGINAL_ID, Map.of(), NOW));
