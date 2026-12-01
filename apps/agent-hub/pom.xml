@@ -30,6 +30,8 @@
         <jacoco.plugin.version>0.8.16</jacoco.plugin.version>
         <sonar.plugin.version>5.9.0.7382</sonar.plugin.version>
 
+        <shedlock.version>7.12.0</shedlock.version>
+
         <jacoco.line.minimum>0.80</jacoco.line.minimum>
 
         <sonar.projectKey>workspaced-ai-agent-hub</sonar.projectKey>
@@ -40,6 +42,16 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-spring</artifactId>
+            <version>${shedlock.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-provider-jdbc</artifactId>
+            <version>${shedlock.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-registry-prometheus</artifactId>

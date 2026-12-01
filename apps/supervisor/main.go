@@ -50,6 +50,7 @@ func main() {
 		ReadyFile:    os.Getenv("SUPERVISOR_READY_FILE"),
 		EnvFile:      envOr("SUPERVISOR_CONFIG", "/etc/workspaced/agent.env"),
 		StateDir:     envOr("SUPERVISOR_STATE_DIR", "/var/lib/workspaced"),
+		HomeRoot:     envOr("SUPERVISOR_HOME_ROOT", "/home/workspace"),
 		HTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || (len(via) > 0 && via[0].URL.Scheme == "https" &&
 				(req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host)) {

@@ -252,7 +252,8 @@ generations and byte counts are JSON integers from 0 through 9,007,199,254,740,9
 The supervisor's first envelope is `hello` with `re:null`. The gateway answers `welcome` with `re:hello.id`.
 Capabilities are exact strings; unknown capabilities are ignored. `welcome.features` is the intersection of announced
 capabilities, gateway support, backend support and enabled feature flags (`workspaced.features.<capability>`, off by
-default; `control.v1` uses `workspaced.features.control-v1`, env `WORKSPACED_FEATURES_CONTROL_V1`). A VM uses a
+default; `control.v1` uses `workspaced.features.control-v1`, env `WORKSPACED_FEATURES_CONTROL_V1`; `events.v1` uses
+`workspaced.features.events-v1`, env `WORKSPACED_FEATURES_EVENTS_V1`). A VM uses a
 feature only after the backend lists it. Features remain fixed for that connection.
 
 | Capability | Requires | Messages or frames enabled |
@@ -328,7 +329,8 @@ first occurrence.
 | `ack` | `{}` | Reply to acknowledged supervisor messages. |
 | `error` | `code:string`, `message:string`, `retryAfterMs?:integer` | Reply to refused supervisor messages. |
 
-**Wire proposal:** firewall result text is at most 65,536 UTF-8 bytes. Secret names match
+**Wire proposal:** `firewall.result.requestId` repeats the request's ULID. Firewall result text is at most
+65,536 UTF-8 bytes. Secret names match
 `[A-Za-z_][A-Za-z0-9_]{0,99}`. User secret values are strings of at most 65,536 UTF-8 bytes; no NUL bytes. A VM holds
 at most 50 user secrets; provider keys and the harness password remain managed separately under Proposed (D4).
 Existing reserved environment names and `OPENCODE_*` names cannot be overwritten by user-secret operations.
@@ -432,8 +434,10 @@ vm_event(id primary key, vm_id, type, payload jsonb, received_at, processed_at)
 
 Use `ON CONFLICT (id) DO NOTHING`; acknowledge only **after commit**. A duplicate with the same authenticated VM,
 type and payload gets ack and no second row. An id already owned by another VM, or reused with changed content,
-gets `id_conflict`; never acknowledge it as this VM's event. After committing and acknowledging, issue
-`NOTIFY vm_event`. Notification is a wakeup, not the durable event itself. It may be lost without losing work.
+gets `id_conflict`; never acknowledge it as this VM's event. Enqueue `NOTIFY vm_event` with the row id as payload
+in the insert transaction; PostgreSQL delivers it only on commit, and a rollback delivers nothing. Send ack after the transaction commits. Notification delivery and ack
+arrival have no ordering guarantee. Duplicates and conflicts enqueue no notification. Notification is a wakeup,
+not the durable event itself. It may be lost without losing work.
 
 API and VM manager consumers wake on NOTIFY and poll unprocessed rows every 30 seconds as fallback. Claim with
 `FOR UPDATE SKIP LOCKED`; use idempotent handlers keyed by event id and commit effects with processed_at where
@@ -458,8 +462,11 @@ policy needs confirmation before implementing the consumer schema.
 The gateway applies a token bucket per authenticated VM: refill 10 events/second, capacity 50. Only `event.*`
 messages consume tokens; heartbeat, ack, error, state reports and stream traffic do not. Over-limit events are not
 inserted or acknowledged. Answer a correlated `rate_limited` error; keep the event in the outbox and slow down.
-**Wire proposal:** return `retryAfterMs` of at least 100 ms and apply the bucket across pods/reconnects so reconnecting
-cannot reset a VM's allowance. Metric tags contain only bounded categories, never a VM, workspace or user id.
+**Wire proposal:** return `retryAfterMs` of at least 100 ms. The hub keeps buckets in memory per pod across
+reconnects, capped at 10,000 VMs. At capacity, only buckets idle for at least five seconds can be discarded
+(their full burst has refilled); otherwise new buckets are refused with `rate_limited` and `retryAfterMs:100`.
+A pod restart or a move to another pod starts a fresh bucket; this is not a fleet-wide rate limit. Metric tags
+contain only bounded categories, never a VM, workspace or user id.
 
 Errors are JSON envelopes of type `error`, in either direction, with the offending message id in `re`:
 

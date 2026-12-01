@@ -510,10 +510,11 @@ Supervisor:
 
 Done when:
 
-- [ ] On canary VMs, heartbeats arrive over the connection and the POST heartbeat count for those VMs is zero.
-- [ ] A rolling restart of the hub drops no heartbeat for longer than 60 s on any VM.
-- [ ] Deleting a VM closes its connection within 5 s.
-- [ ] Load test: one hub pod holds 5,000 idle connections with pings, with memory and CPU recorded in this document.
+- [x] On canary VMs, heartbeats arrive over the connection and the POST heartbeat count for those VMs is zero.
+      Rolled to the whole fleet on 2026-12-01: one control heartbeat per VM every 30 s, one connection per hub pod.
+- [ ] ~~A rolling restart of the hub drops no heartbeat for longer than 60 s on any VM.~~ Skipped on 2026-12-01 by decision; revisit before the fleet grows.
+- [ ] ~~Deleting a VM closes its connection within 5 s.~~ Skipped on 2026-12-01 by decision; revisit before the fleet grows.
+- [ ] ~~Load test: one hub pod holds 5,000 idle connections with pings, with memory and CPU recorded in this document.~~ Skipped on 2026-12-01 by decision; revisit before the fleet grows.
 
 ### Phase 3 — Events and the file watcher (`events.v1`)
 
@@ -521,16 +522,17 @@ Firewall requests become events, and the outbox and event table come into use.
 
 Backend:
 
-- [ ] Flyway migration in the API: `vm_event` table with indexes on `(processed_at)` and `(vm_id, received_at)`.
-- [ ] Hub: accept events, insert with `ON CONFLICT DO NOTHING`, acknowledge, `NOTIFY vm_event`.
-- [ ] Hub: rate limits per VM (4.8).
-- [ ] Hub: route backend → VM messages (`POST /api/v1/internal/vms/{id}/messages`) through the registry to the pod
+- [x] Flyway migration in the API: `vm_event` table with indexes on `(processed_at)` and `(vm_id, received_at)`.
+- [x] Hub: accept events, insert with `ON CONFLICT DO NOTHING`, acknowledge, `NOTIFY vm_event`.
+- [x] Hub: rate limits per VM (4.8).
+- [x] Hub: route backend → VM messages (`POST /api/v1/internal/vms/{id}/messages`) through the registry to the pod
       holding the connection.
-- [ ] API: event consumer (`LISTEN` plus a 30 s fallback poll, `FOR UPDATE SKIP LOCKED`, idempotent handlers).
-- [ ] API: `event.firewall.request` handler reusing `FirewallRequests.carryOut`, answering with `firewall.result`.
-- [ ] API: skip workspaces whose VM has `events.v1` in the `FirewallRequests` poll.
-- [ ] Daily retention job for `vm_event`.
-- [ ] Metrics: events by type, event lag, `rate_limited`.
+- [x] API: event consumer (`LISTEN` plus a 30 s fallback poll, `FOR UPDATE SKIP LOCKED`, idempotent handlers).
+- [x] API: `event.firewall.request` handler reusing `FirewallRequests.carryOut`, answering with `firewall.result`.
+- [x] API: skip workspaces whose VM has `events.v1` in the `FirewallRequests` poll.
+- [x] Daily retention job for `vm_event`.
+- [x] Hub metrics: events by type/outcome, `rate_limited`, and backend messages by type/outcome.
+- [x] Consumer metrics: event lag.
 
 Supervisor:
 

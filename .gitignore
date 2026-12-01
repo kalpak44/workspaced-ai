@@ -15,3 +15,6 @@ build/
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# Written by local SonarQube analysis.
+.sonar/

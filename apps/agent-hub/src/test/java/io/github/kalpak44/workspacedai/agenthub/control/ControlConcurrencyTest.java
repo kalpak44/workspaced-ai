@@ -6,6 +6,8 @@ import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.agenthub.agent.AgentService;
 import io.github.kalpak44.workspacedai.agenthub.agent.AgentService.Identity;
+import io.github.kalpak44.workspacedai.agenthub.events.EventRateLimiter;
+import io.github.kalpak44.workspacedai.agenthub.events.VmEventStore;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.Heartbeat;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
@@ -48,7 +50,9 @@ class ControlConcurrencyTest {
             Clock.systemUTC(),
             meters,
             new ControlProperties("test"),
-            new FeatureProperties(true));
+            new FeatureProperties(true, false),
+            mock(VmEventStore.class),
+            new EventRateLimiter());
     when(session.getAttributes()).thenReturn(attrs);
     when(session.isOpen()).thenAnswer(_ -> open.get());
     when(store.claim(identity, "test")).thenReturn(owner);

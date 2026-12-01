@@ -4,6 +4,8 @@ import io.github.kalpak44.workspacedai.agenthub.agent.AgentService;
 import io.github.kalpak44.workspacedai.agenthub.agent.AgentService.Identity;
 import io.github.kalpak44.workspacedai.agenthub.agent.SignatureRefusedException;
 import io.github.kalpak44.workspacedai.agenthub.agent.SignedRequest;
+import io.github.kalpak44.workspacedai.agenthub.events.EventRateLimiter;
+import io.github.kalpak44.workspacedai.agenthub.events.VmEventStore;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmNotFoundException;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.websocket.Session;
@@ -60,6 +62,9 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   private final MeterRegistry meters;
   private final String pod;
   private final boolean enabled;
+  private final boolean eventsEnabled;
+  private final VmEventStore events;
+  private final EventRateLimiter rateLimit;
   // One entry per live VM; Tomcat bounds all accepted sockets with max-connections.
   private final ConcurrentHashMap<UUID, Connection> connections = new ConcurrentHashMap<>();
   private final Object lifecycle = new Object();
@@ -73,7 +78,9 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       Clock clock,
       MeterRegistry meters,
       ControlProperties properties,
-      FeatureProperties features) {
+      FeatureProperties features,
+      VmEventStore events,
+      EventRateLimiter rateLimit) {
     this.agents = agents;
     this.store = store;
     this.codec = codec;
@@ -82,6 +89,9 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     this.meters = meters;
     this.pod = properties.pod().isBlank() ? "local" : properties.pod();
     this.enabled = features.controlV1();
+    this.eventsEnabled = features.eventsV1();
+    this.events = events;
+    this.rateLimit = rateLimit;
     meters.gauge("agent.hub.control.connections", connections, Map::size);
     meters.counter("agent.hub.control.connects", "outcome", "accepted");
     meters.counter("agent.hub.control.connects", "outcome", "refused");
@@ -183,6 +193,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     if (!(session.getAttributes().get(CONNECTION) instanceof Connection c)) return;
     synchronized (c) {
       String replyTo = null;
+      String eventType = null;
       try {
         if (!running) return;
         if (!c.negotiated && System.nanoTime() - c.started >= Duration.ofSeconds(10).toNanos()) {
@@ -209,12 +220,46 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
         var envelope = codec.decode(frame.payload());
         replyTo = envelope.id();
         count("in", envelope.type());
+        if (EnvelopeCodec.EVENT_TYPES.contains(envelope.type())) eventType = envelope.type();
         if (!c.negotiated && !envelope.type().equals("hello")) {
           c.close(1008);
           return;
         }
         if (!EnvelopeCodec.TYPES.contains(envelope.type())) {
           c.error(envelope.id(), "unknown_type");
+          return;
+        }
+        if (eventType != null) {
+          if (!c.events) {
+            eventCount(eventType, "refused");
+            c.error(envelope.id(), "capability_required");
+            return;
+          }
+          codec.validate(envelope);
+          long retry = rateLimit.retryAfterMs(c.identity.vmId());
+          if (retry > 0) {
+            eventCount(eventType, "rate_limited");
+            c.send(
+                "error",
+                envelope.id(),
+                Map.of(
+                    "code",
+                    "rate_limited",
+                    "message",
+                    "Event rate exceeded",
+                    "retryAfterMs",
+                    retry));
+            return;
+          }
+          var outcome = events.accept(c.identity.vmId(), envelope);
+          if (outcome == VmEventStore.Outcome.CONFLICT) {
+            eventCount(eventType, "refused");
+            c.error(envelope.id(), "id_conflict");
+          } else {
+            eventCount(eventType, outcome == VmEventStore.Outcome.STORED ? "stored" : "duplicate");
+            // The store proxy has committed; no socket send is held inside its transaction.
+            c.send("ack", envelope.id(), Map.of());
+          }
           return;
         }
         // Future capabilities are refused without interpreting their payloads.
@@ -241,6 +286,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
               return;
             }
             c.control = enabled;
+            c.events = enabled && eventsEnabled && capabilities.contains("events.v1");
             c.negotiated = true;
             c.send(
                 "welcome",
@@ -251,7 +297,9 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
                     "heartbeatSeconds",
                     30,
                     "features",
-                    enabled ? List.of("control.v1") : List.of()));
+                    c.events
+                        ? List.of("control.v1", "events.v1")
+                        : enabled ? List.of("control.v1") : List.of()));
             if (!enabled) c.close(1000);
           }
           case "heartbeat" -> {
@@ -272,17 +320,45 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
           }
         }
       } catch (ProtocolException e) {
+        if (eventType != null) eventCount(eventType, "refused");
         if (!e.silent()) c.error(e.replyTo(), e.code());
         if (e.closeCode() != 0) c.close(e.closeCode());
       } catch (VmNotFoundException _) {
         c.close(1008);
       } catch (RuntimeException e) {
+        if (eventType != null) eventCount(eventType, "refused");
         LOG.warn(
             "Control message failed for VM {} ({})",
             c.identity.vmId(),
             e.getClass().getSimpleName());
         c.error(replyTo, "unavailable");
       }
+    }
+  }
+
+  private void eventCount(String type, String outcome) {
+    meters.counter("agent.hub.events", "type", type, "outcome", outcome).increment();
+  }
+
+  enum Delivery {
+    SENT,
+    NO_CONNECTION,
+    CAPABILITY_REQUIRED,
+    UNAVAILABLE
+  }
+
+  boolean local(ConnectionStore.Owner owner) {
+    return pod.equals(owner.pod());
+  }
+
+  Delivery send(UUID vmId, EnvelopeCodec.Message message) {
+    var c = connections.get(vmId);
+    if (c == null || !running || !c.negotiated || !store.current(c.owner, c.identity))
+      return Delivery.NO_CONNECTION;
+    synchronized (c) {
+      if (!c.session.isOpen()) return Delivery.NO_CONNECTION;
+      if (!c.events) return Delivery.CAPABILITY_REQUIRED;
+      return c.send(message.type(), null, message.payload()) ? Delivery.SENT : Delivery.UNAVAILABLE;
     }
   }
 
@@ -432,6 +508,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     final long started = System.nanoTime();
     volatile boolean negotiated;
     boolean control;
+    boolean events;
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
       this.session = session;
@@ -439,15 +516,17 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       this.owner = owner;
     }
 
-    synchronized void send(String type, String re, Object payload) {
-      if (!session.isOpen()) return;
+    synchronized boolean send(String type, String re, Object payload) {
+      if (!session.isOpen()) return false;
       try {
         session.sendMessage(new BinaryMessage(codec.encode(type, re, payload, clock.instant())));
         count("out", type);
+        return true;
       } catch (IOException | RuntimeException e) {
         LOG.debug(
             "Control send failed for VM {} ({})", identity.vmId(), e.getClass().getSimpleName());
         close(1011);
+        return false;
       }
     }
 

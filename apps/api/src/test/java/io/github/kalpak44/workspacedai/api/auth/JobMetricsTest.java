@@ -8,6 +8,7 @@ import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
 import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.firewall.*;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
@@ -69,7 +70,8 @@ class JobMetricsTest {
             mock(Harness.class),
             mock(FirewallService.class),
             metrics,
-            executor)
+            executor,
+            polledWorkspaces())
         .run();
     recorded("FirewallRequests", 1);
   }
@@ -143,9 +145,16 @@ class JobMetricsTest {
             mock(Harness.class),
             mock(FirewallService.class),
             metrics,
-            executor)
+            executor,
+            polledWorkspaces())
         .run();
     recorded("FirewallRequests", 0);
+  }
+
+  private VmWorkspaces polledWorkspaces() {
+    var result = mock(VmWorkspaces.class);
+    when(result.polled(anyList())).thenAnswer(call -> call.getArgument(0));
+    return result;
   }
 
   private void ready(List<UUID> ids) {

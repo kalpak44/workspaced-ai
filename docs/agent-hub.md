@@ -7,7 +7,7 @@ other services, the whole app is served under the `/api/v1` context path on port
 RFC 9457 problem detail (`application/problem+json`).
 
 Only `/api/v1/agent/*` is routed from the internet, at `https://agent.workspaced.online`. The `/api/v1/internal/*`
-routes are for the VM manager inside the cluster, and the app answers `404` to any of them that carries
+routes are for the VM manager and API inside the cluster, and the app answers `404` to any of them that carries
 `X-Forwarded-For`, `X-Forwarded-Host` or `X-Real-Ip`: Traefik adds those to everything it forwards, and an in-cluster
 caller never sends them, so a route widened by mistake still cannot reach them.
 
@@ -36,6 +36,21 @@ From the API:
 | Method | Path                                      | Answers                                                         |
 |--------|-------------------------------------------|-----------------------------------------------------------------|
 | any    | `/api/v1/internal/vms/{vmId}/harness/**`  | the VM's harness's answer, or `503` when none of its workers is free within 10 s |
+
+From either the API or VM manager (service account TokenReview, using `X-Agent-Hub-Token`):
+
+| Method | Path | Body | Answers |
+|---|---|---|---|
+| `POST` | `/api/v1/internal/vms/{vmId}/messages` | `{"type":"firewall.result","payload":{"requestId":"<ULID>","text":"…"}}` | `202` sent, `404` disconnected, `409` capability absent; `400` invalid, `413` oversized, `502` transport/peer failure |
+
+Only `firewall.result` is accepted. Bodies have a 524,288-byte limit, strict UTF-8/JSON parsing, and the protocol's
+payload checks (including at most 65,536 UTF-8 bytes of result text). The owning pod sends the command on the
+VM's control connection with a new envelope id and `re:null`. `202` means the frame was sent; the supervisor's
+later ack confirms its local write. The hub does not queue or retry backend commands. A caller retry retains
+the business requestId. If another pod holds the connection, the hub uses `vm_connection.pod` and the configured
+peer port, forwarding the caller token with `X-Agent-Hub-Forwarded:1`. A forwarded request is never forwarded
+again. The owning pod checks the connection's negotiated features; announced capabilities alone grant nothing.
+Peer connect/request timeouts use `workspaced.agent-hub.peers.timeout` (default 2 s).
 
 `ready`, `heartbeat` and `harness` call the VM manager's `POST /vms/{id}/ready`,
 `/heartbeat` or `GET /vms/{id}/harness`. A heartbeat answers the VM's status there (`READY`, `RESTARTING`,
@@ -109,9 +124,10 @@ rolling back the hub without rolling back supervisors.
 
 The hub shares the API's PostgreSQL database and owns no migrations. `V15__agent_hub.sql` creates
 `enrollment_token` and `agent`; `V87__agent_request_nonces.sql` adds `agent_request_nonce` and its expiry
-index. `V88__vm_connection.sql` adds the control ownership registry `vm_connection`. Deploy the API first: Hibernate validates the mapped agent tables at hub startup, and control connections require
-the registry table. Tests use equivalent
-DDL in `src/test/resources/schema.sql`, which must match these migrations.
+index. `V88__vm_connection.sql` adds the control ownership registry `vm_connection`; `V89__vm_event.sql` adds
+the event inbox and indexes on `processed_at` and `(vm_id, received_at)`. The existing `V10__shedlock.sql` table
+coordinates the hub's daily retention job. Deploy the API first: Hibernate validates the mapped agent tables
+at hub startup, including the registry and event tables. Tests use equivalent DDL in `src/test/resources/schema.sql`, which must match these migrations.
 
 ## Tunnel
 
@@ -139,7 +155,7 @@ fixed allowlist.
 
 The endpoint remains available with `workspaced.features.control-v1=false` (the default), configured by
 `WORKSPACED_FEATURES_CONTROL_V1`. `welcome.features` is the intersection of announced capabilities and enabled
-backend support. This backend supports only `control.v1`; all other capabilities retain their legacy paths.
+backend support. This backend supports `control.v1` and `events.v1`; other capabilities retain their legacy paths.
 With the flag off, welcome lists no features and the socket closes, so the supervisor keeps signed POST
 heartbeats. With the flag on and `control.v1` announced, welcome selects it and sets `heartbeatSeconds:30`.
 Control heartbeats reuse the POST's VM manager forwarding and the same throttled last-seen writer, without
@@ -154,6 +170,33 @@ against one database snapshot, closing remote replacements, revoked agents and r
 Enrollment deletion invalidates the registry in the same transaction, including deletion followed by re-enrollment
 of the same key. Cleanup matches `(vm_id, pod, connected_at)`, so an old disconnect cannot remove its replacement.
 Database failures fail closed. Registry reads perform no last-seen writes.
+
+## Events
+
+`workspaced.features.events-v1` defaults to false (`WORKSPACED_FEATURES_EVENTS_V1`). When enabled, hello must
+announce both `control.v1` and `events.v1`, and the control flag must also be enabled. Only then does welcome
+select `events.v1`; selection stays fixed for that connection. Enable it only with the owning event consumers
+available. The hub accepts `event.firewall.request`, `event.files.changed`, and `event.services.status`, validating
+payloads as specified in [agent-protocol.md](agent-protocol.md). Unnegotiated types get `capability_required`.
+
+Each accepted event is inserted into `vm_event` with `ON CONFLICT DO NOTHING`. In the same transaction, a new row
+enqueues `NOTIFY vm_event` with its id. PostgreSQL emits it on commit; rollback emits nothing. The hub sends ack
+only after the store transaction commits. A retry with the same id, VM, type and JSON payload gets another ack
+without another row or notification. JSON object key order is immaterial. A changed VM, type or payload gets
+`id_conflict`. A database failure gets `unavailable`, with no success ack. No transaction spans a socket send.
+Consumers must also poll durable unprocessed rows; notifications can be missed.
+
+A per-VM token bucket refills at 10 events/s with a burst of 50. Only valid, negotiated events consume tokens,
+including retries. Over-limit events get a correlated `rate_limited` error with `retryAfterMs` at least 100;
+they are neither persisted nor acknowledged. Buckets survive reconnects on the same pod and use monotonic time.
+The map holds at most 10,000 VMs; at capacity, only buckets idle for five seconds can expire, otherwise a new VM
+gets `rate_limited` with a 100 ms retry delay. A pod change or restart starts a fresh allowance.
+
+At 03:00 UTC daily, a ShedLock-protected job deletes rows whose `processed_at` is more than seven days old.
+Unprocessed rows are retained regardless of receipt age. ShedLock uses the database clock and a shared lease
+named `agent-hub-event-retention`, held for at least 23 hours and at most 24 hours.
+
+## Control shutdown
 
 On shutdown, the hub stops accepting control upgrades, concurrently sends every connection `reconnect` with a
 random `afterMs` between 1,000 and 5,000, waits up to 30 seconds for clients to leave, closes remaining sockets
@@ -175,6 +218,7 @@ with `1001`, and removes this pod's registry rows. Control sockets do not replac
 | `WORKSPACED_AGENT_HUB_MAX_WORKERS` | `64`                                         | how many workers one VM may hold open       |
 | `WORKSPACED_AGENT_HUB_TOUCH_INTERVAL` | `PT1M`                                    | minimum time between last-seen writes per VM per hub; `PT0S` writes every time |
 | `WORKSPACED_FEATURES_CONTROL_V1` | `false`                                    | enable negotiated control heartbeats; endpoint stays available |
+| `WORKSPACED_FEATURES_EVENTS_V1` | `false` | enable negotiated event ingestion and firewall result delivery |
 | `POD_IP`                      | peer self address, or `local`                    | owning pod address in `vm_connection` |
 | `HOSTNAME`                    | `local`                                          | pod name on every metric                   |
 
@@ -195,6 +239,8 @@ in separate series when Prometheus scrapes through their shared Service. The tab
 | `agent.hub.control.connections` | Gauge | None | Current local control connections. |
 | `agent.hub.control.connects` | Counter | `outcome=accepted` or `refused` | An upgrade is authenticated and established, or refused; accepted includes reconnects. |
 | `agent.hub.control.messages` | Counter | `direction=in` or `out`; `type` from the fixed catalogue, otherwise `other` | A decoded control envelope arrives or an application frame is sent. |
+| `agent.hub.events` | Counter | `type=event.firewall.request`, `event.files.changed` or `event.services.status`; `outcome=stored`, `duplicate`, `refused` or `rate_limited` | A supported event is committed, deduplicated or refused. |
+| `agent.hub.messages.sent` | Counter | `type=firewall.result`; `outcome=sent`, `forwarded` or `no_connection` | A local frame is sent, peer delivery returns `202`, or the route finds no connection. |
 | `agent.hub.control.connection.age` | Timer | None | A local connection closes, recording its transport lifetime. |
 
 Only the pod dispatching to a local worker counts the exchange, so peer forwarding does not double-count it.
@@ -202,6 +248,10 @@ Only the pod dispatching to a local worker counts the exchange, so peer forwardi
 worker's failed head send, including attempts retried on another worker. Waiting without a worker is not a dispatch.
 The touch write counter counts only successful store calls, excluding throttled calls and failed writes; a
 concurrent revocation can make a successful call update no row. Failed writes are retried on the next call.
+`agent.hub.messages.sent` records `sent` on the owner and `forwarded` on the ingress pod for a peer delivery;
+these are distinct routing stages, so do not sum them to count logical commands. `no_connection` can appear on
+both pods when ownership is stale. Capability/validation failures do not count as sends. Event refusals are
+counted only for the fixed three-type allowlist; arbitrary unknown types never become metric tags.
 No meter uses a VM, workspace or user identifier as a tag.
 
 Prometheus exposes these counters as `agent_hub_tunnel_exchanges_total`, `agent_hub_nonce_claims_total`,
@@ -220,6 +270,7 @@ remain operator tasks.
 - `agent.web` — the controllers, `ApiExceptionHandler` turning the domain exceptions into problem details, and
   `InternalRoutesFilter`.
 - `control` — frame/envelope codecs, signed WebSocket negotiation, PostgreSQL ownership fencing, revocation reconciliation and graceful drain.
+- `events` — JPA event inbox, transactional deduplication/notification, bounded token buckets and daily locked retention.
 - `vmmanager` — `VmManagerClient`, the VM manager as this app uses it, and `HttpVmManagerClient` over an injected
   `HttpClient`.
 

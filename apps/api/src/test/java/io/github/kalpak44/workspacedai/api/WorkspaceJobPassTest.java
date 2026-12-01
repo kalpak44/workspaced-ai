@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.firewall.FirewallRequests;
 import io.github.kalpak44.workspacedai.api.firewall.FirewallService;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
@@ -275,6 +276,12 @@ class WorkspaceJobPassTest {
         .isInstanceOf(RejectedExecutionException.class);
   }
 
+  private VmWorkspaces polledWorkspaces() {
+    var result = mock(VmWorkspaces.class);
+    when(result.polled(anyList())).thenAnswer(call -> call.getArgument(0));
+    return result;
+  }
+
   private Runnable job(boolean firewall, WorkspaceJobExecutor executor) {
     if (firewall) {
       return new FirewallRequests(
@@ -284,7 +291,8 @@ class WorkspaceJobPassTest {
               mock(Harness.class),
               mock(FirewallService.class),
               metrics,
-              executor)
+              executor,
+              polledWorkspaces())
           ::run;
     }
     return new TaskRunner(

@@ -219,7 +219,7 @@ func decodeEnvelope(data []byte) (envelope, error) {
 		if e.Re == nil {
 			return e, failure
 		}
-	case "hello", "heartbeat", "reconnect":
+	case "hello", "heartbeat", "reconnect", "firewall.result", "event.firewall.request", "event.files.changed":
 		if e.Re != nil {
 			return e, failure
 		}
@@ -305,6 +305,17 @@ func validPayload(typ string, p map[string]any) bool {
 		status, hasStatus := p["status"]
 		rules, hasRules := p["firewall"]
 		return hasStatus && (status == nil || isString(status)) && hasRules && (rules == nil || validRules(rules))
+	case "firewall.result":
+		return validFirewallResult(p)
+	case "event.firewall.request":
+		text, ok := p["text"].(string)
+		return validID(stringValue(p["requestId"])) && ok && len(text) <= 1024 && !strings.ContainsRune(text, 0)
+	case "event.files.changed":
+		switch p["area"] {
+		case "tasks", "instructions", "services", "variables":
+			return true
+		}
+		return false
 	case "reconnect":
 		return number("afterMs", 0, 60000)
 	case "error":

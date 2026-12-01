@@ -31,27 +31,33 @@ type Config struct {
 	Timeout    time.Duration
 	BackoffMin time.Duration
 	BackoffMax time.Duration
+	StateDir   string
+	HomeRoot   string
+	// ResultOwner overrides workspace ownership for unprivileged integration tests.
+	ResultOwner func() (int, int)
 }
 
 // Client owns at most one connection and one outstanding heartbeat. It never replays a report.
 type Client struct {
-	cfg     Config
-	url     string
-	path    string
-	bootID  string
-	running atomic.Bool
-	mu      sync.Mutex
-	active  *session
-	ready   chan struct{}
+	cfg        Config
+	url        string
+	path       string
+	bootID     string
+	running    atomic.Bool
+	mu         sync.Mutex
+	active     *session
+	ready      chan struct{}
+	eventRetry time.Time
 }
 
 type session struct {
-	conn       *websocket.Conn
-	done       chan struct{}
-	interval   time.Duration
-	serverTime time.Time
-	received   time.Time
-	pending    *pending
+	conn         *websocket.Conn
+	done         chan struct{}
+	interval     time.Duration
+	serverTime   time.Time
+	received     time.Time
+	pending      *pending
+	eventReplies chan envelope
 }
 
 type pending struct {
@@ -185,7 +191,7 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(maxControl + 5)
 	hello, err := newEnvelope("hello", nil, map[string]any{
-		"supervisorVersion": c.cfg.Version, "capabilities": []string{"control.v1"},
+		"supervisorVersion": c.cfg.Version, "capabilities": []string{"control.v1", "events.v1"},
 		"observedRevision": 0, "bootId": c.bootID,
 	})
 	if err != nil {
@@ -230,7 +236,7 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	// Saturate valid JSON-safe seconds that exceed Go's duration range.
 	seconds := min(w.HeartbeatSeconds, int64((1<<63-1)/time.Second))
 	s := &session{conn: conn, done: make(chan struct{}), interval: time.Duration(seconds) * time.Second,
-		serverTime: w.ServerTime, received: time.Now()}
+		serverTime: w.ServerTime, received: time.Now(), eventReplies: make(chan envelope, 16)}
 	c.mu.Lock()
 	c.active = s
 	select {
@@ -241,6 +247,20 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	pingCtx, stopPing := context.WithCancel(ctx)
 	pingDone := make(chan struct{})
 	go c.ping(pingCtx, conn, pingDone)
+	var eventHandler *events
+	eventsDone := make(chan struct{})
+	if slices.Contains(w.Features, "events.v1") {
+		eventHandler, err = c.openEvents()
+		if err != nil {
+			c.cfg.Log.Error("events unavailable", "error", err)
+			conn.CloseNow()
+		}
+	}
+	if eventHandler != nil {
+		go func() { defer close(eventsDone); eventHandler.run(pingCtx, s) }()
+	} else {
+		close(eventsDone)
+	}
 	defer func() {
 		c.mu.Lock()
 		c.active = nil
@@ -253,6 +273,7 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 		stopPing()
 		conn.CloseNow()
 		<-pingDone
+		<-eventsDone
 	}()
 	for {
 		e, err := c.read(ctx, conn)
@@ -261,6 +282,24 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 		}
 		switch e.Type {
 		case "heartbeat.result", "error":
+			if eventHandler != nil && e.Type == "error" {
+				// Record throttling before dispatch: an immediately following reconnect may
+				// cancel the sender before it consumes the error.
+				var failure struct {
+					Code         string `json:"code"`
+					RetryAfterMs int64  `json:"retryAfterMs"`
+				}
+				_ = json.Unmarshal(e.Payload, &failure)
+				if failure.Code == "rate_limited" {
+					c.mu.Lock()
+					c.eventRetry = maxTime(c.eventRetry, time.Now().Add(max(time.Second, time.Duration(failure.RetryAfterMs)*time.Millisecond)))
+					c.mu.Unlock()
+				}
+				select {
+				case s.eventReplies <- e:
+				default:
+				}
+			}
 			c.mu.Lock()
 			if s.pending != nil && e.Re != nil && *e.Re == s.pending.id {
 				select {
@@ -280,6 +319,31 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 				}
 			}
 		case "ack": // Immediate replies never generate another reply.
+			if eventHandler != nil {
+				select {
+				case s.eventReplies <- e:
+				default:
+				}
+			}
+		case "firewall.result":
+			if eventHandler == nil {
+				if err := c.sendError(ctx, conn, e.ID, "capability_required"); err != nil {
+					return true, 0, err
+				}
+			} else if err := eventHandler.result(e); err != nil {
+				c.cfg.Log.Warn("firewall result refused")
+				if err := c.sendError(ctx, conn, e.ID, "apply_failed"); err != nil {
+					return true, 0, err
+				}
+			} else {
+				ack, err := newEnvelope("ack", &e.ID, map[string]any{})
+				if err != nil {
+					return true, 0, err
+				}
+				if err := c.write(ctx, conn, ack); err != nil {
+					return true, 0, err
+				}
+			}
 		case "reconnect":
 			var hint struct {
 				AfterMs int64 `json:"afterMs"`

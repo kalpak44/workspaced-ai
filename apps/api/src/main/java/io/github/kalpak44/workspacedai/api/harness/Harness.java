@@ -3,6 +3,8 @@ package io.github.kalpak44.workspacedai.api.harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceTerminal;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,6 +15,9 @@ import java.util.function.Consumer;
  * service.
  */
 public interface Harness {
+
+  /** Internal hub messages use the same transport and service-account token as tunnel calls. */
+  void sendHubMessage(URI target, Path tokenFile, Object message);
 
   /** Install/select a native OpenAI connection without replacing refreshed OAuth credentials. */
   default void activateOpenAiConnection(

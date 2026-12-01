@@ -37,6 +37,7 @@ public class InternalRoutesFilter extends OncePerRequestFilter {
   private static final Pattern HARNESS = Pattern.compile("^/internal/vms/[^/]+/harness(/.*)?$");
   // A peer instance asks this with the API's token, before carrying the API's call.
   private static final Pattern WORKERS = Pattern.compile("^/internal/vms/[^/]+/workers$");
+  private static final Pattern MESSAGES = Pattern.compile("^/internal/vms/[^/]+/messages$");
   private static final Pattern ENROLLMENTS =
       Pattern.compile("^/internal/(enrollments|agents/[^/]+)$");
 
@@ -79,7 +80,8 @@ public class InternalRoutesFilter extends OncePerRequestFilter {
         token == null || token.isBlank() ? Optional.<String>empty() : callers.verify(token);
     if (caller.isEmpty()) {
       refuse(request, response, HttpStatus.UNAUTHORIZED, "a caller token is required");
-    } else if (!caller.get().equals(owner.get())) {
+    } else if (!caller.get().equals(owner.get())
+        && !(MESSAGES.matcher(raw).matches() && caller.get().equals(properties.vmManager()))) {
       refuse(request, response, HttpStatus.FORBIDDEN, "this caller may not use this route");
     } else {
       chain.doFilter(request, response);
@@ -91,7 +93,9 @@ public class InternalRoutesFilter extends OncePerRequestFilter {
    * read it, so the route authorized is the route served.
    */
   private Optional<String> owner(String raw) {
-    if (HARNESS.matcher(raw).matches() || WORKERS.matcher(raw).matches()) {
+    if (HARNESS.matcher(raw).matches()
+        || WORKERS.matcher(raw).matches()
+        || MESSAGES.matcher(raw).matches()) {
       return Optional.of(properties.api());
     }
     if (ENROLLMENTS.matcher(raw).matches()) {

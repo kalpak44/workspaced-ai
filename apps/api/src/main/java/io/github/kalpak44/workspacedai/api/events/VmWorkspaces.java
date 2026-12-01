@@ -1,0 +1,58 @@
+package io.github.kalpak44.workspacedai.api.events;
+
+import io.github.kalpak44.workspacedai.api.compute.VmManager;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Component;
+
+/** A short, bounded snapshot from the VM manager API; never reads its database. */
+@Component
+public class VmWorkspaces {
+  private final VmManager manager;
+  private final VmConnections connections;
+  private final EventFeatures features;
+  private final Clock clock;
+  private Map<UUID, UUID> workspaces = Map.of();
+  private Instant expiresAt = Instant.MIN;
+
+  VmWorkspaces(VmManager manager, VmConnections connections, EventFeatures features, Clock clock) {
+    this.manager = manager;
+    this.connections = connections;
+    this.features = features;
+    this.clock = clock;
+  }
+
+  public UUID workspace(UUID vmId) {
+    var workspace = snapshot().get(vmId);
+    if (workspace == null) throw new IllegalStateException("event VM has no workspace");
+    return workspace;
+  }
+
+  public List<UUID> polled(List<UUID> selected) {
+    if (!features.eventsV1() || selected.isEmpty()) return selected;
+    var eventVms = connections.eventVmIds();
+    if (eventVms.isEmpty()) return selected;
+    var snapshot = snapshot();
+    if (!snapshot.keySet().containsAll(eventVms)) {
+      throw new IllegalStateException("event VM mapping is not available yet");
+    }
+    var excluded = eventVms.stream().map(snapshot::get).collect(Collectors.toSet());
+    return selected.stream().filter(id -> !excluded.contains(id)).toList();
+  }
+
+  private synchronized Map<UUID, UUID> snapshot() {
+    if (clock.instant().isBefore(expiresAt)) return workspaces;
+    var listed = manager.vms();
+    if (listed.size() > 10_000) throw new IllegalStateException("VM snapshot exceeds its limit");
+    var refreshed = new HashMap<UUID, UUID>();
+    listed.forEach(vm -> refreshed.put(vm.id(), vm.workspaceId()));
+    workspaces = Map.copyOf(refreshed);
+    expiresAt = clock.instant().plusSeconds(5);
+    return workspaces;
+  }
+}

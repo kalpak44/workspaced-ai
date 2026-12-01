@@ -614,6 +614,53 @@ All meters carry the common `pod` tag from `${HOSTNAME:local}`, distinguishing t
 the meter names with underscores (for example, `control_plane_job_duration_seconds_count`). When scraping with its
 default label handling, Prometheus renames the meters' `job` tag to `exported_job`, because the scrape job owns `job`.
 
+## Supervisor events (`events.v1`)
+
+Set `WORKSPACED_FEATURES_EVENTS_V1=true` (`workspaced.features.events-v1`, default `false`) on the API
+alongside the hub's event flag. Disabled APIs start no event listener and retain the existing firewall file poll.
+The hub owns event insertion; the API maps the same `vm_event` table and updates only `processed_at`.
+It handles `event.firewall.request`, `event.files.changed` and `event.services.status`; future event types are
+left for their owning consumers.
+
+The API listens on PostgreSQL `vm_event` and polls every 30 seconds to recover missed notifications. Each
+pass scans at most 100 rows in id order, continuing its cursor on the next pass. A short repository transaction
+claims with `FOR UPDATE SKIP LOCKED`; a fixed, nonblocking ShedLock lease (`api-vm-event`, ten minutes per row)
+prevents another API from handling that row after the claim commits. Completion uses a separate transaction.
+No database transaction or row lock spans a VM manager or hub call. Handler calls have the existing bounded
+VM manager timeout and a 30-second hub request timeout. The lease must exceed the combined handler timeouts.
+
+Failures leave the event unprocessed. Attempts and prepared firewall replies are retained in a bounded map
+of 1,000 event ids per API process; delivery retries reuse the prepared answer. After five failures the API logs
+`failed` and leaves the row for investigation, because this schema has no error or attempt column. Restarting
+an API resets this in-memory budget, and another replica has its own budget. A full tracking map leaves new
+rows unprocessed. Open/close operations are idempotent and result retries keep the original business requestId;
+as with any network delivery, a crash between sending and recording completion can cause a replay.
+
+VM-to-workspace resolution uses `VmManager.vms()` with a five-second snapshot capped at 10,000 VMs, with no
+access to VM manager tables. With events enabled, the five-second firewall poll excludes workspace VMs whose
+hub-owned `vm_connection.capabilities` includes `events.v1`. Registry reads are capped at 10,000 connections. The registry stores announced capabilities, so
+coordinate the API and hub flags; capabilities alone do not prove that the hub negotiated event delivery.
+Failure to read or map the handoff metadata aborts that polling pass rather than answering through both paths.
+
+Firewall events call the same opt-in check, parser and `FirewallService` path as the file poll. The API posts
+`{"type":"firewall.result","payload":{"requestId":"…","text":"…"}}` to the hub's
+`/internal/vms/{vmId}/messages` route. It reuses the existing harness hub transport, `AgentHubProperties` and the rotating service-account token
+reader used by tunnel requests, sent as `X-Agent-Hub-Token`. Only `202` completes delivery; `404`
+(disconnected), `409` (capability unavailable), transport failures and other refusals retain the event for retry.
+The hub does not queue this reply.
+
+File changes emit `files.changed` on `GET /workspaces/events`, with SSE id equal to the event id and JSON data
+`{"id":"<workspace UUID>","area":"tasks|instructions|services|variables"}`. Completion transactionally
+notifies `workspace_files_changed`, so every API replica publishes to its own subscribers, restricted to workspace
+members. Duplicate refreshes are harmless; disconnected browsers must reload on reconnect. Tasks/Instructions
+clients can use the area to reload their data; the current web hooks still require that listener. Service status
+events are logged at debug and marked processed, without logging file contents or request text.
+
+| Micrometer name | Type | Tags | Meaning |
+|---|---|---|---|
+| `control.plane.events.processed` | Counter | `type=event.firewall.request`, `event.files.changed`, `event.services.status` (unknown internal types map to `other`); `outcome=ok|retry|failed` | Successful completion, retryable attempt, or fifth failure. |
+| `control.plane.events.lag` | Timer | None | Receipt-to-successful-completion duration; retries remain included in the eventual lag. |
+
 ## Running locally
 
 The API needs PostgreSQL; `WORKSPACED_DB_HOST`, `_PORT`, `_NAME` and `_USERNAME` default to `localhost`, `5432`,

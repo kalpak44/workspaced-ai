@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -13,6 +14,67 @@ import tools.jackson.databind.node.ObjectNode;
 
 class EnvelopeCodecTest {
   private final EnvelopeCodec codec = new EnvelopeCodec();
+
+  @Test
+  void eventPayloadsEnforceTypesGrammarsUtf8BoundsAndUnsolicitedCorrelation() {
+    String id = "01KBDYKGM00000000000000001";
+    for (var entry :
+        Map.of(
+                "event.firewall.request", Map.of("requestId", id, "text", "é".repeat(512)),
+                "event.files.changed", Map.of("area", "tasks"),
+                "event.services.status",
+                    Map.of("name", "web_01", "state", "running", "since", "2026-12-01T09:00:00Z"),
+                "firewall.result", Map.of("requestId", id, "text", "é".repeat(32768)))
+            .entrySet()) {
+      codec.encode(entry.getKey(), null, entry.getValue(), Instant.now());
+      assertThatThrownBy(() -> codec.encode(entry.getKey(), id, entry.getValue(), Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (var payload :
+        List.of(
+            Map.of("requestId", "invalid", "text", "ok"),
+            Map.of("requestId", id, "text", "é".repeat(513)),
+            Map.of("requestId", id, "text", 42),
+            Map.of("text", "ok"))) {
+      assertThatThrownBy(() -> codec.encode("event.firewall.request", null, payload, Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (var payload : List.of(Map.of(), Map.of("area", 1), Map.of("area", "secrets"))) {
+      assertThatThrownBy(() -> codec.encode("event.files.changed", null, payload, Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (String name : List.of("", "../web", "a".repeat(64), "web.sh")) {
+      assertThatThrownBy(
+              () ->
+                  codec.encode(
+                      "event.services.status",
+                      null,
+                      Map.of("name", name, "state", "running", "since", "2026-12-01T09:00:00Z"),
+                      Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (var payload :
+        List.of(
+            Map.of("name", "web", "state", "ready", "since", "2026-12-01T09:00:00Z"),
+            Map.of("name", "web", "state", "running", "since", "2026-12-01T09:00:00+00:00"),
+            Map.of("name", "web", "state", "running"))) {
+      assertThatThrownBy(() -> codec.encode("event.services.status", null, payload, Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    assertThatThrownBy(
+            () ->
+                codec.encode(
+                    "firewall.result",
+                    null,
+                    Map.of("requestId", id, "text", "é".repeat(32769)),
+                    Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+    assertThatThrownBy(
+            () ->
+                codec.encode(
+                    "event.firewall.request", null, Map.of("requestId", id), Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+  }
 
   @Test
   void sharedValidAndInvalidEnvelopes() {

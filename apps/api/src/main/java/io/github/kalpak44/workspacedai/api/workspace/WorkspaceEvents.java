@@ -77,6 +77,21 @@ public class WorkspaceEvents {
     events.publishEvent(new WorkspaceAccessEnded(id, userId));
   }
 
+  /** A file refresh carries metadata only, and the durable id lets clients ignore a replay. */
+  public void publishFilesChanged(UUID id, String area, String eventId) {
+    service
+        .membersOf(id)
+        .forEach(
+            user ->
+                sendTo(
+                    user,
+                    () ->
+                        SseEmitter.event()
+                            .id(eventId)
+                            .name("files.changed")
+                            .data(Map.of("id", id, "area", area))));
+  }
+
   /** A comment line every half minute, so a proxy never sees the stream as idle. */
   @Scheduled(fixedRate = 30, timeUnit = TimeUnit.SECONDS)
   void heartbeat() {

@@ -36,6 +36,7 @@ type Supervisor struct {
 	updateStatus update.Status
 	EnvFile      string
 	StateDir     string
+	HomeRoot     string
 	HTTP         *http.Client
 	UserAgent    string
 	Log          *slog.Logger
@@ -114,7 +115,7 @@ func (s *Supervisor) startControl(ctx context.Context, c *Client, log *slog.Logg
 		return nil, done
 	}
 	client, err := control.New(control.Config{BaseURL: c.BaseURL, Sign: c.SignHeaders, UserAgent: s.UserAgent,
-		Version: s.Version, Log: log, HTTP: s.HTTP})
+		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot})
 	if err != nil {
 		log.Error("control not started", "error", err.Error())
 		close(done)

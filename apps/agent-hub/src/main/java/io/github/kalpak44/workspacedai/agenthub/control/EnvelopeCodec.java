@@ -15,9 +15,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Strict UTF-8/JSON envelopes, with validation for the control.v1 catalogue. */
+/** Strict UTF-8/JSON envelopes, with validation for the negotiated catalogue. */
 @Component
 public final class EnvelopeCodec {
+  public static final Set<String> EVENT_TYPES =
+      Set.of("event.firewall.request", "event.files.changed", "event.services.status");
   public static final Set<String> TYPES =
       Set.of(
           "hello",
@@ -49,7 +51,9 @@ public final class EnvelopeCodec {
 
   public record Envelope(String id, String type, String re, JsonNode payload) {}
 
-  public Envelope decode(byte[] bytes) {
+  public record Message(String type, JsonNode payload) {}
+
+  private JsonNode read(byte[] bytes) {
     JsonNode root;
     try {
       var text =
@@ -64,6 +68,21 @@ public final class EnvelopeCodec {
     } catch (Exception _) {
       throw failure(1007, "invalid_payload", null, true);
     }
+    return root;
+  }
+
+  public Message message(byte[] bytes) {
+    var root = read(bytes);
+    if (root == null
+        || !root.isObject()
+        || !root.path("type").asText("").equals("firewall.result")
+        || !root.path("payload").isObject()) throw failure(0, "invalid_payload", null, false);
+    validate(new Envelope(null, "firewall.result", null, root.path("payload")));
+    return new Message("firewall.result", root.path("payload"));
+  }
+
+  public Envelope decode(byte[] bytes) {
+    var root = read(bytes);
     if (root == null || !root.isObject() || !ulid(root.path("id")))
       throw failure(1007, "invalid_payload", null, true);
     String id = root.path("id").asText();
@@ -116,6 +135,20 @@ public final class EnvelopeCodec {
                   && (p.path("firewall").isNull() || rules(p.path("firewall")));
           case "reconnect" -> e.re() == null && integer(p.path("afterMs"), 0, 60000);
           case "ack" -> e.re() != null;
+          case "event.firewall.request" ->
+              e.re() == null && ulid(p.path("requestId")) && boundedText(p.path("text"), 1024);
+          case "event.files.changed" ->
+              e.re() == null
+                  && Set.of("tasks", "instructions", "services", "variables")
+                      .contains(p.path("area").asText(""));
+          case "event.services.status" ->
+              e.re() == null
+                  && text(p.path("name"))
+                  && p.path("name").asText().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
+                  && Set.of("running", "exited", "stopped").contains(p.path("state").asText(""))
+                  && utc(p.path("since"));
+          case "firewall.result" ->
+              e.re() == null && ulid(p.path("requestId")) && boundedText(p.path("text"), 65536);
           case "error" ->
               e.re() != null
                   && text(p.path("code"))
@@ -233,6 +266,10 @@ public final class EnvelopeCodec {
 
   private static boolean text(JsonNode n) {
     return n.isString();
+  }
+
+  private static boolean boundedText(JsonNode n, int bytes) {
+    return text(n) && n.asText().getBytes(StandardCharsets.UTF_8).length <= bytes;
   }
 
   private static boolean strings(JsonNode n) {

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +68,11 @@ public class ConnectionStore {
   public boolean current(Owner owner, Identity identity) {
     return connections.isCurrent(
         owner.vmId(), owner.pod(), owner.connectedAt(), identity.publicKey());
+  }
+
+  @Transactional(readOnly = true)
+  public Optional<Owner> owner(UUID vmId) {
+    return connections.findById(vmId).map(c -> new Owner(vmId, c.getPod(), c.getConnectedAt()));
   }
 
   /** One snapshot per pod, rather than a query per idle connection on every sweep. */

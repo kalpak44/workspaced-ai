@@ -3,6 +3,7 @@ package io.github.kalpak44.workspacedai.api.firewall;
 import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
 import io.github.kalpak44.workspacedai.api.compute.FirewallRule;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.ReadyWorkspaces;
@@ -42,6 +43,7 @@ public class FirewallRequests {
   private final WorkspaceRuntime runtime;
   private final Harness harness;
   private final FirewallService service;
+  private final VmWorkspaces vmWorkspaces;
 
   private final JobMetrics metrics;
   private final WorkspaceJobExecutor executor;
@@ -53,7 +55,9 @@ public class FirewallRequests {
       Harness harness,
       FirewallService service,
       JobMetrics metrics,
-      WorkspaceJobExecutor executor) {
+      WorkspaceJobExecutor executor,
+      VmWorkspaces vmWorkspaces) {
+    this.vmWorkspaces = vmWorkspaces;
     this.executor = executor;
     this.metrics = metrics;
     this.workspaces = workspaces;
@@ -72,7 +76,7 @@ public class FirewallRequests {
   public void run() {
     try (var pass = metrics.start("FirewallRequests")) {
       executor.forEach(
-          readyWorkspaces.filter(workspaces.findFirewallAgentAllowedIds()),
+          vmWorkspaces.polled(readyWorkspaces.filter(workspaces.findFirewallAgentAllowedIds())),
           workspaceId -> {
             pass.visit();
             try {
@@ -97,18 +101,26 @@ public class FirewallRequests {
     if (request == null) {
       return;
     }
+    harness.answerFirewallRequest(endpoint, carryOut(workspaceId, request));
+  }
+
+  /** Shared decision and answer for both the file poll and durable events. */
+  public String carryOut(UUID workspaceId, String request) {
+    var allowed =
+        workspaces.findById(workspaceId).map(w -> w.isFirewallAgentAllowed()).orElse(false);
+    if (!allowed) return "error: the agent is not allowed to change this workspace firewall";
     String result;
     try {
-      result = describe(carryOut(workspaceId, request));
+      result = describe(apply(workspaceId, request.strip()));
     } catch (ResponseStatusException e) {
       result = "error: " + e.getReason();
     } catch (IllegalArgumentException e) {
       result = "error: " + e.getMessage();
     }
-    harness.answerFirewallRequest(endpoint, result);
+    return result;
   }
 
-  private WorkspaceFirewall carryOut(UUID workspaceId, String request) {
+  private WorkspaceFirewall apply(UUID workspaceId, String request) {
     if (request.equals("list")) {
       return service.get(workspaceId);
     }

@@ -2,6 +2,7 @@ package io.github.kalpak44.workspacedai.api.harness;
 
 import static io.github.kalpak44.workspacedai.api.util.UrlPaths.withoutTrailingSlashes;
 
+import io.github.kalpak44.workspacedai.api.runtime.AgentHubClient;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceTerminal;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -18,7 +19,6 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,7 +44,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Talks only to the OpenCode V2 HTTP API. */
+/** Talks to OpenCode V2 through the hub, and sends internal hub control messages. */
 @Component
 public class OpenCodeHarness implements Harness {
   static final String DELETE_VALUE = "DELETE";
@@ -1152,16 +1152,42 @@ public class OpenCodeHarness implements Harness {
     return request;
   }
 
+  /**
+   * Uses the existing hub transport and rotated credential, without harness basic authentication.
+   */
+  @Override
+  public void sendHubMessage(URI target, Path tokenFile, Object message) {
+    var token =
+        AgentHubClient.callerToken(tokenFile)
+            .orElseThrow(
+                () -> new HarnessUnavailableException("agent hub caller token is unavailable"));
+    var body = json.writeValueAsBytes(message);
+    if (body.length > 524_288)
+      throw new HarnessUnavailableException("agent hub message exceeds its limit");
+    var request =
+        HttpRequest.newBuilder(target)
+            .timeout(REQUEST_TIMEOUT)
+            .header(CALLER_TOKEN, token)
+            .header(CONTENT_TYPE, "application/json")
+            .POST(BodyPublishers.ofByteArray(body))
+            .build();
+    try {
+      var response = http.send(request, BodyHandlers.discarding());
+      if (response.statusCode() != 202) {
+        throw new HarnessUnavailableException(
+            "agent hub message answered " + response.statusCode());
+      }
+    } catch (IOException e) {
+      throw new HarnessUnavailableException("agent hub message is unavailable", e);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new HarnessUnavailableException("interrupted sending agent hub message", e);
+    }
+  }
+
   // Absent outside a cluster, where the hub refuses the call and says so.
   static Optional<String> callerToken(HarnessEndpoint endpoint) {
-    if (endpoint.callerToken() == null) {
-      return Optional.empty();
-    }
-    try {
-      return Optional.of(Files.readString(endpoint.callerToken()).strip());
-    } catch (IOException _) {
-      return Optional.empty();
-    }
+    return AgentHubClient.callerToken(endpoint.callerToken());
   }
 
   private HttpResponse<String> send(HttpRequest.Builder request) {

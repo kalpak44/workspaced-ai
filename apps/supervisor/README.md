@@ -16,7 +16,7 @@ signed with an Ed25519 key that never leaves the
 VM; the environment's values are never logged.
 
 After the first ready report, the supervisor also opens one signed WebSocket to
-`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1` with its version and boot id,
+`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1` and `events.v1` with its version and boot id,
 pings every 25 s (10 s pong timeout), and reconnects with 1 s to 60 s exponential backoff and
 jitter. A hub `reconnect` hint adds its minimum delay; replacement connections reconnect normally.
 When `welcome.features` includes `control.v1`, it reports immediately and then at the negotiated
@@ -27,6 +27,35 @@ result missing after 10 s also falls back to one POST for that interval; reports
 Set `SUPERVISOR_CONTROL=off` in the supervisor process environment and restart it to disable all
 control connection dialing. It is enabled by default. Tunnel workers and `/agent/harness` keep
 their existing roles.
+
+When `welcome.features` also includes `events.v1`, the supervisor watches the fixed file
+interface under `/home/workspace/.config/workspaced` (`SUPERVISOR_HOME_ROOT` overrides the
+home). Linux uses inotify; a lost watch or exhausted watch limit triggers a 60 s rescan and
+reattachment. Other operating systems use polling. Changes settle for 1 s before admission.
+Task files (`tasks/*.md`, at most 64 KiB), instructions (`instructions/*.md`), services
+(`services/*.sh`) and `.env` produce `event.files.changed` refresh hints without file contents.
+This phase does not schedule tasks or announce `tasks.v1`.
+
+A new or changed `firewall/request` (at most 1 KiB of UTF-8 text) produces
+`event.firewall.request`. `firewall/request.id` stores the file fingerprint, stable request
+ULID and original envelope so reconnects and restarts reuse the request identity. A matching
+`firewall.result` atomically writes `firewall/result`, mode 0644, uid/gid 1000, before ack.
+A completion receipt in `firewall/result.id` makes duplicate results harmless after the tool
+consumes the result. Stale results are refused. Linux file operations pin every directory and
+use `lstat` plus `O_NOFOLLOW`; symlinks, nonregular files and oversized inputs are refused
+with sanitized logs. The harness tools retain their existing request/result interface.
+
+Events are persisted before sending in `${SUPERVISOR_STATE_DIR}/outbox` (default
+`/var/lib/workspaced/outbox`), with root-only directories and 0600 files. The queue holds at
+most 1,000 encoded envelopes or 1 MiB, deleting an event only after correlated ack or explicit
+capacity eviction of a replaceable event. On overflow, the oldest file refresh goes first,
+then service/profile status; admitted task and firewall events are retained and further
+admission fails visibly when no replaceable event remains. Reconnects replay identical
+envelopes. Missing acks retry after 10 s with exponential 1–60 s jittered backoff;
+`rate_limited.retryAfterMs` is a minimum delay and remains in effect across reconnects.
+Terminal refusals remain on disk and are logged without content, with retries suppressed
+for that connection. Without negotiated `events.v1`, no watcher, outbox or firewall-result
+writes start, and backend polling continues.
 
 The release is selected by VM manager's `WORKSPACED_HARNESS_IMAGE`, keeping it coordinated with the
 deployed API. A pinned release moves forward when that deployment updates the reference; `:latest`

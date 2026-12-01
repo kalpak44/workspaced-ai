@@ -87,6 +87,33 @@ class ControlRoutesTest {
   }
 
   @Test
+  void eventsFlagDefaultsOffEvenWhenAnnounced() throws Exception {
+    var vm = UUID.randomUUID();
+    enroll(vm);
+    try (var client = connect(vm)) {
+      client.send(
+          codec.encode(
+              "hello",
+              null,
+              Map.of(
+                  "supervisorVersion",
+                  "test",
+                  "capabilities",
+                  List.of("control.v1", "events.v1"),
+                  "observedRevision",
+                  0,
+                  "bootId",
+                  UUID.randomUUID().toString()),
+              NOW));
+      assertThat(client.envelope().path("payload").path("features"))
+          .isEqualTo(ProtocolVectors.JSON.readTree("[\"control.v1\"]"));
+      client.send(codec.encode("event.files.changed", null, Map.of("area", "tasks"), NOW));
+      assertThat(client.envelope().path("payload").path("code").asText())
+          .isEqualTo("capability_required");
+    }
+  }
+
+  @Test
   void exactGoldenHandshakeHelloAndHeartbeatReachTheRealHubAndDatabase() throws Exception {
     var vm = UUID.fromString(HANDSHAKE.path("vmId").asText());
     enroll(vm);
