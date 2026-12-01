@@ -176,7 +176,7 @@ are serialized by a 15-minute database lease; transactions end before network ca
 a crash without overwriting newer local values. Completion, deferral and mismatch alerts identify only the VM and
 a sanitized reason; they never log values or envelopes. Fix a mismatch before retrying migration.
 
-Deploy API migration `V90__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before the new hub and VM manager. Selection also requires
+Deploy API migration `V99__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before the new hub and VM manager. Selection also requires
 negotiated `state.v1` support on both sides. Keep all backend feature flags consistent during rollout.
 
 `PUT /api/v1/vms/{id}/environment/{name}` with `{"value": "…"}` sets one variable of the harness environment, and

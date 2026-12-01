@@ -463,13 +463,13 @@ fails the operation rather than falling back to central storage. A stopped/disco
 no secret value is queued centrally. An uncertain connected write returns a retryable failure. The API updates
 its existing names table and `restartRequired` only after acknowledgement, using a short database lease to fence
 concurrent writes and leaving transactions closed during VM delivery. This API lease stays in the API's own
-`workspace_secret_operation` table (`V90`); VM migration leases remain inside the VM manager. Listing still works
+`workspace_secret_operation` table (`V99`); VM migration leases remain inside the VM manager. Listing still works
 while stopped.
 A harness reads its environment once, when it starts, so a running workspace sees a change only after it restarts.
 
 The API stops generating `OPENCODE_PASSWORD` for a workspace whose VM has negotiated `secrets.v1`; legacy VMs
 retain password generation. The supervisor adopts its existing password before migration and supplies the local
-copy thereafter. Deploy `V90__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before enabling the feature in the API, hub and VM manager.
+copy thereafter. Deploy `V99__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before enabling the feature in the API, hub and VM manager.
 `secrets.v1` requires Phase 5 `state.v1` support; keep the flag off until that integration is installed.
 
 ## Workspace time zone

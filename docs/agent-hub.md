@@ -392,6 +392,6 @@ For secrets, `200` means a correlated durable VM acknowledgement (or the `secret
 never enter the event inbox. Pending replies are limited to 16 per connection and expire after five seconds;
 peer forwarding has a seven-second timeout. Secret values, request bodies and remote error text are never logged.
 
-Deploy API migration `V90__workspace_secret_operation.sql` and VM manager migration
+Deploy API migration `V99__workspace_secret_operation.sql` and VM manager migration
 `V3__vm_secret_state.sql` before the new services, and keep feature flags consistent across backend services. Provider credentials
 remain under D4, so the signed `/agent/harness` route can still require Vault after user-secret migration.
