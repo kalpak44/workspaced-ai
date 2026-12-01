@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
@@ -114,7 +115,11 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
         connections,
         values ->
             values.values().stream()
-                .mapToInt(c -> c.streams == null ? 0 : c.streams.active())
+                .mapToInt(
+                    c -> {
+                      var streams = c.streams.get();
+                      return streams == null ? 0 : streams.active();
+                    })
                 .sum());
     meters.counter("agent.hub.control.connects", "outcome", "accepted");
     meters.counter("agent.hub.control.connects", "outcome", "refused");
@@ -237,8 +242,11 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
         c.partial.reset();
         if (frame.type() != 0) {
           if (!c.negotiated) c.close(1008);
-          else if (c.streams != null) c.streams.receive(frame);
-          else c.rejectStream(frame.stream());
+          else {
+            var streams = c.streams.get();
+            if (streams != null) streams.receive(frame);
+            else c.rejectStream(frame.stream());
+          }
           return;
         }
         var envelope = codec.decode(frame.payload());
@@ -327,14 +335,14 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
                     : null;
             c.state = desired != null && desired.isObject();
             if (c.control && streamsEnabled && capabilities.contains("streams.v1")) {
-              c.streams = new StreamConnection(json, meters, streamProperties, c::sendFrame);
+              c.streams.set(new StreamConnection(json, meters, streamProperties, c::sendFrame));
             }
             var selected = new ArrayList<String>();
             if (c.control) selected.add("control.v1");
             if (c.events) selected.add("events.v1");
             if (c.tasks) selected.add("tasks.v1");
             if (c.state) selected.add("state.v1");
-            if (c.streams != null) selected.add("streams.v1");
+            if (c.streams.get() != null) selected.add("streams.v1");
             if (c.harnessEvents) selected.add("harness-events.v1");
             if (!store.hello(
                 c.owner, envelope.payload().path("supervisorVersion").asText(), selected)) {
@@ -402,7 +410,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   /** A negotiated local connection; stream calls never authenticate or touch last-seen again. */
   public StreamConnection streams(UUID vmId) {
     var connection = connections.get(vmId);
-    return running && connection != null && connection.negotiated ? connection.streams : null;
+    return running && connection != null && connection.negotiated ? connection.streams.get() : null;
   }
 
   public boolean localPod(String ownerPod) {
@@ -442,7 +450,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
     if (session.getAttributes().get(CONNECTION) instanceof Connection c) {
       connections.remove(c.identity.vmId(), c);
-      if (c.streams != null) c.streams.disconnected();
+      var streams = c.streams.get();
+      if (streams != null) streams.disconnected();
       try {
         store.remove(c.owner);
       } finally {
@@ -582,7 +591,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     boolean events;
     boolean tasks;
     boolean state;
-    volatile StreamConnection streams;
+    final AtomicReference<StreamConnection> streams = new AtomicReference<>();
     boolean harnessEvents;
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
@@ -595,6 +604,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       if (!session.isOpen()) return false;
       try {
         var encoded = codec.encode(type, re, payload, clock.instant());
+        var streams = this.streams.get();
         if (streams == null) session.sendMessage(new BinaryMessage(encoded));
         else streams.control(FrameCodec.decode(encoded));
         count("out", type);
@@ -644,6 +654,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     }
 
     void close(int code) {
+      var streams = this.streams.get();
       if (streams != null) streams.disconnected();
       try {
         session.close(new CloseStatus(code));
