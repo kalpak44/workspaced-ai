@@ -58,6 +58,31 @@ class TunnelRoutesTest {
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
+  void exposesPrometheusAtTheActuatorEndpointOnly() throws Exception {
+    var response =
+        http.send(
+            HttpRequest.newBuilder(
+                    URI.create("http://localhost:" + port + "/api/v1/actuator/prometheus"))
+                .build(),
+            BodyHandlers.ofString());
+    assertThat(response.statusCode()).isEqualTo(200);
+    assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+        .startsWith("text/plain");
+    assertThat(response.body())
+        .contains(
+            "# TYPE agent_hub_nonce_claims_total counter",
+            "# TYPE agent_hub_touch_writes_total counter");
+    assertThat(
+            http.send(
+                    HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port + "/api/v1/actuator/metrics"))
+                        .build(),
+                    BodyHandlers.ofString())
+                .statusCode())
+        .isEqualTo(404);
+  }
+
+  @Test
   void acceptsASignedWorkerAndCountsItAsSeen() throws Exception {
     var vm = UUID.randomUUID();
     var agent = enrolled(vm);

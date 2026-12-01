@@ -25,6 +25,7 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -63,50 +64,84 @@ def show_time(when: datetime, now: datetime) -> str:
     return f"{text} ({gap})"
 
 
-def field_matches(spec: str, value: int, low: int) -> bool:
-    for part in spec.split(","):
-        span, _, step = part.partition("/")
-        if span == "*":
-            first, last = low, 10_000
-        elif "-" in span:
-            first, last = (int(x) for x in span.split("-"))
-        else:
-            first = last = int(span)
-            if step:
-                last = 10_000
-        if first <= value <= last and (value - first) % int(step or 1) == 0:
-            return True
-    return False
+MACROS = {
+    "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *",
+    "@weekly": "0 0 * * 0", "@daily": "0 0 * * *", "@midnight": "0 0 * * *",
+    "@hourly": "0 * * * *",
+}
+MONTHS = dict(zip("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(), range(1, 13)))
+WEEKDAYS = dict(zip("SUN MON TUE WED THU FRI SAT".split(), range(7)))
+
+
+@lru_cache(maxsize=256)
+def cron_fields(expr: str):
+    text = MACROS.get(expr.lower(), expr).upper()
+    fields = text.split()
+    if len(fields) != 5:
+        raise ValueError("a cron has five fields")
+    values = []
+    for spec, low, high, names in zip(fields, (0, 0, 1, 1, 0), (59, 23, 31, 12, 7),
+                                       ({}, {}, {}, MONTHS, WEEKDAYS)):
+        expanded = set()
+        for part in spec.split(","):
+            match = re.fullmatch(r"(\*|[A-Z]{3}|[0-9]+)(?:-([A-Z]{3}|[0-9]+))?(?:/([0-9]+))?", part)
+            if not match:
+                raise ValueError("invalid field")
+            first, last, step = match.groups()
+            step = int(step or 1)
+            if step < 1:
+                raise ValueError("step must be positive")
+            if first == "*":
+                if last is not None:
+                    raise ValueError("invalid range")
+                # Sunday's alternate spelling must not extend the wildcard's weekly period.
+                first, last = low, 6 if high == 7 else high
+            else:
+                first = names[first] if first in names else int(first)
+                if last is not None:
+                    last = names[last] if last in names else int(last)
+                else:
+                    last = high if "/" in part else first
+            if not low <= first <= last <= high:
+                raise ValueError("field outside range")
+            expanded.update(range(first, last + 1, step))
+        if high == 7 and 7 in expanded:
+            expanded.remove(7)
+            expanded.add(0)
+        values.append(expanded)
+    return fields, values
 
 
 def next_run(cron: str, tz: ZoneInfo, after: datetime) -> datetime | None:
-    """The first minute after `after` that the cron matches on its clock, within a year."""
-    minute, hour, dom, month, dow = cron.split()
-    t = after.astimezone(tz).replace(second=0, microsecond=0) + timedelta(minutes=1)
-    end = t + timedelta(days=366)
-    while t < end:
-        if not (
-            field_matches(month, t.month, 1)
-            and field_matches(dom, t.day, 1)
-            and field_matches(dow, t.isoweekday() % 7, 0)
-        ):
-            t = (t + timedelta(days=1)).replace(hour=0, minute=0)
-            continue
-        if field_matches(hour, t.hour, 0) and field_matches(minute, t.minute, 0):
-            return t
-        t += timedelta(minutes=1)
+    """The next real minute; gaps skip a day and repeated wall-clock minutes run once."""
+    fields, (minutes, hours, dom, months, dow) = cron_fields(cron)
+    after_utc = after.astimezone(UTC)
+    day = after.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+    # A non-leap century can leave leap-day schedules dormant across two leap cycles.
+    end = day + timedelta(days=8 * 366)
+    while day < end:
+        monthday, weekday = day.day in dom, day.isoweekday() % 7 in dow
+        days_match = (monthday and weekday if fields[2].startswith("*") or fields[4].startswith("*")
+                      else monthday or weekday)
+        if day.month in months and days_match:
+            for hour in sorted(hours):
+                for minute in sorted(minutes):
+                    candidate = day.replace(hour=hour, minute=minute, fold=0)
+                    instant = candidate.astimezone(UTC)
+                    # Round-tripping refuses imaginary times in a spring-forward gap.
+                    if instant > after_utc and instant.astimezone(tz) == candidate:
+                        return candidate
+        day += timedelta(days=1)
     return None
 
 
 def check_cron(expr: str) -> str:
-    fields = expr.split()
-    if len(fields) != 5:
-        raise SystemExit(f"task: a cron has 5 fields, got {len(fields)}: {expr!r}")
+    text = " ".join(expr.split())
     try:
-        next_run(" ".join(fields), UTC, datetime.now(UTC))
-    except ValueError:
-        raise SystemExit(f"task: can't read cron {expr!r}; use numbers, *, ranges, lists and /steps") from None
-    return " ".join(fields)
+        cron_fields(text)
+    except (ValueError, KeyError):
+        raise SystemExit(f"task: can't read cron {expr!r}; use five fields, ranges, lists and /steps") from None
+    return text
 
 
 def every_to_cron(expr: str) -> str:
@@ -204,7 +239,7 @@ def cmd_add(args) -> int:
         raise SystemExit('task: a task needs a prompt (--prompt "…" or --prompt - for stdin)')
     first = next_run(cron, tz, now)
     if first is None:
-        raise SystemExit(f"task: cron '{cron}' never fires within a year")
+        raise SystemExit(f"task: cron '{cron}' never fires within eight years")
     fields = cron.split()
     if once is None and fields[2] != "*" and fields[3] != "*" and first - now > timedelta(days=300):
         raise SystemExit(

@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.agenthub.tunnel;
 
 import io.github.kalpak44.workspacedai.agenthub.AgentHubProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.HashMap;
@@ -25,10 +26,12 @@ public class WorkerRegistry {
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition added = lock.newCondition();
   private final Map<UUID, WorkerRegistryPool> pools = new HashMap<>();
+  private final MeterRegistry meters;
   private final Duration wait;
   private final int maxWorkers;
 
-  public WorkerRegistry(AgentHubProperties properties) {
+  public WorkerRegistry(AgentHubProperties properties, MeterRegistry meters) {
+    this.meters = meters;
     this.wait = properties.workerWait();
     this.maxWorkers = properties.maxWorkers();
   }
@@ -109,11 +112,19 @@ public class WorkerRegistry {
       }
       try {
         worker.start(listener, head);
+        exchange(head, "sent");
         return Optional.of(worker);
       } catch (IOException _) {
+        exchange(head, "send_failed");
         worker.close(CloseStatus.SERVER_ERROR);
       }
     }
+  }
+
+  private void exchange(JsonNode head, String outcome) {
+    // Only the owning pod counts a dispatch; peer forwarding would count it twice.
+    var kind = "ws".equals(head.path("type").asString()) ? "ws" : "http";
+    meters.counter("agent.hub.tunnel.exchanges", "kind", kind, "outcome", outcome).increment();
   }
 
   // The most recent first: the longer a socket has sat idle, the likelier it is to be dead.

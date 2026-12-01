@@ -26,6 +26,8 @@ class AgentServiceTest {
   static final String HARNESS_ROUTE = "/api/v1/agent/harness";
   static final byte[] HARNESS = "{\"image\":\"h\",\"environment\":{}}".getBytes();
 
+  final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+      new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
   final MutableClock clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
   final InMemoryAgentStore store = new InMemoryAgentStore();
   final List<String> reports = new CopyOnWriteArrayList<>();
@@ -74,7 +76,7 @@ class AgentServiceTest {
           Duration.ofSeconds(10),
           64);
   final AgentService service =
-      new AgentService(store, vmManager, properties, clock, JsonMapper.builder().build());
+      new AgentService(store, vmManager, properties, clock, JsonMapper.builder().build(), meters);
   final TestAgent agent = new TestAgent();
   final UUID vm = UUID.randomUUID();
 
@@ -102,11 +104,21 @@ class AgentServiceTest {
   }
 
   @Test
+  void metersSuccessfulNonceClaimsAndTouchesWithoutCountingReplayWrites() {
+    var request = signed(READY, now());
+    service.ready(request);
+    assertThatThrownBy(() -> service.ready(request)).isInstanceOf(SignatureRefusedException.class);
+    assertThat(meters.get("agent.hub.nonce.claims").counter().count()).isEqualTo(1);
+    assertThat(meters.get("agent.hub.touch.writes").counter().count()).isEqualTo(1);
+    assertThat(meters.getMeters()).allSatisfy(m -> assertThat(m.getId().getTags()).isEmpty());
+  }
+
+  @Test
   void refusesAReplayAcrossServiceInstancesButAllowsFreshRequestsInTheSameSecond() {
     var request = signed(HARNESS_ROUTE, now());
     assertThat(service.harness(request)).isEqualTo(HARNESS);
     var otherHub =
-        new AgentService(store, vmManager, properties, clock, JsonMapper.builder().build());
+        new AgentService(store, vmManager, properties, clock, JsonMapper.builder().build(), meters);
     assertThatThrownBy(() -> otherHub.harness(request))
         .isInstanceOf(SignatureRefusedException.class)
         .hasMessageContaining("already been used");
@@ -159,7 +171,8 @@ class AgentServiceTest {
         };
     slowStore.keys.put(vm, agent.rawPublicKey());
     var slowHub =
-        new AgentService(slowStore, vmManager, properties, clock, JsonMapper.builder().build());
+        new AgentService(
+            slowStore, vmManager, properties, clock, JsonMapper.builder().build(), meters);
     var request = signed(READY, now());
     assertThatThrownBy(() -> slowHub.ready(request))
         .isInstanceOf(SignatureRefusedException.class)

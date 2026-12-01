@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
+import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.provider.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
@@ -40,6 +41,8 @@ public class ProviderBindings {
   static final String SUPERSEDED_RUNTIME = "SUPERSEDED_RUNTIME";
   static final String CHATGPT_PROFILE = "openai-chatgpt";
 
+  private final JobMetrics metrics;
+
   public ProviderBindings(
       WorkspaceRepository workspaces,
       Harness harness,
@@ -51,7 +54,9 @@ public class ProviderBindings {
       TransactionTemplate tx,
       ClusterLocks locks,
       @Value("${workspaced.ai.openai-api-key-enabled:true}") boolean enabled,
-      @Value("${workspaced.ai.provider-restart-timeout:PT3M}") Duration timeout) {
+      @Value("${workspaced.ai.provider-restart-timeout:PT3M}") Duration timeout,
+      JobMetrics metrics) {
+    this.metrics = metrics;
     this.usage = usage;
     this.harness = harness;
     this.workspaces = workspaces;
@@ -432,12 +437,16 @@ public class ProviderBindings {
 
   @Scheduled(fixedDelayString = "${workspaced.ai.provider-reconcile-ms:10000}")
   public void reconcile() {
-    for (var w : workspaces.findAllByDraftFalse())
-      if (w.getProviderChange().inFlight())
-        try {
-          reconcile(w.getId());
-        } catch (RuntimeException _) {
-          /* One unavailable workspace must not starve others. State stays gated. */
-        }
+    try (var pass = metrics.start("ProviderBindings")) {
+      for (var w : workspaces.findAllByDraftFalse()) {
+        pass.visit();
+        if (w.getProviderChange().inFlight())
+          try {
+            reconcile(w.getId());
+          } catch (RuntimeException _) {
+            /* One unavailable workspace must not starve others. State stays gated. */
+          }
+      }
+    }
   }
 }

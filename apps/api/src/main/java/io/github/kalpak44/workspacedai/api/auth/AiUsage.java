@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.auth;
 
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
+import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.harness.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.*;
@@ -22,13 +23,17 @@ public class AiUsage {
   private final Harness harness;
   private final ClusterLocks locks;
 
+  private final JobMetrics metrics;
+
   public AiUsage(
       AiUsageRepository usage,
       WorkspaceRepository workspaces,
       WorkspaceSessionRepository sessions,
       WorkspaceRuntime runtime,
       Harness harness,
-      ClusterLocks locks) {
+      ClusterLocks locks,
+      JobMetrics metrics) {
+    this.metrics = metrics;
     this.usage = usage;
     this.workspaces = workspaces;
     this.sessions = sessions;
@@ -124,12 +129,15 @@ public class AiUsage {
       lockAtLeastFor = "${workspaced.ai.usage-lock:PT25S}",
       lockAtMostFor = "PT5M")
   public void reconcile() {
-    for (var session : sessions.findAllById(usage.sessionIds())) {
-      try {
-        locks.run("ai-usage-" + session.getId(), () -> collect(session));
-      } catch (RuntimeException _) {
-        LoggerFactory.getLogger(AiUsage.class)
-            .debug("Usage collection deferred for session {}", session.getId());
+    try (var pass = metrics.start("AiUsage")) {
+      for (var session : sessions.findAllById(usage.sessionIds())) {
+        pass.visit();
+        try {
+          locks.run("ai-usage-" + session.getId(), () -> collect(session));
+        } catch (RuntimeException _) {
+          LoggerFactory.getLogger(AiUsage.class)
+              .debug("Usage collection deferred for session {}", session.getId());
+        }
       }
     }
   }

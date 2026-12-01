@@ -131,6 +131,30 @@ Workers live in this pod's memory, which is why it runs as one replica, replaced
 | `WORKSPACED_AGENT_HUB_WORKER_WAIT` | `10s`                                        | how long a call waits for a free worker     |
 | `WORKSPACED_AGENT_HUB_MAX_WORKERS` | `64`                                         | how many workers one VM may hold open       |
 
+## Control plane metrics
+
+Actuator exposes health and Prometheus at `/api/v1/actuator/health` and `/api/v1/actuator/prometheus`.
+The Prometheus registry uses the Spring Boot-managed Micrometer version. The metrics endpoint is for internal
+scraping; the public ingress continues to route only `/api/v1/agent/*`.
+
+| Micrometer name | Type | Tags | Recorded when |
+|---|---|---|---|
+| `agent.hub.tunnel.exchanges` | Counter | `kind=http` or `ws`; `outcome=sent` or `send_failed` | A local worker is handed an exchange head. |
+| `agent.hub.nonce.claims` | Counter | None | A nonce claim succeeds, including when a later action fails. |
+| `agent.hub.touch.writes` | Counter | None | A last-seen store call returns successfully. |
+
+Only the pod dispatching to a local worker counts the exchange, so peer forwarding does not double-count it.
+`sent` means the head was sent, not that the harness returned a successful response; `send_failed` counts a dead
+worker's failed head send, including attempts retried on another worker. Waiting without a worker is not a dispatch.
+The touch counter counts successful store calls; a concurrent revocation can make that call update no row.
+No meter uses a VM, workspace or user identifier as a tag.
+
+Prometheus exposes these counters as `agent_hub_tunnel_exchanges_total`, `agent_hub_nonce_claims_total` and
+`agent_hub_touch_writes_total`. Use `sum by (kind, outcome) (increase(agent_hub_tunnel_exchanges_total[1m]))` for
+exchanges per minute, and `sum(rate(agent_hub_nonce_claims_total[1m]))` or
+`sum(rate(agent_hub_touch_writes_total[1m]))` for writes per second. Dashboard setup and production measurements
+remain operator tasks.
+
 ## Code layout
 
 - `agent` — the domain: `EnrollmentService` (issue, enroll, revoke), `AgentService` (check a signed request, pass the

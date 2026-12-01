@@ -556,6 +556,28 @@ paused one is deleted, and what was charged each of the last 30 days.
 
 The schema is created by Flyway from `apps/api/src/main/resources/db/migration` when the API starts.
 
+## Control plane metrics
+
+`TaskRunner.run`, `FirewallRequests.run`, `AiUsage.reconcile` and the scheduled no-argument
+`ProviderBindings.reconcile` record one timer and one visit summary for each pass, including empty passes and
+passes that fail while selecting records. Locks, queries, scheduling intervals and per-record exception handling
+are unchanged.
+
+| Micrometer name | Type | Tags | Meaning |
+|---|---|---|---|
+| `control.plane.job.duration` | Timer | `job=TaskRunner`, `FirewallRequests`, `AiUsage` or `ProviderBindings` | Whole pass duration, including record selection. |
+| `control.plane.job.visited` | Distribution summary | Same `job` values | Records inspected per pass, including unavailable or failed visits. |
+
+Task and firewall passes count workspaces returned by their existing queries. Usage counts sessions returned for
+tracked dispatches. Provider reconciliation counts every non-draft workspace inspected, including those without a
+switch in flight. Direct calls to per-workspace reconciliation or usage collection do not record a scheduled pass.
+No workspace, session or user identifier is a metric tag.
+
+The API currently exposes only Actuator health and has no Prometheus registry. Meters are recorded in its existing
+Micrometer registry. Scraping requires adding the Boot-managed `micrometer-registry-prometheus` dependency,
+exposing the `prometheus` actuator endpoint and deciding its internal authentication/access policy in
+`SecurityConfiguration`; no API endpoint or security policy is changed here.
+
 ## Running locally
 
 The API needs PostgreSQL; `WORKSPACED_DB_HOST`, `_PORT`, `_NAME` and `_USERNAME` default to `localhost`, `5432`,

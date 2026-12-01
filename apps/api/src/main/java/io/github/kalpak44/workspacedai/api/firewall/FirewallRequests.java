@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.api.firewall;
 
+import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.compute.FirewallRule;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
@@ -39,11 +40,15 @@ public class FirewallRequests {
   private final Harness harness;
   private final FirewallService service;
 
+  private final JobMetrics metrics;
+
   public FirewallRequests(
       WorkspaceRepository workspaces,
       WorkspaceRuntime runtime,
       Harness harness,
-      FirewallService service) {
+      FirewallService service,
+      JobMetrics metrics) {
+    this.metrics = metrics;
     this.workspaces = workspaces;
     this.runtime = runtime;
     this.harness = harness;
@@ -57,11 +62,14 @@ public class FirewallRequests {
       lockAtLeastFor = "${workspaced.firewall.request-lock:PT4S}",
       lockAtMostFor = "PT5M")
   public void run() {
-    for (var workspaceId : workspaces.findFirewallAgentAllowedIds()) {
-      try {
-        answer(workspaceId);
-      } catch (RuntimeException e) {
-        LOG.warn("Could not answer the firewall request of workspace {}", workspaceId, e);
+    try (var pass = metrics.start("FirewallRequests")) {
+      for (var workspaceId : workspaces.findFirewallAgentAllowedIds()) {
+        pass.visit();
+        try {
+          answer(workspaceId);
+        } catch (RuntimeException e) {
+          LOG.warn("Could not answer the firewall request of workspace {}", workspaceId, e);
+        }
       }
     }
   }

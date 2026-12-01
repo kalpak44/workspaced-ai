@@ -391,7 +391,8 @@ class ProviderBindingsTest {
             tx,
             locks,
             true,
-            Duration.ofMinutes(3));
+            Duration.ofMinutes(3),
+            new JobMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
     recovered.reconcile(workspace);
     assertThat(row().getAiConnectorId()).isEqualTo(target);
     assertThat(row().isSecretsPendingRestart()).isTrue();

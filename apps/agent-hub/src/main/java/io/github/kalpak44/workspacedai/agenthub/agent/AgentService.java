@@ -4,6 +4,8 @@ import io.github.kalpak44.workspacedai.agenthub.AgentHubProperties;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.Heartbeat;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmManagerClient;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmMemory;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -20,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class AgentService {
 
+  private final Counter nonceClaims;
+  private final Counter touches;
   private final AgentStore store;
   private final VmManagerClient vmManager;
   private final AgentHubProperties properties;
@@ -31,7 +35,10 @@ public class AgentService {
       VmManagerClient vmManager,
       AgentHubProperties properties,
       Clock clock,
-      JsonMapper json) {
+      JsonMapper json,
+      MeterRegistry registry) {
+    this.nonceClaims = registry.counter("agent.hub.nonce.claims");
+    this.touches = registry.counter("agent.hub.touch.writes");
     this.store = store;
     this.vmManager = vmManager;
     this.properties = properties;
@@ -47,6 +54,7 @@ public class AgentService {
   public void ready(SignedRequest request) {
     var vmId = authenticate(request);
     store.touch(vmId, clock.instant());
+    touches.increment();
     Long revision = null;
     try {
       var node = json.readTree(request.body()).path("revision");
@@ -68,6 +76,7 @@ public class AgentService {
   public Heartbeat heartbeat(SignedRequest request) {
     var vmId = authenticate(request);
     store.touch(vmId, clock.instant());
+    touches.increment();
     JsonNode supervisor = null;
     JsonNode firewallReport = null;
     try {
@@ -112,6 +121,7 @@ public class AgentService {
   public byte[] harness(SignedRequest request) {
     var vmId = authenticate(request);
     store.touch(vmId, clock.instant());
+    touches.increment();
     return vmManager.harness(vmId);
   }
 
@@ -124,6 +134,7 @@ public class AgentService {
   public UUID connect(SignedRequest request) {
     var vmId = authenticate(request);
     store.touch(vmId, clock.instant());
+    touches.increment();
     return vmId;
   }
 
@@ -161,6 +172,7 @@ public class AgentService {
     if (!store.claimNonce(vmId, nonce, timestamp.plus(properties.signatureSkew()))) {
       throw new SignatureRefusedException("the signed nonce has already been used");
     }
+    nonceClaims.increment();
     // A blocked database claim must not revive a request after its acceptance window closes.
     checkTimestamp(timestamp);
     return vmId;

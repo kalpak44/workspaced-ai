@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.api.task;
 
+import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.SessionService;
@@ -32,11 +33,15 @@ public class TaskRunner {
   private final TaskService tasks;
   private final SessionService sessions;
 
+  private final JobMetrics metrics;
+
   public TaskRunner(
       WorkspaceRepository workspaces,
       WorkspaceRuntime runtime,
       TaskService tasks,
-      SessionService sessions) {
+      SessionService sessions,
+      JobMetrics metrics) {
+    this.metrics = metrics;
     this.workspaces = workspaces;
     this.runtime = runtime;
     this.tasks = tasks;
@@ -46,12 +51,15 @@ public class TaskRunner {
   @Scheduled(cron = "0 * * * * *")
   @SchedulerLock(name = "tasks", lockAtLeastFor = "PT30S", lockAtMostFor = "PT2M")
   public void run() {
-    var minute = Instant.now().truncatedTo(ChronoUnit.MINUTES);
-    for (var workspaceId : workspaces.findAllIds()) {
-      try {
-        runDue(workspaceId, minute);
-      } catch (RuntimeException e) {
-        LOG.warn("Could not check the tasks of workspace {}", workspaceId, e);
+    try (var pass = metrics.start("TaskRunner")) {
+      var minute = Instant.now().truncatedTo(ChronoUnit.MINUTES);
+      for (var workspaceId : workspaces.findAllIds()) {
+        pass.visit();
+        try {
+          runDue(workspaceId, minute);
+        } catch (RuntimeException e) {
+          LOG.warn("Could not check the tasks of workspace {}", workspaceId, e);
+        }
       }
     }
   }
