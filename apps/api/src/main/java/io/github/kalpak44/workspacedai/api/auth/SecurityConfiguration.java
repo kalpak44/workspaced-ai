@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -59,9 +60,10 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Every route needs a signed-in user except signing in, health and the API docs. A user reaches a
- * workspace, and everything under it (sessions, secrets, settings, terminals), only if they own it
- * or were invited to it; anyone else is told it does not exist, so ids cannot be probed.
+ * Every route needs a signed-in user except signing in, health, private metrics and the API docs. A
+ * user reaches a workspace, and everything under it (sessions, secrets, settings, terminals), only
+ * if they own it or were invited to it; anyone else is told it does not exist, so ids cannot be
+ * probed.
  *
  * <p>Auth0 signs users in (see {@link Auth0SignIn}); the token is a JWT the API then signs itself.
  * Browsers carry it in an HttpOnly cookie, because EventSource and WebSocket cannot set an
@@ -97,6 +99,7 @@ public class SecurityConfiguration {
     "/auth/end-session",
     "/auth/csrf",
     "/actuator/health/**",
+    "/actuator/prometheus",
     "/v3/api-docs/**",
     "/swagger-ui/**",
     "/swagger-ui.html",
@@ -125,7 +128,8 @@ public class SecurityConfiguration {
       UserRepository users,
       ClientRegistrationRepository registrations,
       AuthService auth,
-      AuthProperties properties) {
+      AuthProperties properties,
+      @Value("${workspaced.metrics.scrape-host:}") String scrapeHost) {
     var publicPaths = publicPaths();
     var adminOnly = matcher(ADMIN_ONLY);
     http.csrf(
@@ -133,6 +137,9 @@ public class SecurityConfiguration {
                 csrf.csrfTokenRepository(csrfCookie())
                     .csrfTokenRequestHandler(new SecurityConfigurationHeaderOnlyCsrfTokens()))
         .addFilterBefore(new SecurityConfigurationSameOriginChanges(), CsrfFilter.class)
+        .addFilterBefore(
+            new SecurityConfigurationMetricsScrape(scrapeHost),
+            SecurityConfigurationSameOriginChanges.class)
         .httpBasic(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)
         .logout(AbstractHttpConfigurer::disable)

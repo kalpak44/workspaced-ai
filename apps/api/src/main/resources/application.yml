@@ -46,6 +46,8 @@ spring:
         max-page-size: 100
 
 workspaced:
+  metrics:
+    scrape-host: ${WORKSPACED_METRICS_SCRAPE_HOST:}
   # Shared by task and firewall passes; must stay below Hikari's maximum pool size.
   tasks:
     parallelism: ${WORKSPACED_TASKS_PARALLELISM:8}
@@ -175,10 +177,13 @@ workspaced:
       webhook-secret: ${WORKSPACED_STRIPE_WEBHOOK_SECRET:}
 
 management:
+  metrics:
+    tags:
+      pod: ${HOSTNAME:local}
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:

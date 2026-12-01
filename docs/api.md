@@ -18,9 +18,10 @@ browser to the app's `/verify-email`, setting a 30-minute `__Host-workspaced_ver
 `POST /auth/verification-email` then has Auth0 send the verification email again: `204`, `429` within a minute of the
 last one, or `401` once the cookie has expired.
 
-Every other route needs a signed-in user, except `POST /auth/logout`, `GET /auth/end-session`, `GET /auth/csrf`, health
-and the API docs. After Auth0's sign-in the API issues its own HS256 JWT (Spring Security's OAuth2 resource server
-validates it): its subject is the user's id, and it carries the profile Auth0 vouched for, so no page asks Auth0 for it.
+Every other route needs a signed-in user, except `POST /auth/logout`, `GET /auth/end-session`, `GET /auth/csrf`, health,
+private Prometheus scraping (see [Control plane metrics](#control-plane-metrics)) and the API docs. After Auth0's sign-in
+the API issues its own HS256 JWT (Spring Security's OAuth2 resource server validates it): its subject is the user's id,
+and it carries the profile Auth0 vouched for, so no page asks Auth0 for it.
 It is set as the `__Host-workspaced_token` cookie — HttpOnly, Secure, SameSite=Strict, `Path=/` — which is how the browser
 authenticates, EventSource and the terminal WebSocket included, since neither can set a header. Other clients send
 `Authorization: Bearer <token>`. Users run what they like on VMs named under the same site, so every cookie is `__Host-`,
@@ -598,10 +599,20 @@ counts sessions returned for tracked dispatches. Provider reconciliation counts 
 switch in flight. Direct calls to per-workspace reconciliation or usage collection do not record a scheduled pass.
 No workspace, session or user identifier is a metric tag.
 
-The API currently exposes only Actuator health and has no Prometheus registry. Meters are recorded in its existing
-Micrometer registry. Scraping requires adding the Boot-managed `micrometer-registry-prometheus` dependency,
-exposing the `prometheus` actuator endpoint and deciding its internal authentication/access policy in
-`SecurityConfiguration`; no API endpoint or security policy is changed here.
+`GET /api/v1/actuator/prometheus` exports these meters through the Boot-managed Prometheus registry. Only `health`
+and `prometheus` are exposed; `/api/v1/actuator/metrics` and all other Actuator endpoints remain unexposed.
+Health, including `/api/v1/actuator/health/readiness`, remains public.
+
+Scraping needs no user authentication. Requests with no `X-Forwarded-Host` are allowed for in-cluster callers.
+Forwarded requests are allowed only when their `X-Forwarded-Host` matches `workspaced.metrics.scrape-host`, bound
+from `WORKSPACED_METRICS_SCRAPE_HOST` (default empty, allowing only in-cluster callers). Host names are compared
+case-insensitively, ignoring a port suffix. Set it to `traefik.internal.pavel-usanli.online` for the private Traefik
+scrape route. Other forwarded hosts receive `404`. The public ingress overwrites `X-Forwarded-Host` with
+`ai.workspaced.online` on every request, so public clients cannot select the allowed host.
+
+All meters carry the common `pod` tag from `${HOSTNAME:local}`, distinguishing the API replicas. Prometheus exports
+the meter names with underscores (for example, `control_plane_job_duration_seconds_count`). When scraping with its
+default label handling, Prometheus renames the meters' `job` tag to `exported_job`, because the scrape job owns `job`.
 
 ## Running locally
 
