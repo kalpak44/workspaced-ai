@@ -487,7 +487,12 @@ class SessionControllerTest {
               assertThat(r.path()).endsWith("/revert/stage");
               assertThat(r.body()).contains("\"messageID\":\"msg_u\"", "\"files\":false");
             });
-    assertThat(OPENCODE.requests.getLast().body()).contains("Revised");
+    // A scheduled pass may reach the fake at any moment, so look for the prompt rather than the
+    // last call.
+    assertThat(OPENCODE.requests)
+        .filteredOn(r -> r.path().endsWith("/prompt"))
+        .last()
+        .satisfies(r -> assertThat(r.body()).contains("Revised"));
     OPENCODE.requests.clear();
     assertThat(send("PUT", path + "msg_a", "{\"text\":\"No\"}").statusCode()).isEqualTo(400);
     assertThat(send("PUT", path + "missing", "{\"text\":\"No\"}").statusCode()).isEqualTo(404);

@@ -249,6 +249,7 @@ func (f fixture) start(t *testing.T) (stop func()) {
 func (f fixture) startWith(t *testing.T, d *fakeDocker, opts ...func(*Supervisor)) (stop func()) {
 	var mu sync.Mutex
 	s := &Supervisor{
+		ControlOff:    true,
 		EnvFile:       f.envFile,
 		StateDir:      f.stateDir,
 		HTTP:          &http.Client{Timeout: 2 * time.Second},

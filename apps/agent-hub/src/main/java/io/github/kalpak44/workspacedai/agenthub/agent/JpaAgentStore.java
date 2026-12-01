@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.agenthub.agent;
 
+import io.github.kalpak44.workspacedai.agenthub.control.ConnectionRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -23,16 +24,19 @@ class JpaAgentStore implements AgentStore {
   private final AgentRepository agents;
   private final Clock clock;
   private final AgentRequestNonceRepository nonces;
+  private final ConnectionRepository connections;
 
   JpaAgentStore(
       EnrollmentTokenRepository tokens,
       AgentRepository agents,
       Clock clock,
-      AgentRequestNonceRepository nonces) {
+      AgentRequestNonceRepository nonces,
+      ConnectionRepository connections) {
     this.tokens = tokens;
     this.agents = agents;
     this.clock = clock;
     this.nonces = nonces;
+    this.connections = connections;
   }
 
   /**
@@ -102,6 +106,9 @@ class JpaAgentStore implements AgentStore {
   @Override
   public void delete(UUID vmId) {
     deleteToken(vmId);
-    agents.findLockedByVmId(vmId).ifPresent(agents::delete);
+    var agent = agents.findLockedByVmId(vmId);
+    // Invalidate ownership in the same transaction, even if the same key is soon re-enrolled.
+    connections.deleteByVmId(vmId);
+    agent.ifPresent(agents::delete);
   }
 }

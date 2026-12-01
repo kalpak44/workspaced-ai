@@ -10,6 +10,7 @@ import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.firewall.*;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
+import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.*;
 import io.github.kalpak44.workspacedai.api.task.*;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class JobMetricsTest {
   final SimpleMeterRegistry registry = new SimpleMeterRegistry();
@@ -105,9 +107,9 @@ class JobMetricsTest {
             mock(AiUsage.class),
             mock(AiConnectorRepository.class),
             runtime,
-            mock(io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck.class),
+            mock(ApiKeyCheck.class),
             auth,
-            mock(org.springframework.transaction.support.TransactionTemplate.class),
+            mock(TransactionTemplate.class),
             mock(ClusterLocks.class),
             true,
             Duration.ofMinutes(3),

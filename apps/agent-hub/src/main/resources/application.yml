@@ -1,6 +1,9 @@
 # Everything this app serves lives under /api/v1, health included, on 8080 like the other
 # workspaced-ai services.
 server:
+  tomcat:
+    # Keep the existing Tomcat accept bound explicit, including upgraded control sockets.
+    max-connections: 8192
   servlet:
     context-path: /api/v1
 
@@ -17,7 +20,7 @@ spring:
     problemdetails:
       enabled: true
 
-  # The API's database and credentials: migrations V15 and V87 create the agent
+  # The API's database and credentials: migrations V15, V87 and V88 create the agent
   # tables, so the API must be deployed first. No password default, so a
   # fallback cannot reach production unnoticed.
   datasource:
@@ -48,7 +51,11 @@ management:
         enabled: true
 
 workspaced:
+  features:
+    control-v1: ${WORKSPACED_FEATURES_CONTROL_V1:false}
   agent-hub:
+    control:
+      pod: ${POD_IP:${workspaced.agent-hub.peers.self:local}}
     # Where ready and heartbeat reports are passed on to.
     vm-manager-url: ${WORKSPACED_VM_MANAGER_URL:http://workspaced-ai-vm-manager:8080/api/v1}
     # How long a VM has from its token being issued to enrolling with it.

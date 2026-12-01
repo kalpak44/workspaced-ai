@@ -1,0 +1,397 @@
+{
+  "formatVersion": 1,
+  "description": "Shared Java/Go control.v1 vectors. Hex is one complete binary WebSocket message; JSON strings are exact UTF-8 envelope inputs. Invalid closeCode 0 means correlated error without close. Test key only; never use in production.",
+  "frames": [
+    {
+      "name": "hello",
+      "hex": "00000000007b2276223a312c226964223a2230314b4244594b474d3030303030303030303030303030303031222c2274797065223a2268656c6c6f222c227473223a22323032362d31322d30315430393a30303a30305a222c227265223a6e756c6c2c227061796c6f6164223a7b2273757065727669736f7256657273696f6e223a22746573742d31222c226361706162696c6974696573223a5b22636f6e74726f6c2e7631222c2273746174652e7631222c226675747572652e7631225d2c226f627365727665645265766973696f6e223a302c22626f6f744964223a2231323334353637382d313233342d343233342d383233342d313233343536373839616263227d7d",
+      "decoded": {
+        "type": 0,
+        "streamId": 0,
+        "envelope": {
+          "v": 1,
+          "id": "01KBDYKGM00000000000000001",
+          "type": "hello",
+          "ts": "2026-12-01T09:00:00Z",
+          "re": null,
+          "payload": {
+            "supervisorVersion": "test-1",
+            "capabilities": [
+              "control.v1",
+              "state.v1",
+              "future.v1"
+            ],
+            "observedRevision": 0,
+            "bootId": "12345678-1234-4234-8234-123456789abc"
+          }
+        }
+      }
+    },
+    {
+      "name": "heartbeat",
+      "hex": "00000000007b2276223a312c226964223a2230314b4244594b474d3030303030303030303030303030303032222c2274797065223a22686561727462656174222c227473223a22323032362d31322d30315430393a30303a30305a222c227265223a6e756c6c2c227061796c6f6164223a7b226f627365727665645265766973696f6e223a302c226861726e657373223a7b2272756e6e696e67223a747275652c226865616c746879223a747275652c22696d6167654964223a6e756c6c7d2c226d656d6f7279223a7b22746f74616c4279746573223a313032342c22617661696c61626c654279746573223a3531327d2c22636c6f636b4f66667365744d73223a2d31327d7d",
+      "decoded": {
+        "type": 0,
+        "streamId": 0,
+        "envelope": {
+          "v": 1,
+          "id": "01KBDYKGM00000000000000002",
+          "type": "heartbeat",
+          "ts": "2026-12-01T09:00:00Z",
+          "re": null,
+          "payload": {
+            "observedRevision": 0,
+            "harness": {
+              "running": true,
+              "healthy": true,
+              "imageId": null
+            },
+            "memory": {
+              "totalBytes": 1024,
+              "availableBytes": 512
+            },
+            "clockOffsetMs": -12
+          }
+        }
+      }
+    },
+    {
+      "name": "ack",
+      "hex": "00000000007b2276223a312c226964223a2230314b4244594b474d3030303030303030303030303030303033222c2274797065223a2261636b222c227473223a22323032362d31322d30315430393a30303a30305a222c227265223a2230314b4244594b474d3030303030303030303030303030303032222c227061796c6f6164223a7b7d7d",
+      "decoded": {
+        "type": 0,
+        "streamId": 0,
+        "envelope": {
+          "v": 1,
+          "id": "01KBDYKGM00000000000000003",
+          "type": "ack",
+          "ts": "2026-12-01T09:00:00Z",
+          "re": "01KBDYKGM00000000000000002",
+          "payload": {}
+        }
+      }
+    },
+    {
+      "name": "heartbeat-result",
+      "hex": "00000000007b2276223a312c226964223a2230314b4244594b474d3030303030303030303030303030303034222c2274797065223a226865617274626561742e726573756c74222c227473223a22323032362d31322d30315430393a30303a30305a222c227265223a2230314b4244594b474d3030303030303030303030303030303032222c227061796c6f6164223a7b22737461747573223a2252455354415254494e47222c226669726577616c6c223a5b7b2270726f746f636f6c223a22746370222c22706f7274223a22343433222c22736f75726365497073223a5b5d7d5d7d7d",
+      "decoded": {
+        "type": 0,
+        "streamId": 0,
+        "envelope": {
+          "v": 1,
+          "id": "01KBDYKGM00000000000000004",
+          "type": "heartbeat.result",
+          "ts": "2026-12-01T09:00:00Z",
+          "re": "01KBDYKGM00000000000000002",
+          "payload": {
+            "status": "RESTARTING",
+            "firewall": [
+              {
+                "protocol": "tcp",
+                "port": "443",
+                "sourceIps": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "http-open",
+      "hex": "01000000027b226b696e64223a2268747470222c226d6574686f64223a22474554222c2270617468223a222f6170692f696e666f222c2268656164657273223a7b7d7d",
+      "decoded": {
+        "type": 1,
+        "streamId": 2,
+        "json": {
+          "kind": "http",
+          "method": "GET",
+          "path": "/api/info",
+          "headers": {}
+        }
+      }
+    },
+    {
+      "name": "data-hi",
+      "hex": "02000000026869",
+      "decoded": {
+        "type": 2,
+        "streamId": 2,
+        "payloadHex": "6869"
+      }
+    },
+    {
+      "name": "window-32768",
+      "hex": "040000000200008000",
+      "decoded": {
+        "type": 4,
+        "streamId": 2,
+        "credit": 32768
+      }
+    },
+    {
+      "name": "http-close",
+      "hex": "03000000027b22636f6465223a302c22726561736f6e223a22227d",
+      "decoded": {
+        "type": 3,
+        "streamId": 2,
+        "json": {
+          "code": 0,
+          "reason": ""
+        }
+      }
+    }
+  ],
+  "invalidFrames": [
+    {
+      "name": "short",
+      "hex": "00000000",
+      "closeCode": 1002
+    },
+    {
+      "name": "unknown-type",
+      "hex": "0500000000",
+      "closeCode": 1002
+    },
+    {
+      "name": "control-nonzero",
+      "hex": "0000000002",
+      "closeCode": 1002
+    },
+    {
+      "name": "data-zero",
+      "hex": "0200000000",
+      "closeCode": 1002
+    },
+    {
+      "name": "window-length",
+      "hex": "040000000201",
+      "closeCode": 1002
+    }
+  ],
+  "oversizeFrames": [
+    {
+      "type": 0,
+      "streamId": 0,
+      "payloadBytes": 524289,
+      "closeCode": 1009
+    },
+    {
+      "type": 1,
+      "streamId": 2,
+      "payloadBytes": 65537,
+      "closeCode": 1009
+    },
+    {
+      "type": 2,
+      "streamId": 2,
+      "payloadBytes": 32769,
+      "closeCode": 1009
+    },
+    {
+      "type": 3,
+      "streamId": 2,
+      "payloadBytes": 1025,
+      "closeCode": 1009
+    },
+    {
+      "type": 4,
+      "streamId": 2,
+      "payloadBytes": 5,
+      "closeCode": 1009
+    }
+  ],
+  "envelopes": [
+    {
+      "name": "hello",
+      "json": "{\"v\":1,\"id\":\"01KBDYKGM00000000000000001\",\"type\":\"hello\",\"ts\":\"2026-12-01T09:00:00Z\",\"re\":null,\"payload\":{\"supervisorVersion\":\"test-1\",\"capabilities\":[\"control.v1\",\"state.v1\",\"future.v1\"],\"observedRevision\":0,\"bootId\":\"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": true
+    },
+    {
+      "name": "unknown-type",
+      "json": "{\"v\":1,\"id\":\"01KBDYKGM00000000000000001\",\"type\":\"future.message\",\"ts\":\"2026-12-01T09:00:00Z\",\"re\":null,\"payload\":{}}",
+      "valid": true,
+      "dispatchError": "unknown_type"
+    },
+    {
+      "name": "malformed-json",
+      "json": "{",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "array",
+      "json": "[]",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "trailing-json",
+      "json": "{\"v\":1,\"id\":\"01KBDYKGM00000000000000001\",\"type\":\"hello\",\"ts\":\"2026-12-01T09:00:00Z\",\"re\":null,\"payload\":{\"supervisorVersion\":\"test-1\",\"capabilities\":[\"control.v1\",\"state.v1\",\"future.v1\"],\"observedRevision\":0,\"bootId\":\"12345678-1234-4234-8234-123456789abc\"}} {}",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "duplicate-key",
+      "json": "{\"v\":1,\"id\":\"01KBDYKGM00000000000000001\",\"type\":\"hello\",\"ts\":\"2026-12-01T09:00:00Z\",\"re\":null,\"payload\":{\"supervisorVersion\":\"test-1\",\"capabilities\":[\"control.v1\",\"state.v1\",\"future.v1\"],\"observedRevision\":0,\"bootId\":\"12345678-1234-4234-8234-123456789abc\"},\"v\":1}",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "missing-v",
+      "json": "{\"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "missing-id",
+      "json": "{\"v\": 1, \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "missing-type",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "missing-ts",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "missing-re",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "missing-payload",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "lowercase-id",
+      "json": "{\"v\": 1, \"id\": \"01kbdykgm00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "overflow-id",
+      "json": "{\"v\": 1, \"id\": \"81KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 1007,
+      "errorCode": "invalid_payload",
+      "silent": true
+    },
+    {
+      "name": "timestamp-offset",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00+00:00\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "invalid-re",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": \"bad\", \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "null-payload",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": null}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "float-version",
+      "json": "{\"v\": 1.0, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "unsupported-version",
+      "json": "{\"v\": 2, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0, \"bootId\": \"12345678-1234-4234-8234-123456789abc\"}}",
+      "valid": false,
+      "closeCode": 1002,
+      "errorCode": "unsupported_version",
+      "silent": false
+    },
+    {
+      "name": "missing-hello-field",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"hello\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"supervisorVersion\": \"test-1\", \"capabilities\": [\"control.v1\", \"state.v1\", \"future.v1\"], \"observedRevision\": 0}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "bad-harness",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"heartbeat\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": null, \"payload\": {\"observedRevision\": 0, \"harness\": {\"running\": true, \"healthy\": \"true\", \"imageId\": null}, \"memory\": {\"totalBytes\": 1024, \"availableBytes\": 512}, \"clockOffsetMs\": -12}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": false
+    },
+    {
+      "name": "invalid-error-no-loop",
+      "json": "{\"v\": 1, \"id\": \"01KBDYKGM00000000000000001\", \"type\": \"error\", \"ts\": \"2026-12-01T09:00:00Z\", \"re\": \"01KBDYKGM00000000000000001\", \"payload\": {}}",
+      "valid": false,
+      "closeCode": 0,
+      "errorCode": "invalid_payload",
+      "silent": true
+    }
+  ],
+  "handshake": {
+    "algorithm": "Ed25519",
+    "privateSeedHex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+    "publicKeyHex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "publicKeyBase64": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+    "vmId": "e2c32d1d-2783-4f48-a6b8-3d25d4d74ec1",
+    "timestamp": "1796115600",
+    "nonce": "0123456789ABCDEFGHJKMNPQRST",
+    "method": "GET",
+    "path": "/api/v1/agent/connect",
+    "bodyHex": "",
+    "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "canonical": "GET\n/api/v1/agent/connect\n1796115600\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n0123456789ABCDEFGHJKMNPQRST",
+    "signatureBase64": "RjGBYORcVepXghf7Y3ynrASN7Yml1mYlWa/GgNJJNWcB/ZkBI6eI9XPOWyaHFJOPg77BJkS9xurXlZrEOLPEBQ==",
+    "signatureHeader": "0123456789ABCDEFGHJKMNPQRST:RjGBYORcVepXghf7Y3ynrASN7Yml1mYlWa/GgNJJNWcB/ZkBI6eI9XPOWyaHFJOPg77BJkS9xurXlZrEOLPEBQ==",
+    "headers": {
+      "X-Agent-Vm": "e2c32d1d-2783-4f48-a6b8-3d25d4d74ec1",
+      "X-Agent-Timestamp": "1796115600",
+      "X-Agent-Signature-V2": "0123456789ABCDEFGHJKMNPQRST:RjGBYORcVepXghf7Y3ynrASN7Yml1mYlWa/GgNJJNWcB/ZkBI6eI9XPOWyaHFJOPg77BJkS9xurXlZrEOLPEBQ=="
+    }
+  }
+}

@@ -491,22 +491,22 @@ One signed connection per VM carrying `hello`, `welcome`, `heartbeat` and `recon
 
 Backend:
 
-- [ ] Flyway migration in the API: `vm_connection` table.
-- [ ] Hub: `GET /api/v1/agent/connect` WebSocket; verify the signed handshake once; reuse `AgentService.authenticate`.
-- [ ] Hub: frame codec (4.4) and envelope (4.5), with unit tests including malformed frames, oversized frames and
+- [x] Flyway migration in the API: `vm_connection` table.
+- [x] Hub: `GET /api/v1/agent/connect` WebSocket; verify the signed handshake once; reuse `AgentService.authenticate`.
+- [x] Hub: frame codec (4.4) and envelope (4.5), with unit tests including malformed frames, oversized frames and
       unknown types.
-- [ ] Hub: handle `hello` (write the registry, answer `welcome`), and `heartbeat` (relay to the VM manager exactly as
+- [x] Hub: handle `hello` (write the registry, answer `welcome`), and `heartbeat` (relay to the VM manager exactly as
       the POST does today).
-- [ ] Hub: on shutdown, send `reconnect` with jitter to every VM, wait up to 30 s, then close.
-- [ ] Hub: close the connection when the VM is deleted or its key is replaced.
-- [ ] Metrics: connections, reconnects, connection age.
+- [x] Hub: on shutdown, send `reconnect` with jitter to every VM, wait up to 30 s, then close.
+- [x] Hub: close the connection when the VM is deleted or its key is replaced.
+- [x] Metrics: connections, reconnects, connection age.
 
 Supervisor:
 
-- [ ] New package `internal/control`: dial, signed handshake, ping every 25 s, reconnect with backoff and jitter.
-- [ ] Send `hello` with version, capabilities and `bootId`; heartbeat over the connection when the backend lists
+- [x] New package `internal/control`: dial, signed handshake, ping every 25 s, reconnect with backoff and jitter.
+- [x] Send `hello` with version, capabilities and `bootId`; heartbeat over the connection when the backend lists
       `control.v1`, otherwise keep the POST.
-- [ ] Obey `reconnect`.
+- [x] Obey `reconnect`.
 
 Done when:
 
@@ -648,6 +648,9 @@ Only once every VM reports the capability concerned (section 5, rule 4).
 - [ ] Remove the V1 signature (`X-Agent-Signature`) from the supervisor and the hub.
 - [ ] Remove `TaskRunner`, the `FirewallRequests` poll, the worker pool (`internal/tunnel/pool.go`) and the
       heartbeat-reply commands.
+- [ ] `ProviderBindings` calls the provider's API (`ApiKeyCheck`) inside a locked transaction; move the call
+      before or after the transaction so no row lock is held across the network.
+- [ ] `WorkspaceDeletions` uses `JdbcTemplate`; move it to Spring Data repositories like the rest of the API.
 - [ ] Remove the Vault read from `/agent/harness` and narrow the VM manager's Vault policy to what remains.
 - [ ] Update `docs/agent-hub.md`, `docs/vm-manager.md`, `docs/api.md` and `apps/supervisor/README.md` to describe
       only the new design; mark this document as complete.

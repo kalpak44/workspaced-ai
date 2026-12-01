@@ -12,6 +12,7 @@ import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.provider.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.*;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -392,7 +393,7 @@ class ProviderBindingsTest {
             locks,
             true,
             Duration.ofMinutes(3),
-            new JobMetrics(new io.micrometer.core.instrument.simple.SimpleMeterRegistry()));
+            new JobMetrics(new SimpleMeterRegistry()));
     recovered.reconcile(workspace);
     assertThat(row().getAiConnectorId()).isEqualTo(target);
     assertThat(row().isSecretsPendingRestart()).isTrue();

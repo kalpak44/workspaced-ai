@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -79,7 +78,7 @@ import tools.jackson.databind.json.JsonMapper;
  * role is read from there.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AuthProperties.class)
+@EnableConfigurationProperties({AuthProperties.class, MetricsProperties.class})
 public class SecurityConfiguration {
 
   static final String COOKIE = "__Host-workspaced_token";
@@ -129,7 +128,7 @@ public class SecurityConfiguration {
       ClientRegistrationRepository registrations,
       AuthService auth,
       AuthProperties properties,
-      @Value("${workspaced.metrics.scrape-host:}") String scrapeHost) {
+      MetricsProperties metrics) {
     var publicPaths = publicPaths();
     var adminOnly = matcher(ADMIN_ONLY);
     http.csrf(
@@ -138,7 +137,7 @@ public class SecurityConfiguration {
                     .csrfTokenRequestHandler(new SecurityConfigurationHeaderOnlyCsrfTokens()))
         .addFilterBefore(new SecurityConfigurationSameOriginChanges(), CsrfFilter.class)
         .addFilterBefore(
-            new SecurityConfigurationMetricsScrape(scrapeHost),
+            new SecurityConfigurationMetricsScrape(metrics.scrapeHost()),
             SecurityConfigurationSameOriginChanges.class)
         .httpBasic(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)

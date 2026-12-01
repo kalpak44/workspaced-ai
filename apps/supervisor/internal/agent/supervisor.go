@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/control"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/tunnel"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/update"
 )
@@ -26,6 +27,8 @@ const (
 // Supervisor enrolls the VM once, starts the harness, reports ready once it answers, then
 // heartbeats and follows the status the hub reports back.
 type Supervisor struct {
+	// ControlOff is the emergency switch; the negotiated connection is on by default.
+	ControlOff   bool
 	ForceRestart bool
 	Version      string
 	UpdateDir    string
@@ -97,9 +100,33 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	}
 	s.bringUp(ctx, c, log, s.ForceRestart)
 	tunnelDone := s.startTunnel(ctx, c, log)
-	s.heartbeat(ctx, c, log)
+	controlClient, controlDone := s.startControl(ctx, c, log)
+	s.heartbeat(ctx, c, controlClient, log)
 	<-tunnelDone
+	<-controlDone
 	return nil
+}
+
+func (s *Supervisor) startControl(ctx context.Context, c *Client, log *slog.Logger) (*control.Client, <-chan struct{}) {
+	done := make(chan struct{})
+	if s.ControlOff || ctx.Err() != nil {
+		close(done)
+		return nil, done
+	}
+	client, err := control.New(control.Config{BaseURL: c.BaseURL, Sign: c.SignHeaders, UserAgent: s.UserAgent,
+		Version: s.Version, Log: log, HTTP: s.HTTP})
+	if err != nil {
+		log.Error("control not started", "error", err.Error())
+		close(done)
+		return nil, done
+	}
+	go func() {
+		defer close(done)
+		if err := client.Run(ctx); err != nil {
+			log.Error("control stopped", "error", err.Error())
+		}
+	}()
+	return client, done
 }
 
 // startTunnel runs the worker pool until ctx ends; the returned channel closes once every
@@ -240,48 +267,89 @@ func (s *Supervisor) ready(ctx context.Context, c *Client, log *slog.Logger) {
 	}
 }
 
-func (s *Supervisor) heartbeat(ctx context.Context, c *Client, log *slog.Logger) {
+func (s *Supervisor) heartbeat(ctx context.Context, c *Client, connection *control.Client, log *slog.Logger) {
 	t := time.NewTicker(s.Heartbeat)
 	defer t.Stop()
+	var ready <-chan struct{}
+	if connection != nil {
+		ready = connection.Ready()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			log.Info("shutting down")
 			return
 		case <-t.C:
+		case <-ready:
 		}
 		s.keepRunning(ctx, c, log)
-		status, body, err := c.Post(ctx, "/agent/heartbeat", s.report(log))
-		if ctx.Err() != nil {
-			continue
+		s.heartbeatOnce(ctx, c, connection, log)
+		interval := s.Heartbeat
+		if connection != nil {
+			interval = connection.Interval(interval)
 		}
-		if err != nil || (status != http.StatusOK && status != http.StatusNoContent) {
-			log.Warn("heartbeat failed", "status", status, "error", errString(err))
-			continue
-		}
-		// An older hub answers 204 with no body; that means nothing to act on. A null or absent
-		// firewall leaves the applied rules alone, while an empty list closes every port.
-		var hb struct {
-			Status   string
-			Firewall *[]FirewallRule
-		}
-		err = json.Unmarshal(body, &hb)
-		if err == nil && hb.Firewall != nil {
-			s.applyFirewall(*hb.Firewall, log)
-		}
-		switch hb.Status {
-		case "RESTARTING":
-			log.Info("workspace restart requested, recreating the harness")
-			s.bringUp(ctx, c, log, true)
-		case "PROVISIONING":
-			// The VM manager lost this VM's status, usually across its own restart.
-			if s.healthy(ctx) {
-				log.Info("hub reports provisioning and the harness answers, reporting ready again")
-				s.ready(ctx, c, log)
-			} else {
-				log.Info("hub reports provisioning and the harness does not answer, bringing it up")
-				s.bringUp(ctx, c, log, false)
+		t.Reset(interval)
+	}
+}
+
+func (s *Supervisor) heartbeatOnce(ctx context.Context, c *Client, connection *control.Client, log *slog.Logger) {
+	report := s.report(log)
+	if connection != nil && connection.Connected() {
+		harness := control.Harness{}
+		cur, err := s.Docker.Inspect(ctx, harnessName)
+		if err == nil && cur != nil {
+			harness.Running = cur.Running
+			harness.Healthy = cur.Running && s.healthy(ctx)
+			if cur.ImageID != "" {
+				harness.ImageID = &cur.ImageID
 			}
+		}
+		body, err := connection.Heartbeat(ctx, report, harness)
+		if err == nil {
+			if ctx.Err() == nil {
+				s.applyHeartbeat(ctx, c, body, log)
+			}
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	status, body, err := c.Post(ctx, "/agent/heartbeat", report)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil || (status != http.StatusOK && status != http.StatusNoContent) {
+		log.Warn("heartbeat failed", "status", status, "error", errString(err))
+		return
+	}
+	s.applyHeartbeat(ctx, c, body, log)
+}
+
+// applyHeartbeat preserves the legacy reply semantics for both transports.
+func (s *Supervisor) applyHeartbeat(ctx context.Context, c *Client, body []byte, log *slog.Logger) {
+	// An older hub answers 204 with no body; that means nothing to act on. A null or absent
+	// firewall leaves the applied rules alone, while an empty list closes every port.
+	var hb struct {
+		Status   string
+		Firewall *[]FirewallRule
+	}
+	err := json.Unmarshal(body, &hb)
+	if err == nil && hb.Firewall != nil {
+		s.applyFirewall(*hb.Firewall, log)
+	}
+	switch hb.Status {
+	case "RESTARTING":
+		log.Info("workspace restart requested, recreating the harness")
+		s.bringUp(ctx, c, log, true)
+	case "PROVISIONING":
+		// The VM manager lost this VM's status, usually across its own restart.
+		if s.healthy(ctx) {
+			log.Info("hub reports provisioning and the harness answers, reporting ready again")
+			s.ready(ctx, c, log)
+		} else {
+			log.Info("hub reports provisioning and the harness does not answer, bringing it up")
+			s.bringUp(ctx, c, log, false)
 		}
 	}
 }

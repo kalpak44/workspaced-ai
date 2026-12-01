@@ -51,6 +51,7 @@ workspaced:
   # Shared by task and firewall passes; must stay below Hikari's maximum pool size.
   tasks:
     parallelism: ${WORKSPACED_TASKS_PARALLELISM:8}
+    database-pool-size: ${spring.datasource.hikari.maximum-pool-size:10}
   ai:
     openai-api-key-enabled: ${WORKSPACED_AI_OPENAI_API_KEY_ENABLED:true}
   # The private service that creates the Hetzner VMs workspaces run on. Left unset, as it is

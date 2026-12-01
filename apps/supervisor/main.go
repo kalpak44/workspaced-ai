@@ -43,6 +43,7 @@ func main() {
 	socket := envOr("SUPERVISOR_DOCKER_SOCKET", "/var/run/docker.sock")
 	harness := envOr("SUPERVISOR_HARNESS_URL", "http://127.0.0.1:4096")
 	s := &agent.Supervisor{
+		ControlOff:   strings.EqualFold(os.Getenv("SUPERVISOR_CONTROL"), "off"),
 		ForceRestart: os.Getenv("SUPERVISOR_FORCE_RESTART") == "true",
 		Version:      version,
 		UpdateDir:    os.Getenv("SUPERVISOR_UPDATE_DIR"),

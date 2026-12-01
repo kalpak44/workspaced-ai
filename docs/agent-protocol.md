@@ -70,8 +70,8 @@ upgrade gets `101`. Each reconnect needs a new nonce and signature. Frames need 
 **Wire proposal:** `hello` must arrive within 10 seconds after upgrading; `welcome` must arrive within 10 seconds
 of sending `hello`. No other application message or stream may precede the negotiation. Timeout closes with `1008`.
 The gateway closes an established connection on VM deletion or key revocation (`1008`). It maintains at most one
-active connection per VM; a newly authenticated connection replaces an older one, and registry cleanup must only
-remove the entry for the closing connection, never its replacement.
+active connection per VM; a newly authenticated connection replaces an older one (close the older connection with
+`1008`), and registry cleanup must only remove the entry for the closing connection, never its replacement.
 
 The supervisor sends a WebSocket ping every 25 seconds; the gateway responds with a pong. **Wire proposal:** a pong
 not received within 10 seconds means the connection is dead. Reconnect delay is exponential: base
@@ -220,8 +220,8 @@ specified. Unknown object fields are ignored for additive evolution. Arrays and 
 
 ULIDs use 48 bits of Unix millisecond time and 80 bits of cryptographic randomness. Retries reuse the entire
 original envelope, including `id` and `ts`. Replies have their own fresh id; `re` is the original id. Correlate on
-`re`, never timestamps or ordering. Immediate replies (`welcome`, `secrets.list.result`, `ack`, `error`) are not
-acknowledged. `state.applied` is an application report requiring its own ack even when `re` names the desired-state
+`re`, never timestamps or ordering. Immediate replies (`welcome`, `heartbeat.result`, `secrets.list.result`, `ack`,
+`error`) are not acknowledged. `state.applied` is an application report requiring its own ack even when `re` names the desired-state
 message. Unknown `type` gets a correlated `error` with `unknown_type` and is otherwise ignored. Do not respond to an
 unknown/invalid `ack` or `error` with
 another error, avoiding reply loops. Unsupported `v` gets `unsupported_version` if a valid id is available, then
@@ -252,11 +252,12 @@ generations and byte counts are JSON integers from 0 through 9,007,199,254,740,9
 The supervisor's first envelope is `hello` with `re:null`. The gateway answers `welcome` with `re:hello.id`.
 Capabilities are exact strings; unknown capabilities are ignored. `welcome.features` is the intersection of announced
 capabilities, gateway support, backend support and enabled feature flags (`workspaced.features.<capability>`, off by
-default). A VM uses a feature only after the backend lists it. Features remain fixed for that connection.
+default; `control.v1` uses `workspaced.features.control-v1`, env `WORKSPACED_FEATURES_CONTROL_V1`). A VM uses a
+feature only after the backend lists it. Features remain fixed for that connection.
 
 | Capability | Requires | Messages or frames enabled |
 |---|---|---|
-| `control.v1` | None | `hello`, `welcome`, `heartbeat`, `reconnect`, `ack`, `error`. |
+| `control.v1` | None | `hello`, `welcome`, `heartbeat`, `heartbeat.result`, `reconnect`, `ack`, `error`. |
 | `events.v1` | `control.v1` | `event.firewall.request`, `event.files.changed`, `event.services.status`, `firewall.result`. |
 | `tasks.v1` | `events.v1` | `event.task.due`; suppress the legacy task poll only for this feature. |
 | `state.v1` | `control.v1` | `state.desired`, `state.applied`. |
@@ -317,6 +318,7 @@ first occurrence.
 | Type | Payload fields and types | Delivery and meaning |
 |---|---|---|
 | `welcome` | `serverTime:UTC instant`, `heartbeatSeconds:integer`, `features:string[]` | Reply to hello; no ack. ServerTime is stamped immediately before sending. heartbeatSeconds is 30 under Proposed (D7); positive integer seconds. |
+| `heartbeat.result` | `status:string|null`, `firewall:FirewallRule[]|null` | Reply with `re:heartbeat.id`, no ack; sent only when `state.v1` is not negotiated. Status has today's heartbeat meanings (`READY`, `RESTARTING`, `PROVISIONING`); null means unavailable. Firewall contains the inbound rules to apply; null leaves existing rules in place. Preserves legacy heartbeat-reply commands until desired-state push is negotiated. |
 | `state.desired` | Desired-state document below | Acknowledged. Send after each hello when `state.v1` is selected, and whenever the document changes. `re:null`; `state.applied` reports the eventual result separately. |
 | `firewall.result` | `requestId:string`, `text:string` | Acknowledged only after atomically writing `~/.config/workspaced/firewall/result`. Correlates by requestId; `re:null`. Send success only after `state.applied` confirms the revision containing the requested rules. |
 | `secrets.put` | `name:string`, `value:string` | Acknowledged only after durable local storage; never log the value or envelope. Idempotently set this value. Change reaches the harness on its next restart. |
@@ -369,7 +371,7 @@ the API requests changes through its API. Firewall state lives in its database u
 |---|---|---|---|
 | `protocol` | `"tcp"`, `"udp"` or `"icmp"` | Yes | Inbound protocol. |
 | `port` | String or null | For tcp/udp | Decimal port 1–65535 or inclusive `first-last` range, ascending. Omitted or null for icmp. |
-| `sourceIps` | String array | Yes | At most 20 IP addresses or CIDRs; empty means all IPv4 and IPv6. CIDRs with host bits set are invalid. |
+| `sourceIps` | String array | Yes | At most 20 IP addresses or CIDRs. Empty matches no source, so a rule that should admit everyone names `0.0.0.0/0` and `::/0` explicitly; this fails closed. CIDRs with host bits set are invalid. |
 
 ```json
 {

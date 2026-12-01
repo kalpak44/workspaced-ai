@@ -1,0 +1,178 @@
+package io.github.kalpak44.workspacedai.agenthub.control;
+
+import static org.assertj.core.api.Assertions.*;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
+class EnvelopeCodecTest {
+  private final EnvelopeCodec codec = new EnvelopeCodec();
+
+  @Test
+  void sharedValidAndInvalidEnvelopes() {
+    for (var vector : ProtocolVectors.ALL.path("envelopes")) {
+      var bytes = vector.path("json").asText().getBytes(StandardCharsets.UTF_8);
+      if (vector.path("valid").asBoolean()) {
+        var envelope = codec.decode(bytes);
+        codec.validate(envelope);
+        if (vector.has("dispatchError"))
+          assertThat(EnvelopeCodec.TYPES).doesNotContain(envelope.type());
+      } else {
+        assertThatThrownBy(() -> codec.validate(codec.decode(bytes)))
+            .as(vector.path("name").asText())
+            .isInstanceOfSatisfying(
+                ProtocolException.class,
+                e -> {
+                  assertThat(e.closeCode()).isEqualTo(vector.path("closeCode").asInt());
+                  assertThat(e.code()).isEqualTo(vector.path("errorCode").asText());
+                  assertThat(e.silent()).isEqualTo(vector.path("silent").asBoolean());
+                });
+      }
+    }
+  }
+
+  @Test
+  void refusesBomMalformedUtf8AndNonFiniteJson() {
+    for (var bytes :
+        new byte[][] {
+          {(byte) 0xc3, 0x28},
+          "\ufeff{}".getBytes(StandardCharsets.UTF_8),
+          "{\"x\":NaN}".getBytes(StandardCharsets.UTF_8),
+          "{\"x\":Infinity}".getBytes(StandardCharsets.UTF_8)
+        })
+      assertThatThrownBy(() -> codec.decode(bytes))
+          .isInstanceOfSatisfying(
+              ProtocolException.class, e -> assertThat(e.closeCode()).isEqualTo(1007));
+  }
+
+  @Test
+  void generatedIdsHave48BitTimeAndFreshRandomness() {
+    var now = Instant.parse("2026-12-01T09:00:00.123Z");
+    var ids = new HashSet<String>();
+    for (int i = 0; i < 1000; i++) {
+      var frame =
+          FrameCodec.decode(codec.encode("ack", "01KBDYKGM00000000000000001", Map.of(), now));
+      var envelope = codec.decode(frame.payload());
+      assertThat(envelope.id()).matches("[0-7][0-9A-HJKMNP-TV-Z]{25}");
+      long millis = 0;
+      for (int j = 0; j < 10; j++)
+        millis =
+            (millis << 5) | "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(envelope.id().charAt(j));
+      assertThat(millis).isEqualTo(now.toEpochMilli());
+      assertThat(ids.add(envelope.id())).isTrue();
+    }
+  }
+
+  @Test
+  void unknownFieldsAreAdditiveButNullOptionalObjectsAndSafeIntegersAreChecked() {
+    var valid = heartbeat();
+    valid.put("future", "ignored");
+    ObjectNode payload = (ObjectNode) valid.path("payload");
+    payload.putNull("supervisor");
+    payload.putNull("firewallReport");
+    accept(valid);
+    for (var field : new String[] {"observedRevision", "clockOffsetMs", "harness"}) {
+      var invalid = valid.deepCopy();
+      ((ObjectNode) invalid.path("payload")).remove(field);
+      refuse(invalid);
+    }
+    payload.put("observedRevision", 9007199254740992L);
+    refuse(valid);
+    payload.put("observedRevision", 0);
+    payload.put("clockOffsetMs", -9007199254740992L);
+    refuse(valid);
+    payload.put("clockOffsetMs", 0);
+    payload.put("observedRevision", 0.0);
+    refuse(valid);
+    payload.put("observedRevision", 0);
+    payload.put("memory", "bad");
+    refuse(valid);
+    payload.set(
+        "memory", ProtocolVectors.JSON.readTree("{\"totalBytes\":100,\"availableBytes\":101}"));
+    refuse(valid);
+    payload.remove("memory");
+    payload.set(
+        "supervisor",
+        ProtocolVectors.JSON.readTree(
+            "{\"installed\":\"\",\"desired\":\"\",\"state\":\"future\",\"time\":\"2026-12-01T09:00:00Z\"}"));
+    accept(valid);
+    ((ObjectNode) payload.path("supervisor")).put("failure", 3);
+    refuse(valid);
+    payload.remove("supervisor");
+    ((ObjectNode) payload.path("harness")).put("running", false);
+    refuse(valid);
+  }
+
+  @Test
+  void validatesFirewallRulesAndTheTransitionalHeartbeatResult() {
+    var root = heartbeat();
+    var p = (ObjectNode) root.path("payload");
+    for (String rule :
+        new String[] {
+          "{\"protocol\":\"tcp\",\"port\":\"80-443\",\"sourceIps\":[\"10.0.0.0/8\",\"2001:db8::/32\"]}",
+          "{\"protocol\":\"icmp\",\"sourceIps\":[]}"
+        }) {
+      p.set(
+          "firewallReport",
+          ProtocolVectors.JSON.readTree("{\"state\":\"applied\",\"rules\":[" + rule + "]}"));
+      accept(root);
+    }
+    for (String rule :
+        new String[] {
+          "{\"protocol\":\"tcp\",\"port\":80,\"sourceIps\":[]}",
+          "{\"protocol\":\"tcp\",\"port\":\"443-80\",\"sourceIps\":[]}",
+          "{\"protocol\":\"tcp\",\"port\":\"0\",\"sourceIps\":[]}",
+          "{\"protocol\":\"icmp\",\"port\":\"80\",\"sourceIps\":[]}",
+          "{\"protocol\":\"udp\",\"port\":\"53\",\"sourceIps\":[\"example.com\"]}",
+          "{\"protocol\":\"udp\",\"port\":\"53\",\"sourceIps\":[\"10.0.0.1/8\"]}"
+        }) {
+      p.set(
+          "firewallReport",
+          ProtocolVectors.JSON.readTree("{\"state\":\"applied\",\"rules\":[" + rule + "]}"));
+      refuse(root);
+    }
+    var nullable = new HashMap<String, Object>();
+    nullable.put("status", null);
+    nullable.put("firewall", null);
+    assertThat(
+            codec.decode(
+                FrameCodec.decode(
+                        codec.encode(
+                            "heartbeat.result", root.path("id").asText(), nullable, Instant.now()))
+                    .payload()))
+        .isNotNull();
+  }
+
+  private ObjectNode heartbeat() {
+    var root =
+        (ObjectNode)
+            ProtocolVectors.JSON
+                .readTree(ProtocolVectors.ALL.path("envelopes").get(0).path("json").asText())
+                .deepCopy();
+    root.put("type", "heartbeat");
+    root.set(
+        "payload",
+        ProtocolVectors.ALL
+            .path("frames")
+            .get(1)
+            .path("decoded")
+            .path("envelope")
+            .path("payload")
+            .deepCopy());
+    return root;
+  }
+
+  private void accept(JsonNode node) {
+    codec.validate(codec.decode(ProtocolVectors.JSON.writeValueAsBytes(node)));
+  }
+
+  private void refuse(JsonNode node) {
+    assertThatThrownBy(() -> accept(node)).isInstanceOf(ProtocolException.class);
+  }
+}

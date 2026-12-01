@@ -15,6 +15,19 @@ without removing that container. The persistent workspace home is mounted unchan
 signed with an Ed25519 key that never leaves the
 VM; the environment's values are never logged.
 
+After the first ready report, the supervisor also opens one signed WebSocket to
+`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1` with its version and boot id,
+pings every 25 s (10 s pong timeout), and reconnects with 1 s to 60 s exponential backoff and
+jitter. A hub `reconnect` hint adds its minimum delay; replacement connections reconnect normally.
+When `welcome.features` includes `control.v1`, it reports immediately and then at the negotiated
+interval (30 s), carrying the existing heartbeat report plus harness state and clock offset.
+The correlated result uses the same restart and firewall handler as POST replies. If the feature
+is absent, the socket closes and signed POST heartbeats continue. A disconnected socket or a
+result missing after 10 s also falls back to one POST for that interval; reports are not replayed.
+Set `SUPERVISOR_CONTROL=off` in the supervisor process environment and restart it to disable all
+control connection dialing. It is enabled by default. Tunnel workers and `/agent/harness` keep
+their existing roles.
+
 The release is selected by VM manager's `WORKSPACED_HARNESS_IMAGE`, keeping it coordinated with the
 deployed API. A pinned release moves forward when that deployment updates the reference; `:latest`
 is checked against the registry on each start/restart too. A bootstrapped supervisor also checks independently pinned native supervisor metadata at startup

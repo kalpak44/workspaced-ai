@@ -4,6 +4,7 @@ import io.github.kalpak44.workspacedai.agenthub.AgentHubProperties;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.Heartbeat;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmManagerClient;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmMemory;
+import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmNotFoundException;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
@@ -48,8 +49,7 @@ public class AgentService {
 
   /**
    * @throws SignatureRefusedException the request is not proven to come from the VM it names
-   * @throws io.github.kalpak44.workspacedai.agenthub.vmmanager.VmNotFoundException the VM manager
-   *     no longer has the VM
+   * @throws VmNotFoundException the VM manager no longer has the VM
    */
   public void ready(SignedRequest request) {
     var vmId = authenticate(request);
@@ -74,17 +74,22 @@ public class AgentService {
    */
   public Heartbeat heartbeat(SignedRequest request) {
     var vmId = authenticate(request);
+    return heartbeat(vmId, request.body());
+  }
+
+  /** An already authenticated control connection; no nonce is claimed for its frames. */
+  public Heartbeat heartbeat(UUID vmId, byte[] payload) {
     lastSeen.touch(vmId);
     JsonNode supervisor = null;
     JsonNode firewallReport = null;
     try {
-      var body = json.readTree(request.body());
+      var body = json.readTree(payload);
       supervisor = body.path("supervisor");
       firewallReport = body.path("firewallReport");
     } catch (RuntimeException _) {
       /* A legacy heartbeat may have no body. */
     }
-    return vmManager.heartbeat(vmId, memory(request.body()), supervisor, firewallReport);
+    return vmManager.heartbeat(vmId, memory(payload), supervisor, firewallReport);
   }
 
   // A malformed reading must not fail the heartbeat, or the VM would read it as the hub being
@@ -134,8 +139,19 @@ public class AgentService {
     return vmId;
   }
 
+  /** Bind a control connection to the exact key that authenticated its upgrade. */
+  public Identity connectControl(SignedRequest request) {
+    return authenticate(request, true);
+  }
+
+  public record Identity(UUID vmId, byte[] publicKey) {}
+
   /** The VM the request is proven to come from. */
   UUID authenticate(SignedRequest request) {
+    return authenticate(request, false).vmId();
+  }
+
+  private Identity authenticate(SignedRequest request, boolean recordSeen) {
     if (request.vmId() == null || request.timestamp() == null || request.signature() == null) {
       throw new SignatureRefusedException("the request is not signed");
     }
@@ -171,7 +187,8 @@ public class AgentService {
     nonceClaims.increment();
     // A blocked database claim must not revive a request after its acceptance window closes.
     checkTimestamp(timestamp);
-    return vmId;
+    if (recordSeen) lastSeen.touch(vmId);
+    return new Identity(vmId, key);
   }
 
   private void checkTimestamp(Instant timestamp) {

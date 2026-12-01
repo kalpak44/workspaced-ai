@@ -21,7 +21,10 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -136,7 +139,7 @@ class WorkspaceJobPassTest {
     var started = new CountDownLatch(2);
     var release = new CountDownLatch(1);
     var finished = new CountDownLatch(1);
-    var interrupted = new java.util.concurrent.atomic.AtomicBoolean();
+    var interrupted = new AtomicBoolean();
     when(runtime.harness(any()))
         .thenAnswer(
             _ -> {
@@ -215,6 +218,24 @@ class WorkspaceJobPassTest {
   }
 
   @Test
+  void workerFailureStillVisitsAndDrainsEveryItemUnderBackpressure() {
+    var visited = ConcurrentHashMap.<Integer>newKeySet();
+    try (var executor = new WorkspaceJobExecutor(2, 10)) {
+      assertThatThrownBy(
+              () ->
+                  executor.forEach(
+                      IntStream.range(0, 100).boxed().toList(),
+                      item -> {
+                        visited.add(item);
+                        if (item == 0) throw new IllegalStateException("unavailable");
+                      }))
+          .hasCauseInstanceOf(IllegalStateException.class);
+    }
+    assertThat(visited)
+        .containsExactlyInAnyOrderElementsOf(IntStream.range(0, 100).boxed().toList());
+  }
+
+  @Test
   void rejectsConcurrencyThatWouldExhaustTheDatabasePool() {
     for (var parallelism : new int[] {0, -1, 10, 11}) {
       assertThatIllegalArgumentException()
@@ -241,7 +262,7 @@ class WorkspaceJobPassTest {
       var closing = callers.submit(executor::close);
       try {
         assertThatThrownBy(() -> closing.get(100, TimeUnit.MILLISECONDS))
-            .isInstanceOf(java.util.concurrent.TimeoutException.class);
+            .isInstanceOf(TimeoutException.class);
       } finally {
         release.countDown();
       }
@@ -251,7 +272,7 @@ class WorkspaceJobPassTest {
       executor.close();
     }
     assertThatThrownBy(() -> executor.forEach(List.of(1), _ -> {}))
-        .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+        .isInstanceOf(RejectedExecutionException.class);
   }
 
   private Runnable job(boolean firewall, WorkspaceJobExecutor executor) {

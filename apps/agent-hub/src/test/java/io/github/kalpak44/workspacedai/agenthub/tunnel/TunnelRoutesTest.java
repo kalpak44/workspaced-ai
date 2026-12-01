@@ -34,6 +34,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -54,7 +55,7 @@ class TunnelRoutesTest {
   @Autowired EnrollmentService enrollments;
   @Autowired WorkerRegistry registry;
   @Autowired AgentRepository agents;
-  @Autowired org.springframework.core.env.Environment environment;
+  @Autowired Environment environment;
 
   private final HttpClient http = HttpClient.newHttpClient();
 

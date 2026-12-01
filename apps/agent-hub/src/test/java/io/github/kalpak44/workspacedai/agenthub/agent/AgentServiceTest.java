@@ -9,6 +9,7 @@ import io.github.kalpak44.workspacedai.agenthub.vmmanager.Heartbeat;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmManagerClient;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmMemory;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmNotFoundException;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -30,8 +31,7 @@ class AgentServiceTest {
   static final String HARNESS_ROUTE = "/api/v1/agent/harness";
   static final byte[] HARNESS = "{\"image\":\"h\",\"environment\":{}}".getBytes();
 
-  final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
-      new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+  final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   final MutableClock clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
   final InMemoryAgentStore store = new InMemoryAgentStore();
   final List<String> reports = new CopyOnWriteArrayList<>();

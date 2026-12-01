@@ -3,7 +3,7 @@
 The one service workspace VMs talk to. Each VM's supervisor enrolls an Ed25519 public key here once, then signs every
 request after it; the agent hub checks the signature and passes what the VM reports on to the VM manager. Like the
 other services, the whole app is served under the `/api/v1` context path on port 8080, health at
-`/api/v1/actuator/health` (with `/liveness` and `/readiness` probes). It has no Swagger UI. Every error body is an
+`/api/v1/actuator/health` (with `/liveness` and `/readiness` probes). It has no Swagger UI. Every HTTP error body is an
 RFC 9457 problem detail (`application/problem+json`).
 
 Only `/api/v1/agent/*` is routed from the internet, at `https://agent.workspaced.online`. The `/api/v1/internal/*`
@@ -19,8 +19,9 @@ From the VMs:
 |--------|----------------------------|-------------------------------------------------|-------------------------------------------|
 | `POST` | `/api/v1/agent/enroll`     | `{"vmId": "…", "token": "…", "publicKey": "…"}` | `204`, `400`, `401`, or `409`             |
 | `POST` | `/api/v1/agent/ready`      | none, signed                                    | `204`, `401`, `404`, or `502`             |
-| `POST` | `/api/v1/agent/heartbeat`  | none, signed                                    | `200` and `{"status"}`, `401`, `404`, or `502` |
+| `POST` | `/api/v1/agent/heartbeat`  | none, signed                                    | `200` and `{"status", "firewall"}`, `401`, `404`, or `502` |
 | `POST` | `/api/v1/agent/harness`    | none, signed                                    | `200` and `{"image", "environment"}`, `401`, `404`, `502`, or `503` |
+| `GET`  | `/api/v1/agent/connect`    | WebSocket upgrade, signed V2                    | `control.v1` negotiation, or `401` before the upgrade |
 | `GET`  | `/api/v1/agent/tunnel`     | WebSocket upgrade, signed                       | a worker socket, or `401` before the upgrade |
 
 From the VM manager:
@@ -45,7 +46,7 @@ through unread and unlogged, since it holds the VM's secret values, with `Cache-
 answering `404` (the VM was deleted) answers `404`, `503` (no harness image or no Vault) answers `503`; anything else
 it fails with, or not answering within 10 s, answers `502`.
 
-Those three routes and every tunnel worker handshake also record the agent's last-seen time, at most once per
+Those three routes, every control handshake and control heartbeat, and every tunnel worker handshake also record the agent's last-seen time, at most once per
 minute per VM in each hub instance (`workspaced.agent-hub.touch-interval`, default `PT1M`). Every call still checks
 the signature and claims its nonce; only the last-seen write is skipped. The first call after a hub restart writes.
 Successful writes are remembered in memory, with expired entries removed on writes and a cap of 10,000 VMs;
@@ -108,8 +109,9 @@ rolling back the hub without rolling back supervisors.
 
 The hub shares the API's PostgreSQL database and owns no migrations. `V15__agent_hub.sql` creates
 `enrollment_token` and `agent`; `V87__agent_request_nonces.sql` adds `agent_request_nonce` and its expiry
-index. Deploy the API first: Hibernate validates these tables at hub startup. Tests use equivalent
-DDL in `src/test/resources/schema.sql`, which must match both migrations.
+index. `V88__vm_connection.sql` adds the control ownership registry `vm_connection`. Deploy the API first: Hibernate validates the mapped agent tables at hub startup, and control connections require
+the registry table. Tests use equivalent
+DDL in `src/test/resources/schema.sql`, which must match these migrations.
 
 ## Tunnel
 
@@ -122,7 +124,40 @@ as the harness writes it, and `{"type": "end"}`. A WebSocket on the same prefix 
 frame whose first byte is `0x01` (text) or `0x02` (binary). `{"type": "error", "status", "message"}` ends either kind.
 The supervisor replaces a worker the moment it is taken, so no call waits for a handshake, and sets the harness's
 password on each call itself, so the password never crosses the tunnel and the API's `Authorization` is dropped.
-Workers live in this pod's memory, which is why it runs as one replica, replaced rather than rolled.
+Workers live in each pod's memory. The two replicas discover each other through the
+`workspaced-ai-agent-hub-peers` headless Service and forward calls to the pod holding an idle worker.
+
+## Control connection
+
+The wire contract and shared Java/Go test vectors are [agent-protocol.md](agent-protocol.md) and
+[agent-protocol-vectors.json](agent-protocol-vectors.json). `/agent/connect` authenticates its empty-body GET
+once using the existing V2 verifier and nonce claim. It disables compression and subprotocols; binary messages
+carry the five-byte protocol header and a strict JSON envelope. The transport responds to supervisor pings.
+`hello` must arrive within 10 seconds. Text, malformed framing, invalid envelopes and oversized messages get the
+protocol's error or close code. Unknown message types get a correlated `unknown_type` error; metric types use a
+fixed allowlist.
+
+The endpoint remains available with `workspaced.features.control-v1=false` (the default), configured by
+`WORKSPACED_FEATURES_CONTROL_V1`. `welcome.features` is the intersection of announced capabilities and enabled
+backend support. This backend supports only `control.v1`; all other capabilities retain their legacy paths.
+With the flag off, welcome lists no features and the socket closes, so the supervisor keeps signed POST
+heartbeats. With the flag on and `control.v1` announced, welcome selects it and sets `heartbeatSeconds:30`.
+Control heartbeats reuse the POST's VM manager forwarding and the same throttled last-seen writer, without
+claiming another nonce. Until `state.v1` is negotiated, `heartbeat.result` returns the existing status and firewall
+commands, correlated to the heartbeat id. No heartbeat envelope is persisted.
+
+`vm_connection` stores this pod's address (`POD_IP`, falling back to the configured peer self address, or `local`),
+connection time, supervisor version and announced capabilities. An authenticated replacement fences the previous
+owner immediately; only the current owner can negotiate or process complete application frames. A same-pod
+replacement closes its predecessor immediately with `1008`. Each pod also reconciles its sockets once a second
+against one database snapshot, closing remote replacements, revoked agents and replaced keys with `1008`.
+Enrollment deletion invalidates the registry in the same transaction, including deletion followed by re-enrollment
+of the same key. Cleanup matches `(vm_id, pod, connected_at)`, so an old disconnect cannot remove its replacement.
+Database failures fail closed. Registry reads perform no last-seen writes.
+
+On shutdown, the hub stops accepting control upgrades, concurrently sends every connection `reconnect` with a
+random `afterMs` between 1,000 and 5,000, waits up to 30 seconds for clients to leave, closes remaining sockets
+with `1001`, and removes this pod's registry rows. Control sockets do not replace tunnel workers in this phase.
 
 ## Configuration
 
@@ -139,6 +174,8 @@ Workers live in this pod's memory, which is why it runs as one replica, replaced
 | `WORKSPACED_AGENT_HUB_WORKER_WAIT` | `10s`                                        | how long a call waits for a free worker     |
 | `WORKSPACED_AGENT_HUB_MAX_WORKERS` | `64`                                         | how many workers one VM may hold open       |
 | `WORKSPACED_AGENT_HUB_TOUCH_INTERVAL` | `PT1M`                                    | minimum time between last-seen writes per VM per hub; `PT0S` writes every time |
+| `WORKSPACED_FEATURES_CONTROL_V1` | `false`                                    | enable negotiated control heartbeats; endpoint stays available |
+| `POD_IP`                      | peer self address, or `local`                    | owning pod address in `vm_connection` |
 | `HOSTNAME`                    | `local`                                          | pod name on every metric                   |
 
 ## Control plane metrics
@@ -155,6 +192,10 @@ in separate series when Prometheus scrapes through their shared Service. The tab
 | `agent.hub.nonce.claims` | Counter | None | A nonce claim succeeds, including when a later action fails. |
 | `agent.hub.touch.writes` | Counter | None | A last-seen store call returns successfully. |
 | `agent.hub.touch.skipped` | Counter | None | An authenticated call skips the last-seen write within the interval. |
+| `agent.hub.control.connections` | Gauge | None | Current local control connections. |
+| `agent.hub.control.connects` | Counter | `outcome=accepted` or `refused` | An upgrade is authenticated and established, or refused; accepted includes reconnects. |
+| `agent.hub.control.messages` | Counter | `direction=in` or `out`; `type` from the fixed catalogue, otherwise `other` | A decoded control envelope arrives or an application frame is sent. |
+| `agent.hub.control.connection.age` | Timer | None | A local connection closes, recording its transport lifetime. |
 
 Only the pod dispatching to a local worker counts the exchange, so peer forwarding does not double-count it.
 `sent` means the head was sent, not that the harness returned a successful response; `send_failed` counts a dead
@@ -174,10 +215,11 @@ remain operator tasks.
 ## Code layout
 
 - `agent` — the domain: `EnrollmentService` (issue, enroll, revoke), `AgentService` (check a signed request, pass the
-  report on), `AgentStore` and its `JdbcAgentStore` over `JdbcClient`, and `Ed25519Keys`. Services take a `Clock` and
+  report on), `AgentStore` and its `JpaAgentStore`, and `Ed25519Keys`. Services take a `Clock` and
   throw domain exceptions; none of them knows HTTP.
 - `agent.web` — the controllers, `ApiExceptionHandler` turning the domain exceptions into problem details, and
   `InternalRoutesFilter`.
+- `control` — frame/envelope codecs, signed WebSocket negotiation, PostgreSQL ownership fencing, revocation reconciliation and graceful drain.
 - `vmmanager` — `VmManagerClient`, the VM manager as this app uses it, and `HttpVmManagerClient` over an injected
   `HttpClient`.
 
