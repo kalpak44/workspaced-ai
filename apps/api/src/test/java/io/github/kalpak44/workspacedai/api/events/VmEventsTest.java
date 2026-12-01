@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.api.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -19,12 +20,17 @@ import io.github.kalpak44.workspacedai.api.compute.VmManager;
 import io.github.kalpak44.workspacedai.api.firewall.FirewallRequests;
 import io.github.kalpak44.workspacedai.api.firewall.FirewallService;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
+import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.harness.OpenCodeHarness;
 import io.github.kalpak44.workspacedai.api.provider.ApiKeyCheck;
 import io.github.kalpak44.workspacedai.api.provider.ModelProvider;
 import io.github.kalpak44.workspacedai.api.runtime.AgentHubClient;
 import io.github.kalpak44.workspacedai.api.runtime.AgentHubProperties;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
+import io.github.kalpak44.workspacedai.api.session.Session;
+import io.github.kalpak44.workspacedai.api.session.SessionService;
+import io.github.kalpak44.workspacedai.api.task.TaskRunner;
+import io.github.kalpak44.workspacedai.api.task.TaskService;
 import io.github.kalpak44.workspacedai.api.workspace.ReadyWorkspaces;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEvents;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
@@ -40,8 +46,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -59,11 +68,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -114,7 +125,7 @@ class VmEventsTest {
               assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
               started.countDown();
               assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
-              return new VmEventHandler.Prepared(null, null, null, null);
+              return new VmEventHandler.Prepared(null, null, null, null, null);
             });
     var ids = new ArrayList<String>();
     for (int i = 0; i < 3; i++) ids.add(insert("event.services.status", UUID.randomUUID(), "{}"));
@@ -176,7 +187,7 @@ class VmEventsTest {
     var handler = mock(VmEventHandler.class);
     when(handler.prepare(any()))
         .thenThrow(new IllegalStateException("unavailable"))
-        .thenReturn(new VmEventHandler.Prepared(null, null, null, null));
+        .thenReturn(new VmEventHandler.Prepared(null, null, null, null, null));
     var id = insert("event.services.status", UUID.randomUUID(), "{}");
     var consumer = consumer(handler);
     consumer.poll();
@@ -206,8 +217,8 @@ class VmEventsTest {
   void serviceStatusCompletesWithoutLookingUpAVmAndFutureTypesAreLeftForTheirOwner() {
     var hub = mock(AgentHubClient.class);
     var id = insert("event.services.status", UUID.randomUUID(), "{}");
-    var future = insert("event.task.due", UUID.randomUUID(), "{}");
-    consumer(new VmEventHandler(lookup(), firewall, hub)).poll();
+    var future = insert("event.harness.completion", UUID.randomUUID(), "{}");
+    consumer(new VmEventHandler(lookup(), firewall, hub, mock(TaskDueEvents.class))).poll();
     assertThat(processed(id)).isTrue();
     assertThat(processed(future)).isFalse();
     verifyNoInteractions(vmManager, hub);
@@ -218,7 +229,8 @@ class VmEventsTest {
     assertThat(disabledChannel.isRunning()).isFalse();
     assertThat(disabledChannel.isAutoStartup()).isFalse();
     var handler = mock(VmEventHandler.class);
-    when(handler.prepare(any())).thenReturn(new VmEventHandler.Prepared(null, null, null, null));
+    when(handler.prepare(any()))
+        .thenReturn(new VmEventHandler.Prepared(null, null, null, null, null));
     var channel = new VmEventChannel(database, consumer(handler), workspaceEvents, ENABLED);
     try {
       channel.start();
@@ -233,7 +245,8 @@ class VmEventsTest {
   @Test
   void scheduledThirtySecondPollFindsRowsWithoutNotify() {
     var handler = mock(VmEventHandler.class);
-    when(handler.prepare(any())).thenReturn(new VmEventHandler.Prepared(null, null, null, null));
+    when(handler.prepare(any()))
+        .thenReturn(new VmEventHandler.Prepared(null, null, null, null, null));
     var consumer = consumer(handler);
     var scheduler = new ThreadPoolTaskScheduler();
     scheduler.initialize();
@@ -293,7 +306,7 @@ class VmEventsTest {
                   URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1/"),
                   file),
               new OpenCodeHarness(JSON));
-      var handler = new VmEventHandler(lookup(), firewall, hub);
+      var handler = new VmEventHandler(lookup(), firewall, hub, mock(TaskDueEvents.class));
       var consumer = consumer(handler);
       var id =
           insert(
@@ -363,7 +376,10 @@ class VmEventsTest {
     var workspace = create();
     var vm = UUID.randomUUID();
     when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
-    var consumer = consumer(new VmEventHandler(lookup(), firewall, mock(AgentHubClient.class)));
+    var consumer =
+        consumer(
+            new VmEventHandler(
+                lookup(), firewall, mock(AgentHubClient.class), mock(TaskDueEvents.class)));
     var channel = new VmEventChannel(database, consumer, workspaceEvents, ENABLED);
     // A second replica has its own subscribers; the committed notification must reach both.
     var elsewhere = mock(WorkspaceEvents.class);
@@ -399,6 +415,194 @@ class VmEventsTest {
       channel.stop();
       otherChannel.stop();
     }
+  }
+
+  @Test
+  void taskEventsCreateOneSessionWithTheSharedPromptAndDedupeAcrossConsumers() {
+    var workspace = create();
+    var vm = UUID.randomUUID();
+    when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
+    when(vmManager.vmIdFor(workspace)).thenReturn(Optional.of(vm));
+    var runtime = mock(WorkspaceRuntime.class);
+    when(runtime.harness(workspace))
+        .thenReturn(Optional.of(new HarnessEndpoint(URI.create("http://harness.test"), "")));
+    var sessions = mock(SessionService.class);
+    var sessionId = UUID.randomUUID();
+    when(sessions.createForTask(workspace, "daily"))
+        .thenAnswer(
+            _ -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              return new Session(sessionId, "daily", "/session", Instant.EPOCH, true, "daily");
+            });
+    var handler = taskHandler(runtime, sessions);
+    var first = insert("event.task.due", vm, taskPayload("2026-12-01T10:00:00Z"));
+    var consumer = consumer(handler);
+    consumer.poll();
+    consumer.poll();
+    assertThat(processed(first)).isTrue();
+    var duplicate = insert("event.task.due", vm, taskPayload("2026-12-01T10:00:00.000Z"));
+    consumer(taskHandler(runtime, sessions)).poll();
+    assertThat(processed(duplicate)).isTrue();
+    verify(sessions, times(1)).createForTask(workspace, "daily");
+    verify(sessions)
+        .send(
+            workspace,
+            sessionId,
+            "This is a run of the scheduled task \"daily\" (~/.config/workspaced/tasks/daily.md). Nobody is watching while it runs.\n\nDo the work.");
+    verifyNoMoreInteractions(sessions);
+    assertThat(
+            metrics
+                .get("control.plane.events.processed")
+                .tags("type", "event.task.due", "outcome", "ok")
+                .counter()
+                .count())
+        .isEqualTo(2);
+    var next = insert("event.task.due", vm, taskPayload("2026-12-01T10:01:00Z"));
+    consumer.poll();
+    assertThat(processed(next)).isTrue();
+    verify(sessions, times(2)).createForTask(workspace, "daily");
+  }
+
+  @Test
+  void stoppedMissingOrReplacedWorkspaceTaskEventsAreProcessedWithoutSessions() {
+    var workspace = create();
+    var vm = UUID.randomUUID();
+    var runtime = mock(WorkspaceRuntime.class);
+    var sessions = mock(SessionService.class);
+    when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "STOPPED")));
+    var consumer = consumer(taskHandler(runtime, sessions));
+    var stopped = insert("event.task.due", vm, taskPayload("2026-12-01T10:00:00Z"));
+    consumer.poll();
+    assertThat(processed(stopped)).isTrue();
+    when(vmManager.vms())
+        .thenReturn(List.of(new ProvisionedVm(vm, UUID.randomUUID(), "cx23", "READY")));
+    var missing = insert("event.task.due", vm, taskPayload("2026-12-01T10:01:00Z"));
+    consumer.poll();
+    assertThat(processed(missing)).isTrue();
+    when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
+    when(vmManager.vmIdFor(workspace)).thenReturn(Optional.of(UUID.randomUUID()));
+    var replaced = insert("event.task.due", vm, taskPayload("2026-12-01T10:02:00Z"));
+    consumer.poll();
+    assertThat(processed(replaced)).isTrue();
+    verifyNoInteractions(runtime, sessions);
+  }
+
+  @Test
+  void taskSendRetriesReuseTheSessionAndBillingRefusalsAreProcessed() {
+    var workspace = create();
+    var vm = UUID.randomUUID();
+    when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
+    when(vmManager.vmIdFor(workspace)).thenReturn(Optional.of(vm));
+    var runtime = mock(WorkspaceRuntime.class);
+    when(runtime.harness(workspace))
+        .thenReturn(Optional.of(new HarnessEndpoint(URI.create("http://harness.test"), "")));
+    var sessions = mock(SessionService.class);
+    var session = new Session(UUID.randomUUID(), "daily", "/session", Instant.EPOCH, true, "daily");
+    when(sessions.createForTask(workspace, "daily")).thenReturn(session);
+    doThrow(new IllegalStateException("unavailable"))
+        .doNothing()
+        .when(sessions)
+        .send(eq(workspace), eq(session.id()), anyString());
+    var consumer = consumer(taskHandler(runtime, sessions));
+    var id = insert("event.task.due", vm, taskPayload("2026-12-01T10:00:00Z"));
+    consumer.poll();
+    assertThat(processed(id)).isFalse();
+    var duplicate = insert("event.task.due", vm, taskPayload("2026-12-01T10:00:00Z"));
+    var another = consumer(taskHandler(runtime, sessions));
+    // The different id cannot create a session while the original delivery is pending.
+    var duplicateEvent = events.findById(duplicate).orElseThrow();
+    assertThatThrownBy(() -> taskHandler(runtime, sessions).prepare(duplicateEvent))
+        .isInstanceOf(IllegalStateException.class);
+    verify(sessions, times(1)).createForTask(workspace, "daily");
+    consumer.poll();
+    another.poll();
+    assertThat(processed(id)).isTrue();
+    assertThat(processed(duplicate)).isTrue();
+    verify(sessions, times(1)).createForTask(workspace, "daily");
+    verify(sessions, times(2)).send(eq(workspace), eq(session.id()), anyString());
+    doThrow(new IllegalStateException("unavailable"))
+        .when(sessions)
+        .send(eq(workspace), eq(session.id()), anyString());
+    var stoppedRetry = insert("event.task.due", vm, taskPayload("2026-12-01T10:01:00Z"));
+    consumer.poll();
+    assertThat(processed(stoppedRetry)).isFalse();
+    when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "STOPPED")));
+    consumer.poll();
+    assertThat(processed(stoppedRetry)).isTrue();
+    verify(sessions, times(2)).createForTask(workspace, "daily");
+    verify(sessions, times(3)).send(eq(workspace), eq(session.id()), anyString());
+    when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
+    when(sessions.createForTask(workspace, "daily"))
+        .thenThrow(new ResponseStatusException(HttpStatus.PAYMENT_REQUIRED));
+    var refused = insert("event.task.due", vm, taskPayload("2026-12-01T10:02:00Z"));
+    consumer.poll();
+    assertThat(processed(refused)).isTrue();
+    verify(sessions, times(3)).send(eq(workspace), eq(session.id()), anyString());
+  }
+
+  @Test
+  void taskRunnerSkipsOnlyTaskCapableVmsAndResumesPollingAfterDisconnect() {
+    var pushed = create();
+    var polled = create();
+    var pushedVm = UUID.randomUUID();
+    var polledVm = UUID.randomUUID();
+    when(vmManager.vms())
+        .thenReturn(
+            List.of(
+                new ProvisionedVm(pushedVm, pushed, "cx23", "READY"),
+                new ProvisionedVm(polledVm, polled, "cx23", "READY")));
+    fixtures.update(
+        "INSERT INTO vm_connection (vm_id,pod,connected_at,capabilities) VALUES (?, 'test', now(), ARRAY['events.v1','tasks.v1'])",
+        pushedVm);
+    fixtures.update(
+        "INSERT INTO vm_connection (vm_id,pod,connected_at,capabilities) VALUES (?, 'test', now(), ARRAY['events.v1'])",
+        polledVm);
+    var runtime = mock(WorkspaceRuntime.class);
+    var endpoint = new HarnessEndpoint(URI.create("http://harness.test"), "");
+    when(runtime.harness(any())).thenReturn(Optional.of(endpoint));
+    var harness = mock(Harness.class);
+    var tasks = new TaskService(workspaceRepository, runtime, harness);
+    try (var executor = new WorkspaceJobExecutor(1, 10)) {
+      var runner =
+          new TaskRunner(
+              workspaceRepository,
+              new ReadyWorkspaces(vmManager),
+              runtime,
+              tasks,
+              mock(SessionService.class),
+              new JobMetrics(metrics),
+              executor,
+              lookup());
+      runner.run();
+      verify(runtime, never()).harness(pushed);
+      verify(runtime).harness(polled);
+      verify(harness, times(1)).taskFiles(endpoint);
+      fixtures.update("DELETE FROM vm_connection WHERE vm_id = ?", pushedVm);
+      runner.run();
+      verify(runtime).harness(pushed);
+      verify(runtime, times(2)).harness(polled);
+    }
+  }
+
+  private VmEventHandler taskHandler(WorkspaceRuntime runtime, SessionService sessions) {
+    return new VmEventHandler(
+        lookup(),
+        firewall,
+        mock(AgentHubClient.class),
+        new TaskDueEvents(store, vmManager, workspaceRepository, runtime, sessions));
+  }
+
+  private String taskPayload(String minute) {
+    return JSON.writeValueAsString(
+        Map.of(
+            "task",
+            "daily",
+            "minute",
+            minute,
+            "prompt",
+            "---\ncron: * * * * *\ntimezone: UTC\n---\nDo the work.",
+            "sha256",
+            "aeca8bf8aa7244b4fb77327fbab59c6087f9e5f73b656bb1eed7f77ceb9d0a8f"));
   }
 
   private UUID create() {

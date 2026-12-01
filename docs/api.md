@@ -468,15 +468,17 @@ workspace restarts.
 
 ## Scheduled tasks
 
-`TaskRunner` checks schedules once a minute, using one minute captured at the start of the pass for every
-workspace. Each task or firewall pass lists VMs once through the VM manager API and intersects its existing
-workspace selection with the ids whose VM status is `READY`. Stopped, provisioning, restarting and VM-less
+`TaskRunner` checks schedules once a minute for VMs that have not negotiated `tasks.v1`, using one
+minute captured at the start of the pass for every workspace. With the API events flag enabled, the runner
+uses the same bounded connection-registry lookup as the firewall poll and skips only `tasks.v1` VMs;
+`events.v1` alone does not suppress tasks. Disconnecting restores polling on the next pass. Each task or
+firewall pass lists VMs once through the VM manager API and intersects its existing workspace selection with the ids whose VM status is `READY`. Stopped, provisioning, restarting and VM-less
 workspaces are not polled. If listing VMs fails, the pass logs one warning and uses its unfiltered selection,
 so a VM manager outage does not stop tasks; firewall selection still requires the agent opt-in. Each due task
 runs once in its own session, with its existing task name and prompt. Missed minutes are not made up later.
 
-Task files in `~/.config/workspaced/tasks/` are still listed and read on each pass. The harness's `/api/fs/list`
-entries contain only `path` and `type`, with no modification time, so files cannot be cached safely by their
+For polled VMs, task files in `~/.config/workspaced/tasks/` are still listed and read on each pass. The
+harness's `/api/fs/list` entries contain only `path` and `type`, with no modification time, so files cannot be cached safely by their
 listing metadata. Edits and deletions continue to take effect on the next pass.
 
 ## Workspace firewall
@@ -619,8 +621,8 @@ default label handling, Prometheus renames the meters' `job` tag to `exported_jo
 Set `WORKSPACED_FEATURES_EVENTS_V1=true` (`workspaced.features.events-v1`, default `false`) on the API
 alongside the hub's event flag. Disabled APIs start no event listener and retain the existing firewall file poll.
 The hub owns event insertion; the API maps the same `vm_event` table and updates only `processed_at`.
-It handles `event.firewall.request`, `event.files.changed` and `event.services.status`; future event types are
-left for their owning consumers.
+It handles `event.task.due`, `event.firewall.request`, `event.files.changed` and `event.services.status`;
+future event types are left for their owning consumers.
 
 The API listens on PostgreSQL `vm_event` and polls every 30 seconds to recover missed notifications. Each
 pass scans at most 100 rows in id order, continuing its cursor on the next pass. A short repository transaction
@@ -629,18 +631,36 @@ prevents another API from handling that row after the claim commits. Completion 
 No database transaction or row lock spans a VM manager or hub call. Handler calls have the existing bounded
 VM manager timeout and a 30-second hub request timeout. The lease must exceed the combined handler timeouts.
 
-Failures leave the event unprocessed. Attempts and prepared firewall replies are retained in a bounded map
-of 1,000 event ids per API process; delivery retries reuse the prepared answer. After five failures the API logs
-`failed` and leaves the row for investigation, because this schema has no error or attempt column. Restarting
+Failures leave the event unprocessed. Attempts, prepared task sessions and firewall replies are retained in
+a bounded map of 1,000 event ids per API process; delivery retries reuse the prepared session or answer.
+After five failures the API logs `failed` and leaves the row for investigation, because this schema has no error or attempt column. Restarting
 an API resets this in-memory budget, and another replica has its own budget. A full tracking map leaves new
 rows unprocessed. Open/close operations are idempotent and result retries keep the original business requestId;
 as with any network delivery, a crash between sending and recording completion can cause a replay.
 
 VM-to-workspace resolution uses `VmManager.vms()` with a five-second snapshot capped at 10,000 VMs, with no
 access to VM manager tables. With events enabled, the five-second firewall poll excludes workspace VMs whose
-hub-owned `vm_connection.capabilities` includes `events.v1`. Registry reads are capped at 10,000 connections. The registry stores announced capabilities, so
-coordinate the API and hub flags; capabilities alone do not prove that the hub negotiated event delivery.
+hub-owned `vm_connection.capabilities` includes negotiated `events.v1`. Registry reads are capped at 10,000
+connections. The hub records negotiated features; deploy the API consumer and enable its events flag before
+enabling the corresponding hub flags.
 Failure to read or map the handoff metadata aborts that polling pass rather than answering through both paths.
+
+Task events are consumed through the same row claims and `control.plane.events.processed` counter,
+with `type=event.task.due`. The API deduplicates `(vm, task, minute)` against processed task events in the
+existing `vm_event` table, including equivalent UTC minute encodings, across API replicas. A different id
+waits while an earlier event for the same task minute remains pending, so a failed delivery cannot create a
+second session through that id. This guard lasts for the existing seven-day processed-row retention; a replay after cleanup or a crash between harness
+delivery and recording completion can run again. No schema or migration is added.
+
+Before creating a task session, the handler reads fresh VM manager state and requires the sending VM to
+be `READY`, its workspace to exist, and that workspace's current VM to match the sender. It requires a
+harness endpoint and uses `SessionService.createForTask`, which checks AI credits and provider eligibility
+before creating resources; sending rechecks the same policies and current VM readiness/ownership, including
+on retries. Missing, stopped, replaced, or payment/permission refused workspaces are marked processed without starting a run. Temporary failures remain retryable. The event
+prompt is the entire Markdown file: the API uses the existing `TaskFile` parser and shared `TaskRunner.prompt`
+wording to send its body in a session named for the task; blank bodies are skipped. It does not read task files
+back over the tunnel. A send retry reuses the already created session. Task-list reads for the UI and
+`event.files.changed {area:"tasks"}` refreshes remain on their existing paths.
 
 Firewall events call the same opt-in check, parser and `FirewallService` path as the file poll. The API posts
 `{"type":"firewall.result","payload":{"requestId":"…","text":"…"}}` to the hub's

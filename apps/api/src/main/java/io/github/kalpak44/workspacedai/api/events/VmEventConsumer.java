@@ -119,7 +119,10 @@ class VmEventConsumer {
   private void count(VmEventEntity event, String outcome) {
     var type =
         switch (event.getType()) {
-          case "event.firewall.request", "event.files.changed", "event.services.status" ->
+          case "event.firewall.request",
+              "event.files.changed",
+              "event.services.status",
+              "event.task.due" ->
               event.getType();
           default -> "other";
         };

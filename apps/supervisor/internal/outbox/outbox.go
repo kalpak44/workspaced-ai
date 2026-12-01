@@ -34,6 +34,7 @@ type Queue struct {
 	dir     string
 	entries []Entry
 	bytes   int
+	tasks   taskReceipts
 }
 
 func Open(dir string) (*Queue, error) {
@@ -44,6 +45,9 @@ func Open(dir string) (*Queue, error) {
 		return nil, fmt.Errorf("outbox permissions: %w", err)
 	}
 	q := &Queue{dir: dir}
+	if err := q.loadTaskReceipts(); err != nil {
+		return nil, err
+	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("outbox listing: %w", err)
@@ -104,6 +108,10 @@ func (q *Queue) Put(data []byte) error {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.put(e, data)
+}
+
+func (q *Queue) put(e Entry, data []byte) error {
 	for _, old := range q.entries {
 		if old.ID == e.ID {
 			if bytes.Equal(old.Data, data) {
@@ -163,6 +171,16 @@ func (q *Queue) Ack(id string) error {
 	defer q.mu.Unlock()
 	for i, e := range q.entries {
 		if e.ID == id {
+			// Close the crash window between persisting an event and its receipt.
+			if e.Type == "event.task.due" {
+				key, err := taskKey(e.Data)
+				if err != nil {
+					return err
+				}
+				if err := q.rememberTask(key); err != nil {
+					return err
+				}
+			}
 			return q.remove(i)
 		}
 	}

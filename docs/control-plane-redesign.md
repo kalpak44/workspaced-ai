@@ -556,9 +556,11 @@ Done when:
 - [ ] Supervisor: parse `tasks/*.md` (frontmatter `cron`, `timezone`, body) when a file changes; check every
       schedule each minute; send `event.task.due`.
 - [ ] Supervisor: work out the clock offset from `welcome.serverTime`; above 30 s, report it and stop firing tasks.
-- [ ] API: `event.task.due` handler (4.10) with deduplication on `(vm, task, minute)`.
-- [ ] API: `TaskRunner` skips VMs with `tasks.v1`.
-- [ ] API: send `event.files.changed {tasks}` on to the UI's existing event stream, so the Tasks page refreshes.
+- [x] Hub: gate `event.task.due` on negotiated `tasks.v1` plus `events.v1`, validate payload and prompt hash;
+      record negotiated features for the polling handoff.
+- [x] API: `event.task.due` handler (4.10) with deduplication on `(vm, task, minute)`.
+- [x] API: `TaskRunner` skips VMs with `tasks.v1`.
+- [x] API: send `event.files.changed {tasks}` on to the UI's existing event stream, so the Tasks page refreshes.
 
 Done when:
 

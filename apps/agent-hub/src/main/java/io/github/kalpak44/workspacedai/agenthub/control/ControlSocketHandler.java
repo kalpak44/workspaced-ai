@@ -63,6 +63,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   private final String pod;
   private final boolean enabled;
   private final boolean eventsEnabled;
+  private final boolean tasksEnabled;
   private final VmEventStore events;
   private final EventRateLimiter rateLimit;
   // One entry per live VM; Tomcat bounds all accepted sockets with max-connections.
@@ -90,6 +91,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     this.pod = properties.pod().isBlank() ? "local" : properties.pod();
     this.enabled = features.controlV1();
     this.eventsEnabled = features.eventsV1();
+    this.tasksEnabled = features.tasksV1();
     this.events = events;
     this.rateLimit = rateLimit;
     meters.gauge("agent.hub.control.connections", connections, Map::size);
@@ -230,7 +232,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
           return;
         }
         if (eventType != null) {
-          if (!c.events) {
+          if (!c.events || (envelope.type().equals("event.task.due") && !c.tasks)) {
             eventCount(eventType, "refused");
             c.error(envelope.id(), "capability_required");
             return;
@@ -280,13 +282,18 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
               c.close(1008);
               return;
             }
+            c.control = enabled;
+            c.events = enabled && eventsEnabled && capabilities.contains("events.v1");
+            c.tasks = c.events && tasksEnabled && capabilities.contains("tasks.v1");
+            var selected = new ArrayList<String>();
+            if (c.control) selected.add("control.v1");
+            if (c.events) selected.add("events.v1");
+            if (c.tasks) selected.add("tasks.v1");
             if (!store.hello(
-                c.owner, envelope.payload().path("supervisorVersion").asText(), capabilities)) {
+                c.owner, envelope.payload().path("supervisorVersion").asText(), selected)) {
               c.close(1008);
               return;
             }
-            c.control = enabled;
-            c.events = enabled && eventsEnabled && capabilities.contains("events.v1");
             c.negotiated = true;
             c.send(
                 "welcome",
@@ -297,9 +304,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
                     "heartbeatSeconds",
                     30,
                     "features",
-                    c.events
-                        ? List.of("control.v1", "events.v1")
-                        : enabled ? List.of("control.v1") : List.of()));
+                    selected));
             if (!enabled) c.close(1000);
           }
           case "heartbeat" -> {
@@ -509,6 +514,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     volatile boolean negotiated;
     boolean control;
     boolean events;
+    boolean tasks;
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
       this.session = session;

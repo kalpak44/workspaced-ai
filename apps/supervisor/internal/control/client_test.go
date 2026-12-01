@@ -123,7 +123,7 @@ func welcomeHub(t *testing.T, conn *websocket.Conn, features []string) (envelope
 		BootID            string
 	}
 	_ = json.Unmarshal(hello.Payload, &p)
-	if p.SupervisorVersion != "test-1" || len(p.Capabilities) != 2 || p.Capabilities[0] != "control.v1" || p.Capabilities[1] != "events.v1" || p.ObservedRevision != 0 || p.BootID == "" {
+	if p.SupervisorVersion != "test-1" || len(p.Capabilities) != 3 || p.Capabilities[0] != "control.v1" || p.Capabilities[1] != "events.v1" || p.Capabilities[2] != "tasks.v1" || p.ObservedRevision != 0 || p.BootID == "" {
 		t.Errorf("hello payload = %+v", p)
 	}
 	return hello, writeHub(t, conn, "welcome", &hello.ID, map[string]any{

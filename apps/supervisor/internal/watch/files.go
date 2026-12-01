@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,31 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+// ReadDir lists a bounded directory through the same symlink-free path as ReadFile.
+func ReadDir(ctx context.Context, path string, limit int) ([]os.DirEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	parent, name, err := openParent(path)
+	if err != nil {
+		return nil, err
+	}
+	defer parent.Close()
+	dir, err := openDirectory(parent, name)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(limit + 1)
+	if err != nil && err != io.EOF {
+		return nil, fmt.Errorf("directory read: %w", err)
+	}
+	if len(entries) > limit {
+		return nil, errors.New("directory entry limit exceeded")
+	}
+	return entries, nil
+}
 
 // openParent pins every directory and rejects symlinks before opening the leaf.
 func openParent(path string) (*os.File, string, error) {

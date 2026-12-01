@@ -4,7 +4,11 @@ import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -19,7 +23,11 @@ import tools.jackson.databind.node.ObjectNode;
 @Component
 public final class EnvelopeCodec {
   public static final Set<String> EVENT_TYPES =
-      Set.of("event.firewall.request", "event.files.changed", "event.services.status");
+      Set.of(
+          "event.firewall.request",
+          "event.files.changed",
+          "event.services.status",
+          "event.task.due");
   public static final Set<String> TYPES =
       Set.of(
           "hello",
@@ -135,6 +143,7 @@ public final class EnvelopeCodec {
                   && (p.path("firewall").isNull() || rules(p.path("firewall")));
           case "reconnect" -> e.re() == null && integer(p.path("afterMs"), 0, 60000);
           case "ack" -> e.re() != null;
+          case "event.task.due" -> e.re() == null && task(p);
           case "event.firewall.request" ->
               e.re() == null && ulid(p.path("requestId")) && boundedText(p.path("text"), 1024);
           case "event.files.changed" ->
@@ -170,6 +179,26 @@ public final class EnvelopeCodec {
     byte[] bytes = json.writeValueAsBytes(node);
     validate(decode(bytes));
     return FrameCodec.encode(new FrameCodec.Frame(0, 0, bytes));
+  }
+
+  private boolean task(JsonNode p) {
+    if (!text(p.path("task"))
+        || !p.path("task").asText().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
+        || !utc(p.path("minute"))
+        || !boundedText(p.path("prompt"), 65536)
+        || !text(p.path("sha256"))
+        || !p.path("sha256").asText().matches("[0-9a-f]{64}")) return false;
+    var minute = Instant.parse(p.path("minute").asText());
+    if (!minute.equals(minute.truncatedTo(ChronoUnit.MINUTES))
+        || p.path("minute").asText().contains("T24:")) return false;
+    try {
+      var hash =
+          MessageDigest.getInstance("SHA-256")
+              .digest(p.path("prompt").asText().getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(hash).equals(p.path("sha256").asText());
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 unavailable", e);
+    }
   }
 
   private boolean harness(JsonNode n) {

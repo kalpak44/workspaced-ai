@@ -36,6 +36,10 @@ public class VmConnectionEntity {
     return vmId;
   }
 
+  public boolean supportsTasks() {
+    return supportsEvents() && Arrays.asList(capabilities).contains("tasks.v1");
+  }
+
   public boolean supportsEvents() {
     return Arrays.asList(capabilities).contains("events.v1");
   }

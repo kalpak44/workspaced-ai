@@ -155,7 +155,7 @@ fixed allowlist.
 
 The endpoint remains available with `workspaced.features.control-v1=false` (the default), configured by
 `WORKSPACED_FEATURES_CONTROL_V1`. `welcome.features` is the intersection of announced capabilities and enabled
-backend support. This backend supports `control.v1` and `events.v1`; other capabilities retain their legacy paths.
+backend support. This backend supports `control.v1`, `events.v1` and `tasks.v1`; other capabilities retain their legacy paths.
 With the flag off, welcome lists no features and the socket closes, so the supervisor keeps signed POST
 heartbeats. With the flag on and `control.v1` announced, welcome selects it and sets `heartbeatSeconds:30`.
 Control heartbeats reuse the POST's VM manager forwarding and the same throttled last-seen writer, without
@@ -163,7 +163,8 @@ claiming another nonce. Until `state.v1` is negotiated, `heartbeat.result` retur
 commands, correlated to the heartbeat id. No heartbeat envelope is persisted.
 
 `vm_connection` stores this pod's address (`POD_IP`, falling back to the configured peer self address, or `local`),
-connection time, supervisor version and announced capabilities. An authenticated replacement fences the previous
+connection time, supervisor version and negotiated features in `capabilities`. This lets API polling hand off
+only features actually selected by this hub. An authenticated replacement fences the previous
 owner immediately; only the current owner can negotiate or process complete application frames. A same-pod
 replacement closes its predecessor immediately with `1008`. Each pod also reconciles its sockets once a second
 against one database snapshot, closing remote replacements, revoked agents and replaced keys with `1008`.
@@ -178,6 +179,16 @@ announce both `control.v1` and `events.v1`, and the control flag must also be en
 select `events.v1`; selection stays fixed for that connection. Enable it only with the owning event consumers
 available. The hub accepts `event.firewall.request`, `event.files.changed`, and `event.services.status`, validating
 payloads as specified in [agent-protocol.md](agent-protocol.md). Unnegotiated types get `capability_required`.
+
+`workspaced.features.tasks-v1` defaults to false (`WORKSPACED_FEATURES_TASKS_V1`). The hub selects
+`tasks.v1` only when the supervisor announces it and `events.v1` is also selected. Only then is
+`event.task.due` accepted. Its unsolicited payload requires a task name matching
+`[A-Za-z0-9][A-Za-z0-9_-]{0,62}`, a UTC instant ending in `Z` with zero seconds and fractional seconds,
+and a prompt of at most 65,536 UTF-8 bytes before JSON escaping. `sha256` must be 64 lowercase hex
+characters and match the exact prompt bytes, including task frontmatter. Invalid payloads or hash
+mismatches get `invalid_payload`, without insertion or acknowledgement. Task events use the same
+rate limit, durable insertion, acknowledgements and retention as the other events. Enable the task
+flag only after the API task consumer is deployed and its events flag is enabled.
 
 Each accepted event is inserted into `vm_event` with `ON CONFLICT DO NOTHING`. In the same transaction, a new row
 enqueues `NOTIFY vm_event` with its id. PostgreSQL emits it on commit; rollback emits nothing. The hub sends ack

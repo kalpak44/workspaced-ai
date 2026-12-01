@@ -109,6 +109,8 @@ public class SessionService {
 
   /** A scheduled task's run: titled with the task's name, and kept marked as its run. */
   public Session createForTask(UUID workspaceId, String task) {
+    requireWorkspace(workspaceId);
+    credits.requireCredits(workspaceId);
     return create(workspaceId, null, task);
   }
 

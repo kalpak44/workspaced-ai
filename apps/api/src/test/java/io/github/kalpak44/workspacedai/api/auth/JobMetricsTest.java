@@ -53,7 +53,8 @@ class JobMetricsTest {
             mock(TaskService.class),
             mock(SessionService.class),
             metrics,
-            executor)
+            executor,
+            polledWorkspaces())
         .run();
     recorded("TaskRunner", 2);
   }
@@ -131,7 +132,8 @@ class JobMetricsTest {
             mock(TaskService.class),
             mock(SessionService.class),
             metrics,
-            executor);
+            executor,
+            polledWorkspaces());
     assertThatThrownBy(runner::run).isInstanceOf(IllegalStateException.class);
     recorded("TaskRunner", 0);
   }
@@ -154,6 +156,7 @@ class JobMetricsTest {
   private VmWorkspaces polledWorkspaces() {
     var result = mock(VmWorkspaces.class);
     when(result.polled(anyList())).thenAnswer(call -> call.getArgument(0));
+    when(result.polledTasks(anyList())).thenAnswer(call -> call.getArgument(0));
     return result;
   }
 

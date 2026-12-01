@@ -279,6 +279,7 @@ class WorkspaceJobPassTest {
   private VmWorkspaces polledWorkspaces() {
     var result = mock(VmWorkspaces.class);
     when(result.polled(anyList())).thenAnswer(call -> call.getArgument(0));
+    when(result.polledTasks(anyList())).thenAnswer(call -> call.getArgument(0));
     return result;
   }
 
@@ -302,7 +303,8 @@ class WorkspaceJobPassTest {
             mock(TaskService.class),
             mock(SessionService.class),
             metrics,
-            executor)
+            executor,
+            polledWorkspaces())
         ::run;
   }
 

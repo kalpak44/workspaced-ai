@@ -49,6 +49,7 @@ import tools.jackson.databind.node.ObjectNode;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "workspaced.features.control-v1=true",
+      "workspaced.features.tasks-v1=true",
       "workspaced.agent-hub.peers.self=127.0.0.7"
     })
 @Import({TestDatabase.class, TestCallers.class, ControlRoutesTest.FixedTime.class})
@@ -99,7 +100,7 @@ class ControlRoutesTest {
                   "supervisorVersion",
                   "test",
                   "capabilities",
-                  List.of("control.v1", "events.v1"),
+                  List.of("control.v1", "events.v1", "tasks.v1"),
                   "observedRevision",
                   0,
                   "bootId",
@@ -144,7 +145,7 @@ class ControlRoutesTest {
       assertThat(row.get("pod")).isEqualTo("127.0.0.7");
       assertThat(row.get("supervisor_version")).isEqualTo("test-1");
       assertThat((String[]) ((Array) row.get("capabilities")).getArray())
-          .containsExactly("control.v1", "state.v1", "future.v1");
+          .containsExactly("control.v1");
       VM_MANAGER.vmStatus = "RESTARTING";
       VM_MANAGER.firewall = "[{\"protocol\":\"tcp\",\"port\":\"443\",\"sourceIps\":[]}]";
       try {

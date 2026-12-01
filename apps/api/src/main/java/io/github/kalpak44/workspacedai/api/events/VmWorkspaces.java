@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
@@ -35,7 +36,15 @@ public class VmWorkspaces {
 
   public List<UUID> polled(List<UUID> selected) {
     if (!features.eventsV1() || selected.isEmpty()) return selected;
-    var eventVms = connections.eventVmIds();
+    return excluding(selected, connections.eventVmIds());
+  }
+
+  public List<UUID> polledTasks(List<UUID> selected) {
+    if (!features.eventsV1() || selected.isEmpty()) return selected;
+    return excluding(selected, connections.taskVmIds());
+  }
+
+  private List<UUID> excluding(List<UUID> selected, Set<UUID> eventVms) {
     if (eventVms.isEmpty()) return selected;
     var snapshot = snapshot();
     if (!snapshot.keySet().containsAll(eventVms)) {

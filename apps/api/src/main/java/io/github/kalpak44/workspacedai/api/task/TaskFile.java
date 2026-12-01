@@ -38,7 +38,7 @@ public record TaskFile(
    * Reads a file as written by {@link #toMarkdown} or by the agent. Values may be quoted; a file
    * without front matter is all prompt and has no schedule, so it never runs.
    */
-  static TaskFile parse(String name, String text) {
+  public static TaskFile parse(String name, String text) {
     var lines = text.replace("\r\n", "\n").split("\n", -1);
     if (lines.length == 0 || !lines[0].strip().equals(FENCE)) {
       return new TaskFile(name, "", "", text);

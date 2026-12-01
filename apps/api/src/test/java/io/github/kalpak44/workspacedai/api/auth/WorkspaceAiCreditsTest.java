@@ -2,6 +2,7 @@ package io.github.kalpak44.workspacedai.api.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +15,7 @@ import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterKeyMetrics;
 import io.github.kalpak44.workspacedai.api.provider.OpenRouterMetrics;
+import io.github.kalpak44.workspacedai.api.session.SessionService;
 import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionEntity;
 import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionRepository;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceEntity;
@@ -28,6 +30,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -40,6 +43,7 @@ class WorkspaceAiCreditsTest {
   @Autowired AiConnectorRepository connectors;
   @Autowired AuthProperties properties;
   @Autowired WorkspaceAiCredits credits;
+  @Autowired SessionService sessionService;
   @Autowired JpaFixtures fixtures;
   @MockitoBean OpenRouterMetrics metrics;
   @MockitoBean Harness harness;
@@ -94,6 +98,17 @@ class WorkspaceAiCreditsTest {
                 null,
                 null,
                 null));
+  }
+
+  @Test
+  void exhaustedCreditsRefuseScheduledSessionsBeforeCreatingHarnessResources() {
+    remaining("0");
+    assertThatThrownBy(() -> sessionService.createForTask(workspace, "daily"))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            e -> assertThat(e.getStatusCode().value()).isEqualTo(402));
+    verify(harness, never()).createDirectory(any(), any());
+    assertThat(sessions.findAllVisible(workspace, owner.getId())).isEmpty();
   }
 
   @Test

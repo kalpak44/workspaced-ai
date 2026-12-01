@@ -8,9 +8,11 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/outbox"
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/tasks"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/watch"
 )
 
@@ -21,9 +23,13 @@ type requestRecord struct {
 }
 
 type events struct {
-	client  *Client
-	queue   *outbox.Queue
-	watcher *watch.Watcher
+	client       *Client
+	queue        *outbox.Queue
+	watcher      *watch.Watcher
+	tasksMu      sync.Mutex
+	schedules    []tasks.Task
+	tasksEnabled bool
+	clock        taskClock
 }
 
 func (c *Client) openEvents() (*events, error) {
@@ -35,7 +41,7 @@ func (c *Client) openEvents() (*events, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &events{c, q, watch.New(watch.Config{Root: c.cfg.HomeRoot, Log: c.cfg.Log})}, nil
+	return &events{client: c, queue: q, watcher: watch.New(watch.Config{Root: c.cfg.HomeRoot, Log: c.cfg.Log}), clock: hostClock{}}, nil
 }
 
 func (e *events) requestPath(name string) string {
@@ -80,6 +86,11 @@ func (e *events) saveRecord(record requestRecord) error {
 func (e *events) changed(ctx context.Context, change watch.Change) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if change.Area == "tasks" && e.tasksEnabled {
+		if err := e.reloadTasks(ctx); err != nil {
+			return err
+		}
 	}
 	var event envelope
 	if change.Area == "firewall" {
@@ -160,6 +171,17 @@ func (e *events) result(message envelope) error {
 func (e *events) run(ctx context.Context, s *session) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	e.tasksEnabled = s.tasks
+	tasksDone := make(chan struct{})
+	if s.tasks {
+		if err := e.reloadTasks(ctx); err != nil {
+			e.client.cfg.Log.Warn("task schedules unavailable")
+		}
+		go func() { defer close(tasksDone); e.runTasks(ctx, s) }()
+	} else {
+		close(tasksDone)
+	}
+	defer func() { cancel(); <-tasksDone }()
 	watchDone := make(chan struct{})
 	go func() { defer close(watchDone); _ = e.watcher.Run(ctx, e.changed) }()
 	defer func() { cancel(); <-watchDone }()
@@ -177,7 +199,7 @@ func (e *events) run(ctx context.Context, s *session) {
 			}
 		}
 		for _, candidate := range entries {
-			if !blocked[candidate.ID] {
+			if !blocked[candidate.ID] && (candidate.Type != "event.task.due" || s.tasks) {
 				entry = &candidate
 				break
 			}

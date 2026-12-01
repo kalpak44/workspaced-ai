@@ -7,6 +7,7 @@ import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
 import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
@@ -43,7 +44,14 @@ class TaskRunnerTest {
           new TaskService(workspaces, runtime, harness),
           sessions,
           new JobMetrics(new SimpleMeterRegistry()),
-          executor);
+          executor,
+          polledWorkspaces());
+
+  private VmWorkspaces polledWorkspaces() {
+    var result = mock(VmWorkspaces.class);
+    when(result.polledTasks(anyList())).thenAnswer(call -> call.getArgument(0));
+    return result;
+  }
 
   @AfterEach
   void closeExecutor() {

@@ -3,9 +3,11 @@ package io.github.kalpak44.workspacedai.agenthub.control;
 import static org.assertj.core.api.Assertions.*;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -14,6 +16,54 @@ import tools.jackson.databind.node.ObjectNode;
 
 class EnvelopeCodecTest {
   private final EnvelopeCodec codec = new EnvelopeCodec();
+
+  @Test
+  void taskEventsValidateNamesMinutesUtf8SizeHashAndCorrelation() throws Exception {
+    var prompt = "é".repeat(32768);
+    var payload = new HashMap<String, Object>();
+    payload.put("task", "daily_01");
+    payload.put("minute", "2026-12-01T09:00:00Z");
+    payload.put("prompt", prompt);
+    payload.put(
+        "sha256",
+        HexFormat.of()
+            .formatHex(
+                MessageDigest.getInstance("SHA-256")
+                    .digest(prompt.getBytes(StandardCharsets.UTF_8))));
+    codec.encode("event.task.due", null, payload, Instant.now());
+    assertThatThrownBy(
+            () ->
+                codec.encode(
+                    "event.task.due", "01KBDYKGM00000000000000001", payload, Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+    for (var entry :
+        Map.of(
+                "task", List.of("", "../daily", "a".repeat(64), "daily.md"),
+                "minute",
+                    List.of(
+                        "2026-12-01T09:00:01Z",
+                        "2026-12-01T09:00:00.001Z",
+                        "2026-12-01T09:00:00+00:00",
+                        "2026-13-01T09:00:00Z",
+                        "2026-12-01T24:00:00Z"),
+                "prompt", List.of(prompt + "é", 42),
+                "sha256", List.of("0".repeat(64), "A".repeat(64), "bad", 42))
+            .entrySet()) {
+      for (var value : entry.getValue()) {
+        var invalid = new HashMap<>(payload);
+        invalid.put(entry.getKey(), value);
+        assertThatThrownBy(() -> codec.encode("event.task.due", null, invalid, Instant.now()))
+            .as(entry.getKey())
+            .isInstanceOf(ProtocolException.class);
+      }
+    }
+    for (var field : List.of("task", "minute", "prompt", "sha256")) {
+      var invalid = new HashMap<>(payload);
+      invalid.remove(field);
+      assertThatThrownBy(() -> codec.encode("event.task.due", null, invalid, Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+  }
 
   @Test
   void eventPayloadsEnforceTypesGrammarsUtf8BoundsAndUnsolicitedCorrelation() {

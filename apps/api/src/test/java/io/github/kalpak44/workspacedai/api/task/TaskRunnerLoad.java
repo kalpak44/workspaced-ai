@@ -7,6 +7,7 @@ import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
 import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmManager;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
@@ -88,7 +89,8 @@ class TaskRunnerLoad {
               tasks,
               sessions,
               new JobMetrics(registry),
-              executor)
+              executor,
+              polledWorkspaces())
           .run();
       assertThat(registry.get("control.plane.job.visited").summary().totalAmount()).isEqualTo(1000);
       var duration = registry.get("control.plane.job.duration").timer();
@@ -97,6 +99,12 @@ class TaskRunnerLoad {
     } finally {
       registry.close();
     }
+  }
+
+  private static VmWorkspaces polledWorkspaces() {
+    var result = mock(VmWorkspaces.class);
+    when(result.polledTasks(anyList())).thenAnswer(call -> call.getArgument(0));
+    return result;
   }
 
   private static void latency() throws InterruptedException {

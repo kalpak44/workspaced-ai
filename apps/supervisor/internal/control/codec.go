@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/tasks"
 )
 
 const maxControl = 524288
@@ -219,7 +221,7 @@ func decodeEnvelope(data []byte) (envelope, error) {
 		if e.Re == nil {
 			return e, failure
 		}
-	case "hello", "heartbeat", "reconnect", "firewall.result", "event.firewall.request", "event.files.changed":
+	case "hello", "heartbeat", "reconnect", "firewall.result", "event.firewall.request", "event.files.changed", "event.task.due":
 		if e.Re != nil {
 			return e, failure
 		}
@@ -310,6 +312,8 @@ func validPayload(typ string, p map[string]any) bool {
 	case "event.firewall.request":
 		text, ok := p["text"].(string)
 		return validID(stringValue(p["requestId"])) && ok && len(text) <= 1024 && !strings.ContainsRune(text, 0)
+	case "event.task.due":
+		return validTaskDue(p)
 	case "event.files.changed":
 		switch p["area"] {
 		case "tasks", "instructions", "services", "variables":
@@ -327,6 +331,16 @@ func validPayload(typ string, p map[string]any) bool {
 		}
 	}
 	return true
+}
+
+func validTaskDue(p map[string]any) bool {
+	minute := stringValue(p["minute"])
+	stamp, err := time.Parse(time.RFC3339Nano, minute)
+	prompt, ok := p["prompt"].(string)
+	hash := stringValue(p["sha256"])
+	return tasks.ValidName(stringValue(p["task"])) && instant(minute) && err == nil &&
+		stamp.Second() == 0 && stamp.Nanosecond() == 0 && ok && len(prompt) <= 65536 &&
+		len(hash) == 64 && strings.Trim(hash, "0123456789abcdef") == ""
 }
 
 func validRules(v any) bool {

@@ -2,6 +2,7 @@ package io.github.kalpak44.workspacedai.api.task;
 
 import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.SessionService;
@@ -39,6 +40,7 @@ public class TaskRunner {
 
   private final JobMetrics metrics;
   private final WorkspaceJobExecutor executor;
+  private final VmWorkspaces vmWorkspaces;
 
   public TaskRunner(
       WorkspaceRepository workspaces,
@@ -47,7 +49,9 @@ public class TaskRunner {
       TaskService tasks,
       SessionService sessions,
       JobMetrics metrics,
-      WorkspaceJobExecutor executor) {
+      WorkspaceJobExecutor executor,
+      VmWorkspaces vmWorkspaces) {
+    this.vmWorkspaces = vmWorkspaces;
     this.executor = executor;
     this.metrics = metrics;
     this.workspaces = workspaces;
@@ -63,7 +67,7 @@ public class TaskRunner {
     try (var pass = metrics.start("TaskRunner")) {
       var minute = Instant.now().truncatedTo(ChronoUnit.MINUTES);
       executor.forEach(
-          readyWorkspaces.filter(workspaces.findAllIds()),
+          vmWorkspaces.polledTasks(readyWorkspaces.filter(workspaces.findAllIds())),
           workspaceId -> {
             pass.visit();
             try {
@@ -94,7 +98,7 @@ public class TaskRunner {
   /**
    * Says where the prompt came from, so the agent can tell a scheduled run from a user's message.
    */
-  static String prompt(TaskFile task) {
+  public static String prompt(TaskFile task) {
     return "This is a run of the scheduled task \""
         + task.name()
         + "\" ("

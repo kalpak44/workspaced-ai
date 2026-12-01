@@ -19,8 +19,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
     properties = {
       "workspaced.features.control-v1=true",
       "workspaced.features.events-v1=true",
+      "workspaced.features.tasks-v1=true",
       "workspaced.agent-hub.control.pod=127.0.0.1"
     })
 @Import({TestDatabase.class, TestCallers.class})
@@ -136,7 +141,7 @@ class EventsRoutesTest {
         client.send(codec.encode(entry.getKey(), null, entry.getValue(), Instant.now()));
         assertThat(client.envelope().path("type").asText()).isEqualTo("ack");
       }
-      client.send(codec.encode("event.task.due", null, Map.of(), Instant.now()));
+      client.send(codec.encode("event.task.due", null, taskPayload("Work."), Instant.now()));
       assertThat(client.envelope().path("payload").path("code").asText())
           .isEqualTo("capability_required");
     }
@@ -294,7 +299,58 @@ class EventsRoutesTest {
     assertThat(post(port, vm, " ".repeat(524289), TestCallers.API).statusCode()).isEqualTo(413);
   }
 
+  @Test
+  void taskEventsRequireBothCapabilitiesAndValidateTheHashBeforePersistence() throws Exception {
+    var vm = UUID.randomUUID();
+    var selected = List.of("control.v1", "events.v1", "tasks.v1");
+    try (var client = connect(vm, selected, selected)) {
+      var frame = codec.encode("event.task.due", null, taskPayload("Do the work."), Instant.now());
+      var event = codec.decode(FrameCodec.decode(frame.duplicate()).payload());
+      for (int i = 0; i < 2; i++) {
+        client.send(frame.duplicate());
+        assertThat(client.envelope().path("type").asText()).isEqualTo("ack");
+      }
+      assertThat(events.findAll().stream().filter(e -> e.getId().equals(event.id()))).hasSize(1);
+      var invalid = json.readTree(FrameCodec.decode(frame.duplicate()).payload()).deepCopy();
+      var invalidId = Ulids.next(Instant.now());
+      invalid.withObject("").put("id", invalidId);
+      invalid.withObject("payload").put("sha256", "0".repeat(64));
+      client.send(FrameCodec.encode(new FrameCodec.Frame(0, 0, json.writeValueAsBytes(invalid))));
+      assertError(client, "invalid_payload", invalidId);
+      assertThat(events.existsById(invalidId)).isFalse();
+    }
+    try (var client =
+        connect(UUID.randomUUID(), List.of("control.v1", "tasks.v1"), List.of("control.v1"))) {
+      var frame = codec.encode("event.task.due", null, taskPayload("Work."), Instant.now());
+      var event = codec.decode(FrameCodec.decode(frame.duplicate()).payload());
+      client.send(frame);
+      assertError(client, "capability_required", event.id());
+      assertThat(events.existsById(event.id())).isFalse();
+    }
+  }
+
+  private Map<String, String> taskPayload(String prompt) throws Exception {
+    return Map.of(
+        "task",
+        "daily",
+        "minute",
+        Instant.now().truncatedTo(ChronoUnit.MINUTES).toString(),
+        "prompt",
+        prompt,
+        "sha256",
+        HexFormat.of()
+            .formatHex(
+                MessageDigest.getInstance("SHA-256")
+                    .digest(prompt.getBytes(StandardCharsets.UTF_8))));
+  }
+
   private ControlClient connect(UUID vm, boolean events) throws Exception {
+    var capabilities = events ? List.of("control.v1", "events.v1") : List.of("control.v1");
+    return connect(vm, capabilities, capabilities);
+  }
+
+  private ControlClient connect(UUID vm, List<String> capabilities, List<String> selected)
+      throws Exception {
     var agent = new TestAgent();
     enrollments.enroll(vm, enrollments.issue(vm).token(), agent.publicKey());
     long timestamp = Instant.now().getEpochSecond();
@@ -317,16 +373,14 @@ class EventsRoutesTest {
                 "supervisorVersion",
                 "test",
                 "capabilities",
-                events ? List.of("control.v1", "events.v1") : List.of("control.v1"),
+                capabilities,
                 "observedRevision",
                 0,
                 "bootId",
                 UUID.randomUUID().toString()),
             Instant.now()));
     var welcome = client.envelope();
-    assertThat(welcome.path("payload").path("features"))
-        .isEqualTo(
-            json.valueToTree(events ? List.of("control.v1", "events.v1") : List.of("control.v1")));
+    assertThat(welcome.path("payload").path("features")).isEqualTo(json.valueToTree(selected));
     return client;
   }
 

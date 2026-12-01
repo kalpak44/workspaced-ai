@@ -23,9 +23,11 @@ import org.springframework.context.annotation.Import;
 class ControlDisabledTest {
   @LocalServerPort int port;
   @Autowired EnrollmentService enrollments;
+  @Autowired FeatureProperties features;
 
   @Test
   void disabledByDefaultNegotiatesEmptyFeaturesThenCloses() throws Exception {
+    assertThat(features.tasksV1()).isFalse();
     var handshake = ProtocolVectors.ALL.path("handshake");
     var vm = UUID.randomUUID();
     enrollments.enroll(

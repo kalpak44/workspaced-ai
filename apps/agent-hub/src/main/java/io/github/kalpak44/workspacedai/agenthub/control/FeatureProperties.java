@@ -5,4 +5,6 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("workspaced.features")
 public record FeatureProperties(
-    @DefaultValue("false") boolean controlV1, @DefaultValue("false") boolean eventsV1) {}
+    @DefaultValue("false") boolean controlV1,
+    @DefaultValue("false") boolean eventsV1,
+    @DefaultValue("false") boolean tasksV1) {}

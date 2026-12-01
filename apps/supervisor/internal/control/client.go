@@ -58,6 +58,7 @@ type session struct {
 	received     time.Time
 	pending      *pending
 	eventReplies chan envelope
+	tasks        bool
 }
 
 type pending struct {
@@ -191,7 +192,7 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(maxControl + 5)
 	hello, err := newEnvelope("hello", nil, map[string]any{
-		"supervisorVersion": c.cfg.Version, "capabilities": []string{"control.v1", "events.v1"},
+		"supervisorVersion": c.cfg.Version, "capabilities": []string{"control.v1", "events.v1", "tasks.v1"},
 		"observedRevision": 0, "bootId": c.bootID,
 	})
 	if err != nil {
@@ -236,7 +237,8 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 	// Saturate valid JSON-safe seconds that exceed Go's duration range.
 	seconds := min(w.HeartbeatSeconds, int64((1<<63-1)/time.Second))
 	s := &session{conn: conn, done: make(chan struct{}), interval: time.Duration(seconds) * time.Second,
-		serverTime: w.ServerTime, received: time.Now(), eventReplies: make(chan envelope, 16)}
+		serverTime: w.ServerTime, received: time.Now(), eventReplies: make(chan envelope, 16),
+		tasks: slices.Contains(w.Features, "tasks.v1") && slices.Contains(w.Features, "events.v1")}
 	c.mu.Lock()
 	c.active = s
 	select {
@@ -388,7 +390,7 @@ func (c *Client) Heartbeat(ctx context.Context, report []byte, harness Harness) 
 		c.mu.Unlock()
 		return nil, errors.New("control heartbeat unavailable")
 	}
-	offset := s.serverTime.Add(time.Since(s.received)).Sub(time.Now()).Milliseconds()
+	offset := s.clockOffset(time.Now()).Milliseconds()
 	payload["observedRevision"], payload["clockOffsetMs"], payload["harness"] = 0, offset, harness
 	e, err := newEnvelope("heartbeat", nil, payload)
 	if err != nil {
