@@ -70,6 +70,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   private final StateControl states;
   private final boolean streamsEnabled;
   private final StreamProperties streamProperties;
+  private final boolean harnessEventsEnabled;
   private final VmEventStore events;
   private final EventRateLimiter rateLimit;
   // One entry per live VM; Tomcat bounds all accepted sockets with max-connections.
@@ -104,6 +105,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     this.states = states;
     this.streamsEnabled = features.streamsV1();
     this.streamProperties = streamProperties;
+    this.harnessEventsEnabled = features.harnessEventsV1();
     this.events = events;
     this.rateLimit = rateLimit;
     meters.gauge("agent.hub.control.connections", connections, Map::size);
@@ -252,7 +254,9 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
           return;
         }
         if (eventType != null) {
-          if (!c.events || (envelope.type().equals("event.task.due") && !c.tasks)) {
+          if (!c.events
+              || (eventType.equals("event.task.due") && !c.tasks)
+              || (eventType.startsWith("event.harness.") && !c.harnessEvents)) {
             eventCount(eventType, "refused");
             c.error(envelope.id(), "capability_required");
             return;
@@ -310,6 +314,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
             }
             c.control = enabled;
             c.events = enabled && eventsEnabled && capabilities.contains("events.v1");
+            c.harnessEvents =
+                c.events && harnessEventsEnabled && capabilities.contains("harness-events.v1");
             c.tasks = c.events && tasksEnabled && capabilities.contains("tasks.v1");
             var desired =
                 stateEnabled && enabled
@@ -329,8 +335,13 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
             if (c.tasks) selected.add("tasks.v1");
             if (c.state) selected.add("state.v1");
             if (c.streams != null) selected.add("streams.v1");
+            if (c.harnessEvents) selected.add("harness-events.v1");
             if (!store.hello(
                 c.owner, envelope.payload().path("supervisorVersion").asText(), selected)) {
+              c.close(1008);
+              return;
+            }
+            if (!store.harnessEvents(c.owner, c.harnessEvents)) {
               c.close(1008);
               return;
             }
@@ -572,6 +583,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     boolean tasks;
     boolean state;
     volatile StreamConnection streams;
+    boolean harnessEvents;
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
       this.session = session;

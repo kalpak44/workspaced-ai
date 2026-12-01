@@ -256,7 +256,8 @@ The supervisor's first envelope is `hello` with `re:null`. The gateway answers `
 Capabilities are exact strings; unknown capabilities are ignored. `welcome.features` is the intersection of announced
 capabilities, gateway support, backend support and enabled feature flags (`workspaced.features.<capability>`, off by
 default; `control.v1` uses `workspaced.features.control-v1`, env `WORKSPACED_FEATURES_CONTROL_V1`; `events.v1` uses
-`workspaced.features.events-v1`, env `WORKSPACED_FEATURES_EVENTS_V1`). A VM uses a
+`workspaced.features.events-v1`, env `WORKSPACED_FEATURES_EVENTS_V1`; `harness-events.v1` uses
+`workspaced.features.harness-events-v1`, env `WORKSPACED_FEATURES_HARNESS_EVENTS_V1`). A VM uses a
 feature only after the backend lists it. Features remain fixed for that connection.
 
 | Capability | Requires | Messages or frames enabled |
@@ -290,8 +291,8 @@ unless its type says so. `re` is null except for explicit replies. An acknowledg
 | `event.task.due` | `task:string`, `minute:UTC instant`, `prompt:string`, `sha256:string` | Acknowledged, durable outbox. Task is the filename without `.md`, matching `[A-Za-z0-9][A-Za-z0-9_-]{0,62}`. Minute has zero seconds and fractional seconds. Prompt is user content, at most 65,536 UTF-8 bytes (Proposed D3); hash covers exact task file bytes, including frontmatter. |
 | `event.firewall.request` | `requestId:string`, `text:string` | Acknowledged, durable outbox. requestId is a ULID per logical request and stays stable on retry. Text is the request file, at most 1,024 UTF-8 bytes; the API parses it and rechecks opt-in and policy. |
 | `event.files.changed` | `area:"tasks"|"instructions"|"services"|"variables"` | Acknowledged, may be coalesced by area before assigning an id; asks the UI to refresh. Never includes file contents. |
-| `event.harness.completion` | `sessionId:string`, `messageId:string` | Acknowledged, durable outbox. Harness identifiers, each 1–100 characters. Only completed assistant messages; backend reads usage itself. |
-| `event.harness.profile` | `revision:integer`, `provider:string`, `live:boolean` | Acknowledged. Reports managed provider-profile readiness, not permission to activate it. Revision belongs to the provider binding, not the desired document. Provider is a runtime profile id such as `openrouter`, `deepseek`, `openai` or `openai-chatgpt`. |
+| `event.harness.completion` | `sessionId:string`, `messageId:string` | Acknowledged, durable outbox. Harness identifiers, each 1–100 Unicode characters, excluding NUL. Only completed assistant messages; backend reads usage itself. |
+| `event.harness.profile` | `revision:integer`, `provider:string`, `live:boolean` | Acknowledged. Reports managed provider-profile readiness, not permission to activate it. Revision belongs to the provider binding, not the desired document. Provider is a runtime profile id matching `[A-Za-z0-9][A-Za-z0-9_-]{0,99}`, such as `openrouter`, `deepseek`, `openai` or `openai-chatgpt`. The API reads readiness itself; this event is only a reconciliation hint, including when `live:false`. |
 | `event.services.status` | `name:string`, `state:"running"|"exited"|"stopped"`, `since:UTC instant` | Acknowledged. Service filename without `.sh`, using the task-name grammar; since is when this state began. |
 | `secrets.list.result` | `names:object[]`, each `{name:string,sha256:string}` | Reply with `re:secrets.list.id`, no ack. Hash of each stored value's exact UTF-8 bytes; never the value. Sorted by name; at most 50 user secrets. |
 | `ack` | `{}` | Reply only; no ack of an ack. |

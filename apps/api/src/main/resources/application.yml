@@ -48,6 +48,7 @@ spring:
 workspaced:
   features:
     events-v1: ${WORKSPACED_FEATURES_EVENTS_V1:false}
+    harness-events-v1: ${WORKSPACED_FEATURES_HARNESS_EVENTS_V1:false}
   metrics:
     scrape-host: ${WORKSPACED_METRICS_SCRAPE_HOST:}
   # Shared by task and firewall passes; must stay below Hikari's maximum pool size.

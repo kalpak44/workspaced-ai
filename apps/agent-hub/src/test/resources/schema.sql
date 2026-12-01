@@ -7,7 +7,8 @@ create table vm_connection (
     pod text not null,
     connected_at timestamptz not null,
     supervisor_version text,
-    capabilities text[] not null default '{}'
+    capabilities text[] not null default '{}',
+    harness_events_v1 boolean not null default false
 );
 
 CREATE TABLE vm_event (

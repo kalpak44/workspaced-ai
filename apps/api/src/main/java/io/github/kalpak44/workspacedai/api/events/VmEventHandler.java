@@ -16,16 +16,22 @@ class VmEventHandler {
   private final FirewallRequests firewall;
   private final AgentHubClient hub;
   private final TaskDueEvents tasks;
+  private final HarnessEvents harness;
 
   record Prepared(
       UUID workspaceId, String area, String requestId, String result, TaskDueEvents.Run task) {}
 
   VmEventHandler(
-      VmWorkspaces workspaces, FirewallRequests firewall, AgentHubClient hub, TaskDueEvents tasks) {
+      VmWorkspaces workspaces,
+      FirewallRequests firewall,
+      AgentHubClient hub,
+      TaskDueEvents tasks,
+      HarnessEvents harness) {
     this.workspaces = workspaces;
     this.firewall = firewall;
     this.hub = hub;
     this.tasks = tasks;
+    this.harness = harness;
   }
 
   Prepared prepare(VmEventEntity event) {
@@ -50,6 +56,14 @@ class VmEventHandler {
         var area = payload.required("area").asString();
         if (!AREAS.contains(area)) throw new IllegalArgumentException("unknown file area");
         yield new Prepared(workspace, area, null, null, null);
+      }
+      case "event.harness.completion" -> {
+        harness.completion(workspace, payload.required("sessionId").asString());
+        yield new Prepared(workspace, null, null, null, null);
+      }
+      case "event.harness.profile" -> {
+        harness.profile(workspace);
+        yield new Prepared(workspace, null, null, null, null);
       }
       default -> throw new IllegalArgumentException("unsupported event type");
     };

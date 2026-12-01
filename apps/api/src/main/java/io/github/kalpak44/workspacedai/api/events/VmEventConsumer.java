@@ -69,7 +69,7 @@ class VmEventConsumer {
                   clock.instant(), "api-vm-event", Duration.ofMinutes(10), Duration.ZERO));
       if (lock.isEmpty()) return;
       try {
-        var claimed = store.claim(cursor);
+        var claimed = store.claim(cursor, features.harnessEventsV1());
         if (claimed.isEmpty()) {
           cursor = "";
           return;
@@ -122,7 +122,9 @@ class VmEventConsumer {
           case "event.firewall.request",
               "event.files.changed",
               "event.services.status",
-              "event.task.due" ->
+              "event.task.due",
+              "event.harness.completion",
+              "event.harness.profile" ->
               event.getType();
           default -> "other";
         };

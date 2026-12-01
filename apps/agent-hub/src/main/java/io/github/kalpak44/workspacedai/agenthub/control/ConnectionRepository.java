@@ -18,7 +18,7 @@ public interface ConnectionRepository extends JpaRepository<ConnectionEntity, UU
           VALUES (:vmId, :pod, clock_timestamp())
           ON CONFLICT (vm_id) DO UPDATE SET pod = excluded.pod,
             connected_at = greatest(excluded.connected_at, vm_connection.connected_at + interval '1 microsecond'),
-            supervisor_version = null, capabilities = '{}'
+            supervisor_version = null, capabilities = '{}', harness_events_v1 = false
           """,
       nativeQuery = true)
   int claim(@Param("vmId") UUID vmId, @Param("pod") String pod);
@@ -38,6 +38,18 @@ public interface ConnectionRepository extends JpaRepository<ConnectionEntity, UU
       @Param("connectedAt") Instant connectedAt,
       @Param("version") String version,
       @Param("capabilities") String[] capabilities);
+
+  @Modifying
+  @Query(
+      """
+      UPDATE ConnectionEntity c SET c.harnessEventsV1 = :enabled
+      WHERE c.vmId = :vmId AND c.pod = :pod AND c.connectedAt = :connectedAt
+      """)
+  int harnessEvents(
+      @Param("vmId") UUID vmId,
+      @Param("pod") String pod,
+      @Param("connectedAt") Instant connectedAt,
+      @Param("enabled") boolean enabled);
 
   @Query(
       """

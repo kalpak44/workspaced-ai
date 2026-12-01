@@ -6,9 +6,11 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** A short, bounded snapshot from the VM manager API; never reads its database. */
@@ -52,6 +54,24 @@ public class VmWorkspaces {
     }
     var excluded = eventVms.stream().map(snapshot::get).collect(Collectors.toSet());
     return selected.stream().filter(id -> !excluded.contains(id)).toList();
+  }
+
+  public Set<UUID> harnessEvents() {
+    if (!features.eventsV1() || !features.harnessEventsV1()) return Set.of();
+    try {
+      var eventVms = connections.harnessEventVmIds();
+      if (eventVms.isEmpty()) return Set.of();
+      var mapping = snapshot();
+      return eventVms.stream()
+          .map(mapping::get)
+          .filter(Objects::nonNull)
+          .collect(Collectors.toUnmodifiableSet());
+    } catch (RuntimeException _) {
+      // A failed registry or VM lookup must preserve the legacy recovery frequency.
+      LoggerFactory.getLogger(VmWorkspaces.class)
+          .debug("Harness event sweep selection unavailable");
+      return Set.of();
+    }
   }
 
   private synchronized Map<UUID, UUID> snapshot() {

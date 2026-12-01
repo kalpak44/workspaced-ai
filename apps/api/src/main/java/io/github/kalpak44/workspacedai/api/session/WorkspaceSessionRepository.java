@@ -38,6 +38,9 @@ public interface WorkspaceSessionRepository
 
   Optional<WorkspaceSessionEntity> findByIdAndWorkspaceId(UUID id, UUID workspaceId);
 
+  Optional<WorkspaceSessionEntity> findByWorkspaceIdAndHarnessSessionId(
+      UUID workspaceId, String harnessSessionId);
+
   /** Held to the end of the transaction. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   Optional<WorkspaceSessionEntity> findLockedByIdAndWorkspaceId(UUID id, UUID workspaceId);

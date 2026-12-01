@@ -34,6 +34,11 @@ public class VmEventStore {
   }
 
   @Transactional
+  public Optional<VmEventEntity> claim(String after, boolean harnessEvents) {
+    return events.claimNext(after, harnessEvents);
+  }
+
+  @Transactional
   public void processed(String id, VmEventHandler.Prepared prepared) {
     var event = events.findById(id).orElseThrow();
     if (event.getProcessedAt() != null) return;

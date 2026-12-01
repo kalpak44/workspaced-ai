@@ -41,7 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
       "workspaced.features.events-v1=true",
       "workspaced.features.tasks-v1=true",
       "workspaced.features.state-v1=true",
-      "workspaced.features.streams-v1=true"
+      "workspaced.features.streams-v1=true",
+      "workspaced.features.harness-events-v1=true"
     })
 @Import({TestDatabase.class, TestCallers.class})
 class StateRoutesTest {
@@ -65,14 +66,18 @@ class StateRoutesTest {
   }
 
   @Test
-  void negotiatesTasksStateAndStreamsTogetherAndRecordsSelectedFeatures() throws Exception {
+  void negotiatesTasksStateStreamsAndHarnessEventsTogetherAndRecordsSelectedFeatures()
+      throws Exception {
     var vm = UUID.randomUUID();
-    var features = List.of("control.v1", "events.v1", "tasks.v1", "state.v1", "streams.v1");
+    var features =
+        List.of(
+            "control.v1", "events.v1", "tasks.v1", "state.v1", "streams.v1", "harness-events.v1");
     try (var client = connect(vm, features, features)) {
       var state = client.envelope();
       assertThat(state.path("type").asText()).isEqualTo("state.desired");
       assertThat(connections.findById(vm).orElseThrow().getCapabilities())
           .containsExactlyElementsOf(features);
+      assertThat(connections.findById(vm).orElseThrow().supportsHarnessEvents()).isTrue();
       var stream = control.streams(vm).open("http", "GET", "/api/session", Map.of());
       var open = FrameCodec.decode(ByteBuffer.wrap((byte[]) client.next()));
       assertThat(open.type()).isEqualTo(1);
@@ -96,6 +101,13 @@ class StateRoutesTest {
               Instant.now()));
       assertThat(client.envelope().path("type").asText()).isEqualTo("ack");
       verify(manager).stateApplied(vm, 1, "ok");
+      client.send(
+          codec.encode(
+              "event.harness.completion",
+              null,
+              Map.of("sessionId", "ses_one", "messageId", "msg_one"),
+              Instant.now()));
+      assertThat(client.envelope().path("type").asText()).isEqualTo("ack");
       client.send(
           FrameCodec.encode(
               new FrameCodec.Frame(

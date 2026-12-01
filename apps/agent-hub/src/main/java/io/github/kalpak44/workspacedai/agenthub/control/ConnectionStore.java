@@ -64,6 +64,10 @@ public class ConnectionStore {
         == 1;
   }
 
+  public boolean harnessEvents(Owner owner, boolean enabled) {
+    return connections.harnessEvents(owner.vmId(), owner.pod(), owner.connectedAt(), enabled) == 1;
+  }
+
   @Transactional(readOnly = true)
   public boolean current(Owner owner, Identity identity) {
     return connections.isCurrent(

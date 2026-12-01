@@ -16,8 +16,9 @@ signed with an Ed25519 key that never leaves the
 VM; the environment's values are never logged.
 
 After the first ready report, the supervisor also opens one signed WebSocket to
-`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1`, `events.v1`, and (when the
-harness proxy is configured) `streams.v1` with its version and boot id,
+`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1`, `events.v1`, `tasks.v1`,
+`state.v1` (when desired-state application is configured), `harness-events.v1` (when the harness subscriber
+is configured), and `streams.v1` (when the harness proxy is configured), with its version and boot id,
 pings every 25 s (10 s pong timeout), and reconnects with 1 s to 60 s exponential backoff and
 jitter. A hub `reconnect` hint adds its minimum delay; replacement connections reconnect normally.
 When `welcome.features` includes `control.v1`, it reports immediately and then at the negotiated
@@ -106,6 +107,27 @@ envelopes. Missing acks retry after 10 s with exponential 1–60 s jittered back
 Terminal refusals remain on disk and are logged without content, with retries suppressed
 for that connection. Without negotiated `events.v1`, no watcher, outbox or firewall-result
 writes start, and backend polling continues.
+
+When `welcome.features` includes both `events.v1` and `harness-events.v1`, the supervisor
+subscribes to the local harness's `/api/event` using basic auth. It reconnects after a drop
+or harness restart with 1–60 s exponential backoff, rereading the running harness's password.
+Streams rotate after 5 minutes to bound silent reads; each SSE event is limited to 1 MiB.
+Native `session.step.ended` events produce `event.harness.completion` with only `sessionId`
+and `messageId`. Message content, usage numbers, and all other stream events are discarded.
+The last 4,096 completed message identifiers are deduplicated across control reconnects in
+the supervisor process. An admission failure retains the current completion for retry.
+
+After the existing container identity and managed profile readiness checks succeed, the
+verified binding revision and configured provider produce `event.harness.profile` with
+`live:true`. This uses the supervisor's readiness proof because the native stream has no
+managed binding revision event; a provider switch is observed within 1 s of readiness.
+The `openai-chatgpt` provider name is preserved, although readiness checks its underlying
+`openai` profile. Both event types use the acknowledged outbox; completions are protected
+from capacity eviction. Queued harness events remain on disk when the capability is absent.
+Without negotiation, no harness subscription or profile event starts. The backend flag is
+`workspaced.features.harness-events-v1` (`WORKSPACED_FEATURES_HARNESS_EVENTS_V1`), off by default.
+The harness stream is volatile and misses events while disconnected, so backend safety
+sweeps remain necessary.
 
 The release is selected by VM manager's `WORKSPACED_HARNESS_IMAGE`, keeping it coordinated with the
 deployed API. A pinned release moves forward when that deployment updates the reference; `:latest`

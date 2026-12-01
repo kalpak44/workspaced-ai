@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import io.github.kalpak44.workspacedai.api.*;
 import io.github.kalpak44.workspacedai.api.JpaFixtures;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.*;
@@ -21,7 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "workspaced.ai.usage-collect-ms=3600000")
+    properties = {"workspaced.ai.usage-collect-ms=3600000", "workspaced.ai.usage-lock=PT0S"})
 @Import({TestDatabase.class, TestRuntime.class})
 class AiUsageTest {
   @Autowired AiUsage usage;
@@ -30,6 +31,7 @@ class AiUsageTest {
   @Autowired UserRepository users;
   @Autowired JpaFixtures fixtures;
   @MockitoBean Harness harness;
+  @MockitoBean VmWorkspaces eventWorkspaces;
   @MockitoBean WorkspaceRuntime runtime;
   @LocalServerPort int port;
   UserEntity owner;
@@ -160,6 +162,30 @@ class AiUsageTest {
         .filteredOn(t -> t.provider().equals("openrouter"))
         .singleElement()
         .satisfies(t -> assertThat(t.connectorId()).isEqualTo(connector));
+  }
+
+  @Test
+  void negotiatedWorkspacesUseSafetySweepsAndDisconnectionsRestoreFastCollection() {
+    var input = usage.prompt(session);
+    when(harness.usageHistory(endpoint, "ses_test"))
+        .thenReturn(List.of(user(input), step("msg_complete", "openrouter")));
+    when(eventWorkspaces.harnessEvents()).thenReturn(Set.of(workspace.getId()));
+    clearInvocations(harness);
+    usage.reconcile();
+    verifyNoInteractions(harness);
+    usage.reconcileSafety();
+    assertThat(usage.totals(owner.getId()))
+        .singleElement()
+        .satisfies(total -> assertThat(total.steps()).isEqualTo(1));
+    clearInvocations(harness);
+    when(eventWorkspaces.harnessEvents()).thenReturn(Set.of());
+    usage.reconcileSafety();
+    verifyNoInteractions(harness);
+    usage.reconcile();
+    verify(harness).usageHistory(endpoint, "ses_test");
+    assertThat(usage.totals(owner.getId()))
+        .singleElement()
+        .satisfies(total -> assertThat(total.steps()).isEqualTo(1));
   }
 
   @Test

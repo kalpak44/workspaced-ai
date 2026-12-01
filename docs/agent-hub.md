@@ -156,8 +156,8 @@ fixed allowlist.
 
 The endpoint remains available with `workspaced.features.control-v1=false` (the default), configured by
 `WORKSPACED_FEATURES_CONTROL_V1`. `welcome.features` is the intersection of announced capabilities and enabled
-backend support. This backend supports `control.v1`, `events.v1`, `tasks.v1`, `state.v1` and `streams.v1`; other
-capabilities retain their legacy paths.
+backend support. This backend supports `control.v1`, `events.v1`, `tasks.v1`, `state.v1`, `streams.v1`
+and `harness-events.v1`; other capabilities retain their legacy paths.
 With the flag off, welcome lists no features and the socket closes, so the supervisor keeps signed POST
 heartbeats. With the flag on and `control.v1` announced, welcome selects it and sets `heartbeatSeconds:30`.
 Control heartbeats reuse the POST's VM manager forwarding and the same throttled last-seen writer, without
@@ -206,6 +206,14 @@ characters and match the exact prompt bytes, including task frontmatter. Invalid
 mismatches get `invalid_payload`, without insertion or acknowledgement. Task events use the same
 rate limit, durable insertion, acknowledgements and retention as the other events. Enable the task
 flag only after the API task consumer is deployed and its events flag is enabled.
+
+`WORKSPACED_FEATURES_HARNESS_EVENTS_V1` (`workspaced.features.harness-events-v1`, default false) additionally
+selects `harness-events.v1` when announced and `events.v1` is selected. It enables `event.harness.completion`
+and `event.harness.profile`, with strict identifier, revision and boolean validation. Unknown additive fields
+remain permitted. Profile notifications are reconciliation hints, never authorization or readiness receipts.
+The hub persists actual selection in `vm_connection.harness_events_v1`, fenced by connection ownership and reset
+on replacement, so API safety sweeps never rely on announcement alone. Apply API migration V98 before deploying
+this hub version; enable the feature on both backend modules before a canary reconnect.
 
 Each accepted event is inserted into `vm_event` with `ON CONFLICT DO NOTHING`. In the same transaction, a new row
 enqueues `NOTIFY vm_event` with its id. PostgreSQL emits it on commit; rollback emits nothing. The hub sends ack

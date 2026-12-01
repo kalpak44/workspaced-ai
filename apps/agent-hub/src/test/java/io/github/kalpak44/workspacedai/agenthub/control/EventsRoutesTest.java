@@ -50,6 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
       "workspaced.features.control-v1=true",
       "workspaced.features.events-v1=true",
       "workspaced.features.tasks-v1=true",
+      "workspaced.features.harness-events-v1=true",
       "workspaced.agent-hub.control.pod=127.0.0.1"
     })
 @Import({TestDatabase.class, TestCallers.class})
@@ -59,6 +60,7 @@ class EventsRoutesTest {
   @LocalServerPort int port;
   @Autowired EnrollmentService enrollments;
   @Autowired ConnectionStore connections;
+  @Autowired ConnectionRepository connectionRepository;
   @Autowired VmEventRepository events;
   @Autowired JdbcConnectionDetails database;
   @Autowired MeterRegistry meters;
@@ -90,6 +92,63 @@ class EventsRoutesTest {
     if (peer != null) {
       peer.close();
       peer = null;
+    }
+  }
+
+  @Test
+  void harnessEventsRequireSelectionDependenciesAndEnabledFlag() throws Exception {
+    var full = List.of("control.v1", "events.v1", "harness-events.v1");
+    for (var capabilities :
+        List.of(List.of("control.v1", "harness-events.v1"), List.of("control.v1", "events.v1"))) {
+      var selected = capabilities.stream().filter(c -> !c.equals("harness-events.v1")).toList();
+      try (var client = connect(port, UUID.randomUUID(), capabilities, selected)) {
+        var frame =
+            codec.encode(
+                "event.harness.profile",
+                null,
+                Map.of("revision", 1, "provider", "openrouter", "live", true),
+                Instant.now());
+        client.send(frame.duplicate());
+        assertError(
+            client, "capability_required", codec.decode(FrameCodec.decode(frame).payload()).id());
+      }
+    }
+    try (var client =
+        connect(peerPort(), UUID.randomUUID(), full, List.of("control.v1", "events.v1"))) {
+      var frame =
+          codec.encode(
+              "event.harness.completion",
+              null,
+              Map.of("sessionId", "ses_1", "messageId", "msg_1"),
+              Instant.now());
+      client.send(frame.duplicate());
+      assertError(
+          client, "capability_required", codec.decode(FrameCodec.decode(frame).payload()).id());
+    }
+  }
+
+  @Test
+  void negotiatedHarnessEventsAreDurableAndDuplicateDeliveryIsAcknowledged() throws Exception {
+    var vm = UUID.randomUUID();
+    var full = List.of("control.v1", "events.v1", "harness-events.v1");
+    try (var client = connect(port, vm, full, full)) {
+      assertThat(connectionRepository.findById(vm).orElseThrow().supportsHarnessEvents()).isTrue();
+      for (var entry :
+          Map.of(
+                  "event.harness.completion", Map.of("sessionId", "ses_1", "messageId", "msg_1"),
+                  "event.harness.profile",
+                      Map.of("revision", 1, "provider", "openrouter", "live", true))
+              .entrySet()) {
+        var frame = codec.encode(entry.getKey(), null, entry.getValue(), Instant.now());
+        var id = codec.decode(FrameCodec.decode(frame.duplicate()).payload()).id();
+        for (int attempt = 0; attempt < 2; attempt++) {
+          client.send(frame.duplicate());
+          var ack = client.envelope();
+          assertThat(ack.path("type").asText()).isEqualTo("ack");
+          assertThat(ack.path("re").asText()).isEqualTo(id);
+        }
+        assertThat(events.findById(id).orElseThrow().getType()).isEqualTo(entry.getKey());
+      }
     }
   }
 
@@ -346,17 +405,22 @@ class EventsRoutesTest {
 
   private ControlClient connect(UUID vm, boolean events) throws Exception {
     var capabilities = events ? List.of("control.v1", "events.v1") : List.of("control.v1");
-    return connect(vm, capabilities, capabilities);
+    return connect(port, vm, capabilities, capabilities);
   }
 
   private ControlClient connect(UUID vm, List<String> capabilities, List<String> selected)
       throws Exception {
+    return connect(port, vm, capabilities, selected);
+  }
+
+  private ControlClient connect(
+      int targetPort, UUID vm, List<String> capabilities, List<String> selected) throws Exception {
     var agent = new TestAgent();
     enrollments.enroll(vm, enrollments.issue(vm).token(), agent.publicKey());
     long timestamp = Instant.now().getEpochSecond();
     var client =
         ControlClient.open(
-                URI.create("ws://localhost:" + port + "/api/v1/agent/connect"),
+                URI.create("ws://localhost:" + targetPort + "/api/v1/agent/connect"),
                 Map.of(
                     "X-Agent-Vm",
                     vm.toString(),

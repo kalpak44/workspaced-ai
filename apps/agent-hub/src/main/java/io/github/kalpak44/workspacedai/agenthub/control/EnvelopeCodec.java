@@ -1,5 +1,6 @@
 package io.github.kalpak44.workspacedai.agenthub.control;
 
+import io.github.kalpak44.workspacedai.agenthub.events.HarnessEventPayloads;
 import java.net.InetAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
@@ -27,7 +28,9 @@ public final class EnvelopeCodec {
           "event.firewall.request",
           "event.files.changed",
           "event.services.status",
-          "event.task.due");
+          "event.task.due",
+          "event.harness.completion",
+          "event.harness.profile");
   public static final Set<String> TYPES =
       Set.of(
           "hello",
@@ -158,6 +161,8 @@ public final class EnvelopeCodec {
                   && p.path("name").asText().matches("[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
                   && Set.of("running", "exited", "stopped").contains(p.path("state").asText(""))
                   && utc(p.path("since"));
+          case "event.harness.completion" -> e.re() == null && HarnessEventPayloads.completion(p);
+          case "event.harness.profile" -> e.re() == null && HarnessEventPayloads.profile(p);
           case "firewall.result" ->
               e.re() == null && ulid(p.path("requestId")) && boundedText(p.path("text"), 65536);
           case "error" ->

@@ -52,7 +52,7 @@ class ControlConcurrencyTest {
             Clock.systemUTC(),
             meters,
             new ControlProperties("test"),
-            new FeatureProperties(true, false, false, false, false),
+            new FeatureProperties(true, false, false, false, false, false),
             mock(VmEventStore.class),
             new EventRateLimiter(),
             mock(StateControl.class),
@@ -62,6 +62,7 @@ class ControlConcurrencyTest {
     when(store.claim(identity, "test")).thenReturn(owner);
     when(store.current(owner, identity)).thenReturn(true);
     when(store.hello(eq(owner), anyString(), anyList())).thenReturn(true);
+    when(store.harnessEvents(owner, false)).thenReturn(true);
     doAnswer(
             call -> {
               closed.set(call.getArgument(0));

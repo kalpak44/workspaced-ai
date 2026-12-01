@@ -356,7 +356,9 @@ The tool's wait goes from up to 5 s plus up to 30 s to about a second. The `resu
   - the managed profile becoming live → `event.harness.profile`.
 - The API keeps reading the numbers itself, over a stream, as `AiUsage.collect` does now. The event only says
   **when** to read. Trust does not change, because the numbers come from the same place.
-- `AiUsage.reconcile` and `ProviderBindings.reconcile` become safety sweeps every 15 minutes.
+- `AiUsage.reconcile` and `ProviderBindings.reconcile` become safety sweeps every 15 minutes for workspaces
+  whose current VM negotiated `harness-events.v1`; other workspaces retain their 30 s usage and 10 s provider sweeps.
+  Both backend modules gate the feature with `WORKSPACED_FEATURES_HARNESS_EVENTS_V1` (default false).
 
 ### 4.14 Streams to the harness
 
@@ -640,8 +642,9 @@ Done when:
 
 - [ ] Supervisor: subscribe to `/api/event` on the harness; forward completions and profile changes (4.13);
       resubscribe after a harness restart.
-- [ ] API: handlers that call `AiUsage.collect` for the session and `ProviderBindings.reconcile` for the workspace.
-- [ ] API: move `AiUsage.reconcile` and `ProviderBindings.reconcile` to a 15-minute safety sweep for VMs with the
+- [x] Hub: validate and durably accept harness events only with negotiated `harness-events.v1` and `events.v1`.
+- [x] API: handlers that call `AiUsage.collect` for the session and `ProviderBindings.reconcile` for the workspace.
+- [x] API: move `AiUsage.reconcile` and `ProviderBindings.reconcile` to a 15-minute safety sweep for VMs with the
       capability.
 
 Done when:

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import io.github.kalpak44.workspacedai.api.*;
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.JpaFixtures;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.harness.HarnessEndpoint;
 import io.github.kalpak44.workspacedai.api.provider.*;
@@ -53,6 +54,7 @@ class ProviderBindingsTest {
   @MockitoBean ApiKeyCheck checks;
   @MockitoBean OpenRouterMetrics metrics;
   @MockitoBean Harness harness;
+  @MockitoBean VmWorkspaces eventWorkspaces;
   UserEntity owner;
   UUID workspace;
   UUID original;
@@ -137,6 +139,40 @@ class ProviderBindingsTest {
   void expire() {
     fixtures.update(
         "update workspace set provider_change_deadline=? where id=?", Instant.EPOCH, workspace);
+  }
+
+  @Test
+  void negotiatedWorkspacesUseSafetySweepsAndFallbackKeepsFastReconciliation() throws Exception {
+    stage(target);
+    restart();
+    when(runtime.providerReceipt(workspace))
+        .thenReturn(new WorkspaceRuntime.ProviderReceipt(1L, 1L));
+    when(eventWorkspaces.harnessEvents()).thenReturn(Set.of(workspace));
+    clearInvocations(runtime);
+    bindings.reconcile();
+    verifyNoInteractions(runtime);
+    bindings.reconcileSafety();
+    verify(runtime).providerReceipt(workspace);
+    assertThat(row().getAiConnectorId()).isEqualTo(target);
+    clearInvocations(runtime);
+    bindings.reconcileSafety();
+    bindings.reconcile();
+    verifyNoInteractions(runtime);
+  }
+
+  @Test
+  void legacyWorkspacesKeepTheFastProviderSweep() throws Exception {
+    stage(target);
+    restart();
+    when(runtime.providerReceipt(workspace))
+        .thenReturn(new WorkspaceRuntime.ProviderReceipt(1L, 1L));
+    when(eventWorkspaces.harnessEvents()).thenReturn(Set.of());
+    clearInvocations(runtime);
+    bindings.reconcileSafety();
+    verifyNoInteractions(runtime);
+    bindings.reconcile();
+    verify(runtime).providerReceipt(workspace);
+    assertThat(row().getAiConnectorId()).isEqualTo(target);
   }
 
   @Test
@@ -393,7 +429,8 @@ class ProviderBindingsTest {
             locks,
             true,
             Duration.ofMinutes(3),
-            new JobMetrics(new SimpleMeterRegistry()));
+            new JobMetrics(new SimpleMeterRegistry()),
+            mock(VmWorkspaces.class));
     recovered.reconcile(workspace);
     assertThat(row().getAiConnectorId()).isEqualTo(target);
     assertThat(row().isSecretsPendingRestart()).isTrue();

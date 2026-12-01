@@ -103,6 +103,9 @@ func (c *Client) capabilities() []string {
 	if c.cfg.Streams != nil && c.cfg.Streams.Proxy != nil {
 		capabilities = append(capabilities, "streams.v1")
 	}
+	if c.cfg.HarnessEvents != nil {
+		capabilities = append(capabilities, "harness-events.v1")
+	}
 	return capabilities
 }
 

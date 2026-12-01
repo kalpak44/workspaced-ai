@@ -24,7 +24,7 @@ class VmWorkspacesTest {
     var vm = UUID.randomUUID();
     var workspace = UUID.randomUUID();
     when(manager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
-    var lookup = new VmWorkspaces(manager, connections, new EventFeatures(true), clock);
+    var lookup = new VmWorkspaces(manager, connections, new EventFeatures(true, false), clock);
     assertThat(lookup.workspace(vm)).isEqualTo(workspace);
     assertThat(lookup.workspace(vm)).isEqualTo(workspace);
     verify(manager, times(1)).vms();
@@ -39,9 +39,33 @@ class VmWorkspacesTest {
     var connections = mock(VmConnections.class);
     when(manager.vms()).thenReturn(List.of());
     when(connections.eventVmIds()).thenReturn(Set.of(UUID.randomUUID()));
-    var lookup = new VmWorkspaces(manager, connections, new EventFeatures(true), Clock.systemUTC());
+    var lookup =
+        new VmWorkspaces(manager, connections, new EventFeatures(true, false), Clock.systemUTC());
     assertThatThrownBy(() -> lookup.polled(List.of(UUID.randomUUID())))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void harnessSweepSelectionRequiresBothFlagsAndRecoversOnMissingMetadata() {
+    var manager = mock(VmManager.class);
+    var connections = mock(VmConnections.class);
+    for (var features : List.of(new EventFeatures(false, true), new EventFeatures(true, false))) {
+      var disabled = new VmWorkspaces(manager, connections, features, Clock.systemUTC());
+      assertThat(disabled.harnessEvents()).isEmpty();
+    }
+    verifyNoInteractions(manager, connections);
+    var vm = UUID.randomUUID();
+    var workspace = UUID.randomUUID();
+    when(connections.harnessEventVmIds()).thenReturn(Set.of(vm));
+    when(manager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
+    var enabled =
+        new VmWorkspaces(manager, connections, new EventFeatures(true, true), Clock.systemUTC());
+    assertThat(enabled.harnessEvents()).containsExactly(workspace);
+    when(connections.harnessEventVmIds())
+        .thenThrow(new IllegalStateException("registry unavailable"));
+    assertThat(enabled.harnessEvents()).isEmpty();
+    doReturn(Set.of(UUID.randomUUID())).when(connections).harnessEventVmIds();
+    assertThat(enabled.harnessEvents()).isEmpty();
   }
 
   @Test
@@ -50,7 +74,7 @@ class VmWorkspacesTest {
     var connections = mock(VmConnections.class);
     var selected = List.of(UUID.randomUUID());
     var lookup =
-        new VmWorkspaces(manager, connections, new EventFeatures(false), Clock.systemUTC());
+        new VmWorkspaces(manager, connections, new EventFeatures(false, false), Clock.systemUTC());
     assertThat(lookup.polled(selected)).isEqualTo(selected);
     verifyNoInteractions(manager, connections);
   }

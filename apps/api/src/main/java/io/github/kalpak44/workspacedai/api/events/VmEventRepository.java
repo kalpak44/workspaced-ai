@@ -14,11 +14,17 @@ public interface VmEventRepository extends JpaRepository<VmEventEntity, String> 
           """
       SELECT * FROM vm_event
       WHERE processed_at IS NULL AND id > :after
-        AND type IN ('event.firewall.request', 'event.files.changed', 'event.services.status', 'event.task.due')
+        AND (type IN ('event.firewall.request', 'event.files.changed', 'event.services.status', 'event.task.due')
+          OR (:harnessEvents AND type IN ('event.harness.completion', 'event.harness.profile')))
       ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
       """,
       nativeQuery = true)
-  Optional<VmEventEntity> claimNext(@Param("after") String after);
+  Optional<VmEventEntity> claimNext(
+      @Param("after") String after, @Param("harnessEvents") boolean harnessEvents);
+
+  default Optional<VmEventEntity> claimNext(String after) {
+    return claimNext(after, false);
+  }
 
   // JPQL cannot extract JSONB fields; processed rows also fence different event ids across
   // replicas.

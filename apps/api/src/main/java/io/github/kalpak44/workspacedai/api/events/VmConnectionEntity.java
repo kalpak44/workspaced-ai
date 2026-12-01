@@ -23,6 +23,9 @@ public class VmConnectionEntity {
   @Column(name = "capabilities", nullable = false, columnDefinition = "text[]")
   private String[] capabilities;
 
+  @Column(name = "harness_events_v1", nullable = false)
+  private boolean harnessEventsV1;
+
   protected VmConnectionEntity() {
     // For JPA.
   }
@@ -38,6 +41,10 @@ public class VmConnectionEntity {
 
   public boolean supportsTasks() {
     return supportsEvents() && Arrays.asList(capabilities).contains("tasks.v1");
+  }
+
+  public boolean supportsHarnessEvents() {
+    return harnessEventsV1 && supportsEvents();
   }
 
   public boolean supportsEvents() {

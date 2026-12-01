@@ -9,4 +9,5 @@ public record FeatureProperties(
     @DefaultValue("false") boolean eventsV1,
     @DefaultValue("false") boolean tasksV1,
     @DefaultValue("false") boolean stateV1,
-    @DefaultValue("false") boolean streamsV1) {}
+    @DefaultValue("false") boolean streamsV1,
+    @DefaultValue("false") boolean harnessEventsV1) {}

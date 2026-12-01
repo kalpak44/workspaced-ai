@@ -2,12 +2,14 @@ package io.github.kalpak44.workspacedai.api.auth;
 
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.JobMetrics;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.*;
 import io.github.kalpak44.workspacedai.api.workspace.WorkspaceRepository;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -24,6 +26,7 @@ public class AiUsage {
   private final ClusterLocks locks;
 
   private final JobMetrics metrics;
+  private final VmWorkspaces eventWorkspaces;
 
   public AiUsage(
       AiUsageRepository usage,
@@ -32,8 +35,10 @@ public class AiUsage {
       WorkspaceRuntime runtime,
       Harness harness,
       ClusterLocks locks,
-      JobMetrics metrics) {
+      JobMetrics metrics,
+      VmWorkspaces eventWorkspaces) {
     this.metrics = metrics;
+    this.eventWorkspaces = eventWorkspaces;
     this.usage = usage;
     this.workspaces = workspaces;
     this.sessions = sessions;
@@ -129,8 +134,21 @@ public class AiUsage {
       lockAtLeastFor = "${workspaced.ai.usage-lock:PT25S}",
       lockAtMostFor = "PT5M")
   public void reconcile() {
+    reconcile(false);
+  }
+
+  @Scheduled(fixedDelay = 15, initialDelay = 15, timeUnit = TimeUnit.MINUTES)
+  @SchedulerLock(name = "ai-usage-safety", lockAtLeastFor = "PT14M", lockAtMostFor = "PT15M")
+  public void reconcileSafety() {
+    reconcile(true);
+  }
+
+  private void reconcile(boolean safety) {
+    var eventDriven = eventWorkspaces.harnessEvents();
+    if (safety && eventDriven.isEmpty()) return;
     try (var pass = metrics.start("AiUsage")) {
       for (var session : sessions.findAllById(usage.sessionIds())) {
+        if (eventDriven.contains(session.getWorkspaceId()) != safety) continue;
         pass.visit();
         try {
           locks.run("ai-usage-" + session.getId(), () -> collect(session));

@@ -119,6 +119,7 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 				log.Error("supervisor update refused: control plane must use HTTPS")
 			}
 		}
+		s.profile.Store(nil)
 		if err := s.ensure(ctx, h, force, log); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -142,6 +143,7 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 				continue
 			}
 			s.revision.Store(h.Revision)
+			s.keepHarnessProfile(h)
 			log.Info("harness answers")
 			s.ready(ctx, c, log)
 			return

@@ -2,12 +2,14 @@ package io.github.kalpak44.workspacedai.api.auth;
 
 import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.JobMetrics;
+import io.github.kalpak44.workspacedai.api.events.VmWorkspaces;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
 import io.github.kalpak44.workspacedai.api.provider.*;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.workspace.*;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -42,6 +44,7 @@ public class ProviderBindings {
   static final String CHATGPT_PROFILE = "openai-chatgpt";
 
   private final JobMetrics metrics;
+  private final VmWorkspaces eventWorkspaces;
 
   public ProviderBindings(
       WorkspaceRepository workspaces,
@@ -55,8 +58,10 @@ public class ProviderBindings {
       ClusterLocks locks,
       @Value("${workspaced.ai.openai-api-key-enabled:true}") boolean enabled,
       @Value("${workspaced.ai.provider-restart-timeout:PT3M}") Duration timeout,
-      JobMetrics metrics) {
+      JobMetrics metrics,
+      VmWorkspaces eventWorkspaces) {
     this.metrics = metrics;
+    this.eventWorkspaces = eventWorkspaces;
     this.usage = usage;
     this.harness = harness;
     this.workspaces = workspaces;
@@ -437,8 +442,20 @@ public class ProviderBindings {
 
   @Scheduled(fixedDelayString = "${workspaced.ai.provider-reconcile-ms:10000}")
   public void reconcile() {
+    reconcile(false);
+  }
+
+  @Scheduled(fixedDelay = 15, initialDelay = 15, timeUnit = TimeUnit.MINUTES)
+  public void reconcileSafety() {
+    reconcile(true);
+  }
+
+  private void reconcile(boolean safety) {
+    var eventDriven = eventWorkspaces.harnessEvents();
+    if (safety && eventDriven.isEmpty()) return;
     try (var pass = metrics.start("ProviderBindings")) {
       for (var w : workspaces.findAllByDraftFalse()) {
+        if (eventDriven.contains(w.getId()) != safety) continue;
         pass.visit();
         if (w.getProviderChange().inFlight())
           try {

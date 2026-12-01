@@ -93,7 +93,8 @@ class JobMetricsTest {
             runtime,
             mock(Harness.class),
             mock(ClusterLocks.class),
-            metrics)
+            metrics,
+            mock(VmWorkspaces.class))
         .reconcile();
     recorded("AiUsage", 2);
   }
@@ -116,7 +117,8 @@ class JobMetricsTest {
             mock(ClusterLocks.class),
             true,
             Duration.ofMinutes(3),
-            metrics)
+            metrics,
+            mock(VmWorkspaces.class))
         .reconcile();
     recorded("ProviderBindings", 1);
   }

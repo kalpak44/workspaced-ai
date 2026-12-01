@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/harnessevents"
 )
 
 // Config is fixed for the client's lifetime. Zero durations use the wire defaults.
@@ -40,6 +41,8 @@ type Config struct {
 	// ResultOwner overrides workspace ownership for unprivileged integration tests.
 	ResultOwner func() (int, int)
 	Streams     *StreamConfig
+
+	HarnessEvents *harnessevents.Subscriber
 }
 
 // Client owns at most one connection and one outstanding heartbeat. It never replays a report.
@@ -67,6 +70,8 @@ type session struct {
 	stateDesired chan envelope
 	stateReplies chan envelope
 	streams      *streams
+
+	harnessEvents bool
 }
 
 type pending struct {
@@ -263,6 +268,7 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 			<-s.streams.writer.done
 		}
 	}()
+	s.harnessEvents = c.cfg.HarnessEvents != nil && slices.Contains(w.Features, "events.v1") && slices.Contains(w.Features, "harness-events.v1")
 	c.mu.Lock()
 	c.active = s
 	select {

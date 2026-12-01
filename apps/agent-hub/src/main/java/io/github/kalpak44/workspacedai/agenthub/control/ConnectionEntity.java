@@ -30,6 +30,9 @@ public class ConnectionEntity {
   @Column(name = "capabilities", nullable = false, columnDefinition = "text[]")
   private String[] capabilities;
 
+  @Column(name = "harness_events_v1", nullable = false)
+  private boolean harnessEventsV1;
+
   protected ConnectionEntity() {
     // For JPA.
   }
@@ -55,6 +58,10 @@ public class ConnectionEntity {
 
   public String getSupervisorVersion() {
     return supervisorVersion;
+  }
+
+  public boolean supportsHarnessEvents() {
+    return harnessEventsV1;
   }
 
   public String[] getCapabilities() {

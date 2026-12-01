@@ -185,6 +185,8 @@ func (e *events) run(ctx context.Context, s *session) {
 	watchDone := make(chan struct{})
 	go func() { defer close(watchDone); _ = e.watcher.Run(ctx, e.changed) }()
 	defer func() { cancel(); <-watchDone }()
+	harnessDone := e.startHarnessEvents(ctx, s)
+	defer func() { cancel(); <-harnessDone }()
 	blocked := map[string]bool{}
 	for ctx.Err() == nil {
 		var entry *outbox.Entry
@@ -199,7 +201,7 @@ func (e *events) run(ctx context.Context, s *session) {
 			}
 		}
 		for _, candidate := range entries {
-			if !blocked[candidate.ID] && (candidate.Type != "event.task.due" || s.tasks) {
+			if !blocked[candidate.ID] && (candidate.Type != "event.task.due" || s.tasks) && (s.harnessEvents || !isHarnessEvent(candidate.Type)) {
 				entry = &candidate
 				break
 			}

@@ -669,6 +669,23 @@ reader used by tunnel requests, sent as `X-Agent-Hub-Token`. Only `202` complete
 (disconnected), `409` (capability unavailable), transport failures and other refusals retain the event for retry.
 The hub does not queue this reply.
 
+`WORKSPACED_FEATURES_HARNESS_EVENTS_V1=true` (`workspaced.features.harness-events-v1`, default false), together
+with events enabled, allows consumption of `event.harness.completion` and `event.harness.profile`. Disabled
+consumers leave these rows unprocessed. Completions resolve the harness session within the event VM's workspace
+and call `AiUsage.collect` under the existing session usage lease. Unknown harness sessions are ignored. Usage
+is read from harness history and deduplicated by the existing ledger, never taken from event payloads. Profile
+events call `ProviderBindings.reconcile(workspace)`; revision, provider and live fields cannot activate a binding.
+Reconciliation reads the existing trusted receipt and retains its routing lease and idempotent transition checks.
+Both event types use `control.plane.events.processed` with their own type tags and the existing retry outcomes.
+
+Migration V98 adds `vm_connection.harness_events_v1` (false by default), written only by the current hub owner
+when selecting the feature and reset on replacement. With both API flags enabled, workspaces selected by this
+flag move from the 30-second usage and 10-second provider sweeps to separate 15-minute safety sweeps. Disconnected,
+unselected, flag-disabled and unmapped workspaces keep the fast sweeps. Registry or VM-manager lookup failures
+also retain fast recovery. The bounded connection and VM snapshots are shared with event intake; VM mapping
+can lag by at most five seconds. Apply the migration before deploying the hub, then enable both backend flags
+and reconnect canaries. Canary latency and 24-hour ledger parity still require rollout verification.
+
 File changes emit `files.changed` on `GET /workspaces/events`, with SSE id equal to the event id and JSON data
 `{"id":"<workspace UUID>","area":"tasks|instructions|services|variables"}`. Completion transactionally
 notifies `workspace_files_changed`, so every API replica publishes to its own subscribers, restricted to workspace

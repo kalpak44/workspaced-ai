@@ -127,6 +127,61 @@ class EnvelopeCodecTest {
   }
 
   @Test
+  void harnessEventsValidateIdentifiersSafeRevisionsBooleanReadinessAndCorrelation() {
+    var id = "01KBDYKGM00000000000000001";
+    var completion = Map.of("sessionId", "s".repeat(100), "messageId", "m".repeat(100));
+    var profile =
+        Map.of("revision", 9007199254740991L, "provider", "openai-chatgpt", "live", false);
+    codec.encode("event.harness.completion", null, completion, Instant.now());
+    codec.encode(
+        "event.harness.completion",
+        null,
+        Map.of("sessionId", "🌍".repeat(100), "messageId", "msg_1"),
+        Instant.now());
+    codec.encode("event.harness.profile", null, profile, Instant.now());
+    assertThatThrownBy(
+            () -> codec.encode("event.harness.completion", id, completion, Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+    assertThatThrownBy(() -> codec.encode("event.harness.profile", id, profile, Instant.now()))
+        .isInstanceOf(ProtocolException.class);
+    for (var payload :
+        List.of(
+            Map.of(),
+            Map.of("sessionId", "ses_1"),
+            Map.of("sessionId", 1, "messageId", "msg_1"),
+            Map.of("sessionId", "", "messageId", "msg_1"),
+            Map.of("sessionId", "ses_1", "messageId", "m".repeat(101)),
+            Map.of("sessionId", "s".repeat(101), "messageId", "msg_1"),
+            Map.of("sessionId", "🌍".repeat(101), "messageId", "msg_1"),
+            Map.of("sessionId", "ses_1", "messageId", "msg_\0"))) {
+      assertThatThrownBy(
+              () -> codec.encode("event.harness.completion", null, payload, Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (var revision : List.of(-1, 0.0, "1", 9007199254740992L)) {
+      assertThatThrownBy(
+              () ->
+                  codec.encode(
+                      "event.harness.profile",
+                      null,
+                      Map.of("revision", revision, "provider", "openrouter", "live", true),
+                      Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+    for (var payload :
+        List.of(
+            Map.of(),
+            Map.of("revision", 1, "provider", "openrouter"),
+            Map.of("revision", 1, "provider", "", "live", true),
+            Map.of("revision", 1, "provider", "../openrouter", "live", true),
+            Map.of("revision", 1, "provider", "p".repeat(101), "live", true),
+            Map.of("revision", 1, "provider", "openrouter", "live", "true"))) {
+      assertThatThrownBy(() -> codec.encode("event.harness.profile", null, payload, Instant.now()))
+          .isInstanceOf(ProtocolException.class);
+    }
+  }
+
+  @Test
   void sharedValidAndInvalidEnvelopes() {
     for (var vector : ProtocolVectors.ALL.path("envelopes")) {
       var bytes = vector.path("json").asText().getBytes(StandardCharsets.UTF_8);
