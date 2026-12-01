@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,7 +18,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class ConnectionStore {
   public record Owner(UUID vmId, String pod, Instant connectedAt) {}
 
-  public record Live(Owner owner, byte[] publicKey) {}
+  public record Live(Owner owner, byte[] publicKey) {
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Live live
+          && Objects.equals(owner, live.owner)
+          && Arrays.equals(publicKey, live.publicKey);
+    }
+
+    @Override
+    public int hashCode() {
+      return 31 * Objects.hashCode(owner) + Arrays.hashCode(publicKey);
+    }
+
+    @Override
+    public String toString() {
+      return "Live[owner=" + owner + ", publicKey=" + Arrays.toString(publicKey) + "]";
+    }
+  }
 
   private final ConnectionRepository connections;
   private final AgentRepository agents;

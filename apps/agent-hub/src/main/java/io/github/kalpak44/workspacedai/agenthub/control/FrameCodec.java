@@ -1,6 +1,7 @@
 package io.github.kalpak44.workspacedai.agenthub.control;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 /** Stateless connection framing. Stream lifecycle validation belongs to streams.v1. */
 public final class FrameCodec {
@@ -9,7 +10,33 @@ public final class FrameCodec {
 
   private FrameCodec() {}
 
-  public record Frame(int type, long stream, byte[] payload) {}
+  public record Frame(int type, long stream, byte[] payload) {
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Frame frame
+          && type == frame.type
+          && stream == frame.stream
+          && Arrays.equals(payload, frame.payload);
+    }
+
+    @Override
+    public int hashCode() {
+      int result = Integer.hashCode(type);
+      result = 31 * result + Long.hashCode(stream);
+      return 31 * result + Arrays.hashCode(payload);
+    }
+
+    @Override
+    public String toString() {
+      return "Frame[type="
+          + type
+          + ", stream="
+          + stream
+          + ", payload="
+          + Arrays.toString(payload)
+          + "]";
+    }
+  }
 
   public static Frame decode(ByteBuffer source) {
     var bytes = source.slice();

@@ -11,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
@@ -144,7 +146,24 @@ public class AgentService {
     return authenticate(request, true);
   }
 
-  public record Identity(UUID vmId, byte[] publicKey) {}
+  public record Identity(UUID vmId, byte[] publicKey) {
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof Identity identity
+          && Objects.equals(vmId, identity.vmId)
+          && Arrays.equals(publicKey, identity.publicKey);
+    }
+
+    @Override
+    public int hashCode() {
+      return 31 * Objects.hashCode(vmId) + Arrays.hashCode(publicKey);
+    }
+
+    @Override
+    public String toString() {
+      return "Identity[vmId=" + vmId + ", publicKey=" + Arrays.toString(publicKey) + "]";
+    }
+  }
 
   /** The VM the request is proven to come from. */
   UUID authenticate(SignedRequest request) {

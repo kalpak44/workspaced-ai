@@ -62,8 +62,8 @@ public final class WorkspaceJobExecutor implements AutoCloseable {
       }
     } finally {
       while (!pending.isEmpty()) failure = drain(pending.removeFirst(), failure);
-      if (failure != null) throw failure;
     }
+    if (failure != null) throw failure;
   }
 
   private static CompletionException drain(

@@ -207,7 +207,7 @@ public final class EnvelopeCodec {
       int bits = Integer.parseInt(parts[1]);
       if (bits > address.length * 8) return false;
       for (int bit = bits; bit < address.length * 8; bit++)
-        if ((address[bit / 8] & (1 << (7 - bit % 8))) != 0) return false;
+        if ((address[bit / 8] & 0xff & (1 << (7 - bit % 8))) != 0) return false;
       return true;
     } catch (Exception _) {
       return false;
