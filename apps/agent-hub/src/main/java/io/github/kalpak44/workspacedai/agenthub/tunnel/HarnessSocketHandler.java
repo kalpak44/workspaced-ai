@@ -32,11 +32,14 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
   private final WorkerRouter router;
   private final Peers peers;
   private final JsonMapper json;
+  private final StreamRouter streams;
 
-  public HarnessSocketHandler(WorkerRouter router, Peers peers, JsonMapper json) {
+  public HarnessSocketHandler(
+      WorkerRouter router, Peers peers, JsonMapper json, StreamRouter streams) {
     this.router = router;
     this.peers = peers;
     this.json = json;
+    this.streams = streams;
   }
 
   @Override
@@ -48,23 +51,39 @@ public class HarnessSocketHandler extends AbstractWebSocketHandler implements Ha
     var servlet = Handshakes.servlet(request);
     try {
       var target = HarnessTarget.of(servlet);
-      var head = json.createObjectNode().put("type", "ws").put("path", target.path());
-      head.set("headers", json.valueToTree(ProxyHeaders.ofHandshake(servlet)));
-      var local = new SocketRelay(json);
-      var opened =
-          router.carry(
-              target.vmId(),
-              local,
-              head,
-              servlet,
-              worker -> {
-                local.attach(worker);
-                return new Opened(local, awaitOpen(local));
-              },
-              peer ->
-                  peers
-                      .socket(peer, servlet)
-                      .map(through -> new Opened(through, through.protocol())));
+      var route = streams.route(target.vmId(), servlet);
+      Opened opened;
+      if (route.isPresent()) {
+        var selected = route.get();
+        if (selected.local() != null) {
+          var stream =
+              selected.local().open("ws", "GET", target.path(), ProxyHeaders.ofHandshake(servlet));
+          var local = new StreamSocketRelay(stream, servlet);
+          opened = new Opened(local, local.awaitOpen());
+        } else {
+          var through =
+              peers.socket(selected.peer(), servlet).orElseThrow(TunnelException::notConnected);
+          opened = new Opened(through, through.protocol());
+        }
+      } else {
+        var head = json.createObjectNode().put("type", "ws").put("path", target.path());
+        head.set("headers", json.valueToTree(ProxyHeaders.ofHandshake(servlet)));
+        var local = new SocketRelay(json);
+        opened =
+            router.carry(
+                target.vmId(),
+                local,
+                head,
+                servlet,
+                worker -> {
+                  local.attach(worker);
+                  return new Opened(local, awaitOpen(local));
+                },
+                peer ->
+                    peers
+                        .socket(peer, servlet)
+                        .map(through -> new Opened(through, through.protocol())));
+      }
       var relay = opened.relay();
       var protocol = opened.protocol();
       attributes.put(RELAY, relay);

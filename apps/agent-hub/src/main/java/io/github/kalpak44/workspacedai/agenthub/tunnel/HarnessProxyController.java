@@ -38,11 +38,14 @@ public class HarnessProxyController {
   private final WorkerRouter router;
   private final Peers peers;
   private final JsonMapper json;
+  private final StreamRouter streams;
 
-  public HarnessProxyController(WorkerRouter router, Peers peers, JsonMapper json) {
+  public HarnessProxyController(
+      WorkerRouter router, Peers peers, JsonMapper json, StreamRouter streams) {
     this.router = router;
     this.peers = peers;
     this.json = json;
+    this.streams = streams;
   }
 
   @RequestMapping(
@@ -60,6 +63,15 @@ public class HarnessProxyController {
   public void proxy(
       @PathVariable String vmId, HttpServletRequest request, HttpServletResponse response) {
     var target = HarnessTarget.of(request, vmId);
+    var route = streams.route(target.vmId(), request);
+    if (route.isPresent()) {
+      var selected = route.get();
+      if (selected.local() != null)
+        StreamHttpProxy.carry(selected.local(), target, request, response);
+      else if (!peers.forward(selected.peer(), request, response))
+        throw TunnelException.notConnected();
+      return;
+    }
     var head =
         json.createObjectNode()
             .put("type", "http")

@@ -35,7 +35,7 @@ From the API:
 
 | Method | Path                                      | Answers                                                         |
 |--------|-------------------------------------------|-----------------------------------------------------------------|
-| any    | `/api/v1/internal/vms/{vmId}/harness/**`  | the VM's harness's answer, or `503` when none of its workers is free within 10 s |
+| any    | `/api/v1/internal/vms/{vmId}/harness/**`  | the harness's HTTP/WebSocket answer over a negotiated stream or legacy worker; `502` transport failure, `503` unavailable/capacity, `504` stream timeout |
 
 From either the API or VM manager (service account TokenReview, using `X-Agent-Hub-Token`):
 
@@ -62,8 +62,9 @@ answering `404` (the VM was deleted) answers `404`, `503` (no harness image or n
 it fails with, or not answering within 10 s, answers `502`.
 
 Those three routes, every control handshake and control heartbeat, and every tunnel worker handshake also record the agent's last-seen time, at most once per
-minute per VM in each hub instance (`workspaced.agent-hub.touch-interval`, default `PT1M`). Every call still checks
-the signature and claims its nonce; only the last-seen write is skipped. The first call after a hub restart writes.
+minute per VM in each hub instance (`workspaced.agent-hub.touch-interval`, default `PT1M`). Every signed HTTP call
+still checks the signature and claims its nonce; control frames reuse the upgrade authentication. Only the
+last-seen write is skipped within the interval. The first call after a hub restart writes.
 Successful writes are remembered in memory, with expired entries removed on writes and a cap of 10,000 VMs;
 evicting an entry at the cap can allow that VM's next write early. Each replica throttles independently. This
 timestamp has no reader outside the agent entity; the VM manager's separate last-seen time still advances on
@@ -155,8 +156,8 @@ fixed allowlist.
 
 The endpoint remains available with `workspaced.features.control-v1=false` (the default), configured by
 `WORKSPACED_FEATURES_CONTROL_V1`. `welcome.features` is the intersection of announced capabilities and enabled
-backend support. This backend supports `control.v1`, `events.v1` and `tasks.v1`; other capabilities retain their legacy paths.
-backend support. This backend supports `control.v1`, `events.v1` and `state.v1`; other capabilities retain their legacy paths.
+backend support. This backend supports `control.v1`, `events.v1`, `tasks.v1`, `state.v1` and `streams.v1`; other
+capabilities retain their legacy paths.
 With the flag off, welcome lists no features and the socket closes, so the supervisor keeps signed POST
 heartbeats. With the flag on and `control.v1` announced, welcome selects it and sets `heartbeatSeconds:30`.
 Control heartbeats reuse the POST's VM manager forwarding and the same throttled last-seen writer, without
@@ -223,11 +224,42 @@ At 03:00 UTC daily, a ShedLock-protected job deletes rows whose `processed_at` i
 Unprocessed rows are retained regardless of receipt age. ShedLock uses the database clock and a shared lease
 named `agent-hub-event-retention`, held for at least 23 hours and at most 24 hours.
 
+## Harness streams
+
+`workspaced.features.streams-v1` defaults to false (`WORKSPACED_FEATURES_STREAMS_V1`). Selection requires both
+the control flag and a supervisor announcing `control.v1` and `streams.v1`. With negotiation complete,
+`/api/v1/internal/vms/{vm}/harness/**` opens HTTP and WebSocket streams on the existing control socket. The API
+keeps its existing routes and caller authentication. VMs without negotiated support keep the worker path.
+
+Each connection allocates even stream ids without reuse and admits at most 128 concurrent streams by default.
+Both directions begin with 256 KiB of DATA credit; frames are at most 32 KiB. Each stream has its own credit wait
+and bounded receive queue. Credit returns after HTTP bytes are written downstream or WebSocket fragments enter
+the bounded 16 MiB message reassembler. Text, binary, subprotocol selection and valid WebSocket close codes are
+preserved. Control traffic takes priority over queued DATA, and competing stream writers yield after each frame.
+The writer queue is bounded; socket sends have a one-second timeout and waiting for the writer is limited to two seconds.
+
+HTTP uploads and responses progress independently, including an early harness response during a large upload.
+HTTP CLOSE 0 ends one direction; cancellation aborts both directions with CLOSE 1. Opening and idle waits time out
+with CLOSE 4; upstream loss and invalid payloads use CLOSE 2 and 3, and credit violations use CLOSE 5. Opening
+failures become problem responses; a refused WebSocket upgrade retains an upstream status from 400 through 599.
+A transport disconnect releases all streams and closes established API sockets with a server-error status.
+
+A local negotiated connection is preferred. Otherwise `vm_connection.pod` identifies the owner directly, using
+the existing peer HTTP/WebSocket relays and `X-Agent-Hub-Forwarded` loop guard. Registry capabilities are only a
+routing hint; the holding pod checks negotiation in memory. Streams neither claim a nonce nor write last-seen;
+authentication remains on the control upgrade, and heartbeat writes keep their existing throttle.
+
+`StreamConnectionTest` exercises flow control with 100 open streams and a 100 MiB producer/consumer while terminal
+and small HTTP traffic progress. `StreamsRoutesTest` uses real HTTP/WebSocket routes, PostgreSQL and two hub
+contexts to cover streaming upload/response, large messages, cancellation, refusal, legacy fallback, direct owner
+forwarding and unchanged nonce/touch counters. Canary latency and rolling-restart recovery remain rollout checks.
+
 ## Control shutdown
 
 On shutdown, the hub stops accepting control upgrades, concurrently sends every connection `reconnect` with a
 random `afterMs` between 1,000 and 5,000, waits up to 30 seconds for clients to leave, closes remaining sockets
-with `1001`, and removes this pod's registry rows. Control sockets do not replace tunnel workers in this phase.
+with `1001`, and removes this pod's registry rows. Disconnecting releases all negotiated harness streams;
+supervisors reconnect without replaying them. Tunnel workers remain available for VMs without `streams.v1`.
 
 ## Configuration
 
@@ -247,6 +279,10 @@ with `1001`, and removes this pod's registry rows. Control sockets do not replac
 | `WORKSPACED_FEATURES_CONTROL_V1` | `false`                                    | enable negotiated control heartbeats; endpoint stays available |
 | `WORKSPACED_FEATURES_EVENTS_V1` | `false` | enable negotiated event ingestion and firewall result delivery |
 | `WORKSPACED_FEATURES_STATE_V1` | `false` | enable desired-state negotiation and application-report relay; also enable in VM manager |
+| `WORKSPACED_FEATURES_STREAMS_V1` | `false` | enable negotiated HTTP/WebSocket harness streams |
+| `WORKSPACED_AGENT_HUB_MAX_STREAMS` | `128` | maximum live streams per control connection, from 1 through 1,024 |
+| `WORKSPACED_AGENT_HUB_STREAM_OPEN_TIMEOUT` | `30s` | wait for the harness response head |
+| `WORKSPACED_AGENT_HUB_STREAM_IDLE_TIMEOUT` | `10m` | maximum wait for DATA or send credit |
 | `POD_IP`                      | peer self address, or `local`                    | owning pod address in `vm_connection` |
 | `HOSTNAME`                    | `local`                                          | pod name on every metric                   |
 
@@ -265,6 +301,10 @@ in separate series when Prometheus scrapes through their shared Service. The tab
 | `agent.hub.touch.writes` | Counter | None | A last-seen store call returns successfully. |
 | `agent.hub.touch.skipped` | Counter | None | An authenticated call skips the last-seen write within the interval. |
 | `agent.hub.control.connections` | Gauge | None | Current local control connections. |
+| `agent.hub.streams.active` | Gauge | None | Current local negotiated harness streams. |
+| `agent.hub.streams.open` | Counter | `kind=http` or `ws` | A stream is allocated on the holding pod. |
+| `agent.hub.streams.errors` | Counter | `code=1` through `5` | A stream ends with a protocol error, cancellation, timeout or transport failure. |
+| `agent.hub.streams.bytes` | Distribution summary | `kind=http` or `ws`; `direction=in` or `out` | DATA payload bytes per stream and direction, recorded on completion. |
 | `agent.hub.control.connects` | Counter | `outcome=accepted` or `refused` | An upgrade is authenticated and established, or refused; accepted includes reconnects. |
 | `agent.hub.control.messages` | Counter | `direction=in` or `out`; `type` from the fixed catalogue, otherwise `other` | A decoded control envelope arrives or an application frame is sent. |
 | `agent.hub.events` | Counter | `type=event.firewall.request`, `event.files.changed` or `event.services.status`; `outcome=stored`, `duplicate`, `refused` or `rate_limited` | A supported event is committed, deduplicated or refused. |
@@ -299,6 +339,7 @@ remain operator tasks.
   `InternalRoutesFilter`.
 - `control` — frame/envelope codecs, signed WebSocket negotiation, PostgreSQL ownership fencing, revocation reconciliation and graceful drain.
 - `events` — JPA event inbox, transactional deduplication/notification, bounded token buckets and daily locked retention.
+- `streams` — bounded multiplexing, even ids, per-stream credit, priority/fair sending and stream lifecycle metrics.
 - `vmmanager` — `VmManagerClient`, the VM manager as this app uses it, and `HttpVmManagerClient` over an injected
   `HttpClient`.
 

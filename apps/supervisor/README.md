@@ -16,7 +16,8 @@ signed with an Ed25519 key that never leaves the
 VM; the environment's values are never logged.
 
 After the first ready report, the supervisor also opens one signed WebSocket to
-`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1` and `events.v1` with its version and boot id,
+`{WORKSPACED_AGENT_URL}/agent/connect`. It announces `control.v1`, `events.v1`, and (when the
+harness proxy is configured) `streams.v1` with its version and boot id,
 pings every 25 s (10 s pong timeout), and reconnects with 1 s to 60 s exponential backoff and
 jitter. A hub `reconnect` hint adds its minimum delay; replacement connections reconnect normally.
 When `welcome.features` includes `control.v1`, it reports immediately and then at the negotiated
@@ -57,6 +58,25 @@ the desired environment is overlaid on it. Removing a nonsecret variable from de
 state cannot remove a value still supplied by that endpoint; the backend must also remove
 it there until the secret-only interface is available. Desired snapshots contain only the
 nonsecret wire document, never the fetched credentials.
+
+When `welcome.features` includes `streams.v1`, the hub can open HTTP and WebSocket exchanges
+on this control connection. Backend negotiation requires `workspaced.features.streams-v1`
+(`WORKSPACED_FEATURES_STREAMS_V1`), which defaults to false. The same proxy used by workers
+pins the target to the local harness, replaces authorization with current local basic auth,
+and streams response bodies without buffering the whole response. Stream logs include only
+method, path without query, status, and duration. Gateway credentials and hop-by-hop headers
+are stripped; redirects return to the caller. WebSocket subprotocols, message types, and
+fragmented messages up to 16 MiB are preserved.
+
+Each direction starts with 256 KiB of DATA credit. WINDOW credit is returned after request
+bytes are consumed; WebSocket fragments are consumed into a bounded message reassembler.
+Control frames take priority, and ready streams send one DATA frame at a time. At most 128
+streams run concurrently, each with a 30-minute lifetime. Excess opens receive CLOSE 2 with
+status 503; invalid operations, timeouts, and credit violations receive CLOSE 3, 4, and 5.
+HTTP CLOSE 0 ends one direction; cancellation and transport disconnect stop the harness call.
+Stream IDs are tracked without reuse; the connection rotates after 65,536 distinct opens to
+bound this history. Worker sockets remain available for fallback; without negotiated
+`streams.v1`, their existing exchange path is unchanged.
 
 When `welcome.features` also includes `events.v1`, the supervisor watches the fixed file
 interface under `/home/workspace/.config/workspaced` (`SUPERVISOR_HOME_ROOT` overrides the

@@ -140,8 +140,17 @@ func (s *Supervisor) startControl(ctx context.Context, c *Client, log *slog.Logg
 		close(done)
 		return nil, done
 	}
+	var streams *control.StreamConfig
+	if s.TunnelIdle > 0 {
+		proxy, err := tunnel.NewProxy(s.HarnessURL, s.harnessPassword, log)
+		if err != nil {
+			log.Error("control streams not started", "error", err.Error())
+		} else {
+			streams = &control.StreamConfig{Proxy: proxy}
+		}
+	}
 	client, err := control.New(control.Config{BaseURL: c.BaseURL, Sign: c.SignHeaders, UserAgent: s.UserAgent,
-		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot, ObservedRevision: s.observedRevision.Load,
+		Version: s.Version, Log: log, HTTP: s.HTTP, StateDir: s.StateDir, HomeRoot: s.HomeRoot, Streams: streams, ObservedRevision: s.observedRevision.Load,
 		ApplyDesired: func(ctx context.Context, document control.DesiredState) error {
 			return s.applyDesired(ctx, c, document, log)
 		}})

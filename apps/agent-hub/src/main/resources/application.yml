@@ -56,9 +56,14 @@ workspaced:
     state-v1: ${WORKSPACED_FEATURES_STATE_V1:false}
     events-v1: ${WORKSPACED_FEATURES_EVENTS_V1:false}
     tasks-v1: ${WORKSPACED_FEATURES_TASKS_V1:false}
+    streams-v1: ${WORKSPACED_FEATURES_STREAMS_V1:false}
   agent-hub:
     control:
       pod: ${POD_IP:${workspaced.agent-hub.peers.self:local}}
+    streams:
+      max-streams: ${WORKSPACED_AGENT_HUB_MAX_STREAMS:128}
+      open-timeout: ${WORKSPACED_AGENT_HUB_STREAM_OPEN_TIMEOUT:30s}
+      idle-timeout: ${WORKSPACED_AGENT_HUB_STREAM_IDLE_TIMEOUT:10m}
     # Where ready and heartbeat reports are passed on to.
     vm-manager-url: ${WORKSPACED_VM_MANAGER_URL:http://workspaced-ai-vm-manager:8080/api/v1}
     # How long a VM has from its token being issued to enrolling with it.

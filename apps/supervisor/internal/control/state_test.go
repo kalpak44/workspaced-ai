@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/tunnel"
 )
 
 func testDesired(revision int64) DesiredState {
@@ -28,6 +29,15 @@ func TestStateReceiptApplyRetryReportAndHeartbeat(t *testing.T) {
 	var applied atomic.Int32
 	cfg := testConfig()
 	cfg.Ping = time.Hour
+	cfg.StateDir = t.TempDir()
+	cfg.HomeRoot = t.TempDir()
+	local := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(local.Close)
+	proxy, err := tunnel.NewProxy(local.URL, func() string { return "local-password" }, cfg.Log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Streams = &StreamConfig{Proxy: proxy}
 	cfg.ApplyDesired = func(ctx context.Context, d DesiredState) error {
 		// The fake server observes the receipt ack before allowing application to complete.
 		select {
@@ -58,10 +68,10 @@ func TestStateReceiptApplyRetryReportAndHeartbeat(t *testing.T) {
 			ObservedRevision int64
 		}
 		_ = json.Unmarshal(hello.Payload, &greeting)
-		if !slices.Contains(greeting.Capabilities, "state.v1") || greeting.ObservedRevision != 0 {
-			t.Error("state capability not announced")
+		if !slices.Equal(greeting.Capabilities, []string{"control.v1", "events.v1", "tasks.v1", "state.v1", "streams.v1"}) || greeting.ObservedRevision != 0 {
+			t.Error("implemented capabilities or observed revision not announced")
 		}
-		if !writeHub(t, conn, "welcome", &hello.ID, map[string]any{"serverTime": time.Now().UTC().Format(time.RFC3339Nano), "heartbeatSeconds": 30, "features": []string{"control.v1", "state.v1"}}) {
+		if !writeHub(t, conn, "welcome", &hello.ID, map[string]any{"serverTime": time.Now().UTC().Format(time.RFC3339Nano), "heartbeatSeconds": 30, "features": greeting.Capabilities}) {
 			return
 		}
 		desired, _ := newEnvelope("state.desired", nil, testDesired(7))

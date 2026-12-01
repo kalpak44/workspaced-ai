@@ -16,6 +16,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -34,11 +36,19 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {"workspaced.features.control-v1=true", "workspaced.features.state-v1=true"})
+    properties = {
+      "workspaced.features.control-v1=true",
+      "workspaced.features.events-v1=true",
+      "workspaced.features.tasks-v1=true",
+      "workspaced.features.state-v1=true",
+      "workspaced.features.streams-v1=true"
+    })
 @Import({TestDatabase.class, TestCallers.class})
 class StateRoutesTest {
   @LocalServerPort int port;
   @Autowired EnrollmentService enrollments;
+  @Autowired ConnectionRepository connections;
+  @Autowired ControlSocketHandler control;
   @MockitoBean VmManagerClient manager;
   final EnvelopeCodec codec = new EnvelopeCodec();
   final JsonMapper json = JsonMapper.builder().build();
@@ -52,6 +62,49 @@ class StateRoutesTest {
   void setup() {
     when(manager.observeState(any(), anyLong(), eq(true), eq(true))).thenReturn(desired);
     when(manager.heartbeat(any(), any(), any(), any())).thenReturn(new Heartbeat("READY", null));
+  }
+
+  @Test
+  void negotiatesTasksStateAndStreamsTogetherAndRecordsSelectedFeatures() throws Exception {
+    var vm = UUID.randomUUID();
+    var features = List.of("control.v1", "events.v1", "tasks.v1", "state.v1", "streams.v1");
+    try (var client = connect(vm, features, features)) {
+      var state = client.envelope();
+      assertThat(state.path("type").asText()).isEqualTo("state.desired");
+      assertThat(connections.findById(vm).orElseThrow().getCapabilities())
+          .containsExactlyElementsOf(features);
+      var stream = control.streams(vm).open("http", "GET", "/api/session", Map.of());
+      var open = FrameCodec.decode(ByteBuffer.wrap((byte[]) client.next()));
+      assertThat(open.type()).isEqualTo(1);
+      assertThat(open.stream()).isEqualTo(stream.id());
+      client.send(
+          codec.encode(
+              "event.task.due",
+              null,
+              Map.of(
+                  "task", "daily",
+                  "minute", "2026-12-01T09:00:00Z",
+                  "prompt", "",
+                  "sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+              Instant.now()));
+      assertThat(client.envelope().path("type").asText()).isEqualTo("ack");
+      client.send(
+          codec.encode(
+              "state.applied",
+              state.path("id").asText(),
+              Map.of("revision", 1, "result", "ok"),
+              Instant.now()));
+      assertThat(client.envelope().path("type").asText()).isEqualTo("ack");
+      verify(manager).stateApplied(vm, 1, "ok");
+      client.send(
+          FrameCodec.encode(
+              new FrameCodec.Frame(
+                  1,
+                  stream.id(),
+                  "{\"kind\":\"http\",\"status\":200,\"headers\":{}}"
+                      .getBytes(StandardCharsets.UTF_8))));
+      assertThat(stream.awaitHead().path("status").asInt()).isEqualTo(200);
+    }
   }
 
   @Test
@@ -134,6 +187,14 @@ class StateRoutesTest {
   }
 
   private ControlClient connect(UUID vm, boolean announced, boolean selected) throws Exception {
+    return connect(
+        vm,
+        announced ? List.of("control.v1", "state.v1") : List.of("control.v1"),
+        selected ? List.of("control.v1", "state.v1") : List.of("control.v1"));
+  }
+
+  private ControlClient connect(UUID vm, List<String> announced, List<String> selected)
+      throws Exception {
     var agent = new TestAgent();
     enrollments.enroll(vm, enrollments.issue(vm).token(), agent.publicKey());
     long timestamp = Instant.now().getEpochSecond();
@@ -156,15 +217,14 @@ class StateRoutesTest {
                 "supervisorVersion",
                 "test",
                 "capabilities",
-                announced ? List.of("control.v1", "state.v1") : List.of("control.v1"),
+                announced,
                 "observedRevision",
                 0,
                 "bootId",
                 UUID.randomUUID().toString()),
             Instant.now()));
     assertThat(client.envelope().path("payload").path("features"))
-        .isEqualTo(
-            json.valueToTree(selected ? List.of("control.v1", "state.v1") : List.of("control.v1")));
+        .isEqualTo(json.valueToTree(selected));
     return client;
   }
 

@@ -619,16 +619,19 @@ Done when:
 
 ### Phase 7 — Streams over the connection (`streams.v1`)
 
-- [ ] Hub: open streams on the VM's connection for `/internal/vms/<vm>/harness/**`, HTTP and WebSocket; per-stream
+- [x] Hub: open streams on the VM's connection for `/internal/vms/<vm>/harness/**`, HTTP and WebSocket; per-stream
       flow control (4.4); forward through the registry when another pod holds the connection.
 - [ ] Supervisor: accept `open`, run the stream through `internal/tunnel/exchange.go`, honour `window`.
-- [ ] Hub: keep the worker pool for VMs without `streams.v1`.
-- [ ] Load test: 100 concurrent streams on one VM, including a 100 MB download and a terminal session; check the
+- [x] Hub: keep the worker pool for VMs without `streams.v1`.
+- [x] Load test: 100 concurrent streams on one VM, including a 100 MB download and a terminal session; check the
       terminal stays responsive during the download.
+      Hub multiplexer test: 100 open streams, a credit-limited 100 MiB producer/consumer, terminal messages and a
+      small HTTP exchange. This is a local concurrency test, not a production latency measurement.
 
 Done when:
 
-- [ ] For VMs with `streams.v1`, API→harness calls cause no nonce claims and no `touch` writes.
+- [x] For VMs with `streams.v1`, API→harness calls cause no nonce claims and no `touch` writes.
+      Verified by real HTTP route tests comparing nonce and touch counters before and after the exchange.
 - [ ] Chat streaming, terminal and file download work on canary VMs, with p99 latency no worse than the phase 0
       baseline.
 - [ ] A hub rolling restart interrupts open streams with a clean close, and the API's retry path recovers.

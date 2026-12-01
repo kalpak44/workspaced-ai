@@ -6,6 +6,8 @@ import io.github.kalpak44.workspacedai.agenthub.agent.SignatureRefusedException;
 import io.github.kalpak44.workspacedai.agenthub.agent.SignedRequest;
 import io.github.kalpak44.workspacedai.agenthub.events.EventRateLimiter;
 import io.github.kalpak44.workspacedai.agenthub.events.VmEventStore;
+import io.github.kalpak44.workspacedai.agenthub.streams.StreamConnection;
+import io.github.kalpak44.workspacedai.agenthub.streams.StreamProperties;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.VmNotFoundException;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.websocket.Session;
@@ -66,6 +68,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   private final boolean tasksEnabled;
   private final boolean stateEnabled;
   private final StateControl states;
+  private final boolean streamsEnabled;
+  private final StreamProperties streamProperties;
   private final VmEventStore events;
   private final EventRateLimiter rateLimit;
   // One entry per live VM; Tomcat bounds all accepted sockets with max-connections.
@@ -84,7 +88,8 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       FeatureProperties features,
       VmEventStore events,
       EventRateLimiter rateLimit,
-      StateControl states) {
+      StateControl states,
+      StreamProperties streamProperties) {
     this.agents = agents;
     this.store = store;
     this.codec = codec;
@@ -97,9 +102,18 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     this.tasksEnabled = features.tasksV1();
     this.stateEnabled = features.stateV1();
     this.states = states;
+    this.streamsEnabled = features.streamsV1();
+    this.streamProperties = streamProperties;
     this.events = events;
     this.rateLimit = rateLimit;
     meters.gauge("agent.hub.control.connections", connections, Map::size);
+    meters.gauge(
+        "agent.hub.streams.active",
+        connections,
+        values ->
+            values.values().stream()
+                .mapToInt(c -> c.streams == null ? 0 : c.streams.active())
+                .sum());
     meters.counter("agent.hub.control.connects", "outcome", "accepted");
     meters.counter("agent.hub.control.connects", "outcome", "refused");
   }
@@ -221,6 +235,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
         c.partial.reset();
         if (frame.type() != 0) {
           if (!c.negotiated) c.close(1008);
+          else if (c.streams != null) c.streams.receive(frame);
           else c.rejectStream(frame.stream());
           return;
         }
@@ -305,11 +320,15 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
                         capabilities.contains("state.v1"))
                     : null;
             c.state = desired != null && desired.isObject();
+            if (c.control && streamsEnabled && capabilities.contains("streams.v1")) {
+              c.streams = new StreamConnection(json, meters, streamProperties, c::sendFrame);
+            }
             var selected = new ArrayList<String>();
             if (c.control) selected.add("control.v1");
             if (c.events) selected.add("events.v1");
             if (c.tasks) selected.add("tasks.v1");
             if (c.state) selected.add("state.v1");
+            if (c.streams != null) selected.add("streams.v1");
             if (!store.hello(
                 c.owner, envelope.payload().path("supervisorVersion").asText(), selected)) {
               c.close(1008);
@@ -369,6 +388,16 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     meters.counter("agent.hub.events", "type", type, "outcome", outcome).increment();
   }
 
+  /** A negotiated local connection; stream calls never authenticate or touch last-seen again. */
+  public StreamConnection streams(UUID vmId) {
+    var connection = connections.get(vmId);
+    return running && connection != null && connection.negotiated ? connection.streams : null;
+  }
+
+  public boolean localPod(String ownerPod) {
+    return pod.equals(ownerPod);
+  }
+
   enum Delivery {
     SENT,
     NO_CONNECTION,
@@ -402,6 +431,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
   public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
     if (session.getAttributes().get(CONNECTION) instanceof Connection c) {
       connections.remove(c.identity.vmId(), c);
+      if (c.streams != null) c.streams.disconnected();
       try {
         store.remove(c.owner);
       } finally {
@@ -541,6 +571,7 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     boolean events;
     boolean tasks;
     boolean state;
+    volatile StreamConnection streams;
 
     Connection(WebSocketSession session, Identity identity, ConnectionStore.Owner owner) {
       this.session = session;
@@ -551,7 +582,9 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
     synchronized boolean send(String type, String re, Object payload) {
       if (!session.isOpen()) return false;
       try {
-        session.sendMessage(new BinaryMessage(codec.encode(type, re, payload, clock.instant())));
+        var encoded = codec.encode(type, re, payload, clock.instant());
+        if (streams == null) session.sendMessage(new BinaryMessage(encoded));
+        else streams.control(FrameCodec.decode(encoded));
         count("out", type);
         return true;
       } catch (IOException | RuntimeException e) {
@@ -588,7 +621,18 @@ public class ControlSocketHandler extends AbstractWebSocketHandler
       }
     }
 
+    void sendFrame(FrameCodec.Frame frame) {
+      if (!session.isOpen()) throw new IllegalStateException("control connection closed");
+      try {
+        session.sendMessage(new BinaryMessage(FrameCodec.encode(frame)));
+      } catch (IOException e) {
+        close(1011);
+        throw new IllegalStateException("control send failed", e);
+      }
+    }
+
     void close(int code) {
+      if (streams != null) streams.disconnected();
       try {
         session.close(new CloseStatus(code));
       } catch (IOException _) {

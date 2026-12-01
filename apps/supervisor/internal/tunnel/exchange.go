@@ -80,7 +80,7 @@ func NewProxy(harness string, password func() string, log *slog.Logger) (*Proxy,
 }
 
 // Serve runs one exchange and closes the worker. head is the hub's first message.
-func (p *Proxy) Serve(ctx context.Context, conn *websocket.Conn, head control) {
+func (p *Proxy) Serve(ctx context.Context, conn Exchange, head control) {
 	defer conn.CloseNow()
 	switch head.Type {
 	case "http":
@@ -110,7 +110,7 @@ func (p *Proxy) target(path, scheme string) (*url.URL, error) {
 	return u, nil
 }
 
-func (p *Proxy) serveHTTP(ctx context.Context, conn *websocket.Conn, head control) {
+func (p *Proxy) serveHTTP(ctx context.Context, conn Exchange, head control) {
 	start := time.Now()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -198,7 +198,7 @@ func (p *Proxy) serveHTTP(ctx context.Context, conn *websocket.Conn, head contro
 
 // requestBody reads the body frames up to "end" and then keeps reading, so the hub closing
 // the worker (its client went away) cancels the request even during a long response.
-func (p *Proxy) requestBody(ctx context.Context, conn *websocket.Conn, cancel context.CancelFunc) (io.ReadCloser, <-chan struct{}, error) {
+func (p *Proxy) requestBody(ctx context.Context, conn Exchange, cancel context.CancelFunc) (io.ReadCloser, <-chan struct{}, error) {
 	typ, first, err := conn.Read(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -256,7 +256,7 @@ func (p *Proxy) requestBody(ctx context.Context, conn *websocket.Conn, cancel co
 	return pr, done, nil
 }
 
-func (p *Proxy) serveWS(ctx context.Context, conn *websocket.Conn, head control) {
+func (p *Proxy) serveWS(ctx context.Context, conn Exchange, head control) {
 	start := time.Now()
 	log := p.Log.With("method", "WS", "path", pathOnly(head.Path))
 
@@ -312,7 +312,7 @@ func (p *Proxy) serveWS(ctx context.Context, conn *websocket.Conn, head control)
 
 // relay copies messages both ways until one side ends; the side that ends first decides the
 // close code the other one gets.
-func (p *Proxy) relay(ctx context.Context, conn, hc *websocket.Conn) websocket.StatusCode {
+func (p *Proxy) relay(ctx context.Context, conn Exchange, hc *websocket.Conn) websocket.StatusCode {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// The first side to end wins; a close handshake under a lock would wait on the other.
@@ -393,7 +393,7 @@ func (p *Proxy) relay(ctx context.Context, conn, hc *websocket.Conn) websocket.S
 }
 
 // fail reports an exchange that never reached the harness; the hub turns it into a problem.
-func (p *Proxy) fail(ctx context.Context, conn *websocket.Conn, status int, message string) {
+func (p *Proxy) fail(ctx context.Context, conn Exchange, status int, message string) {
 	if writeJSON(ctx, conn, map[string]any{"type": "error", "status": status, "message": message}) == nil {
 		conn.Close(websocket.StatusNormalClosure, "")
 	}
@@ -430,7 +430,7 @@ func forward(in http.Header, drop ...string) http.Header {
 	return out
 }
 
-func writeJSON(ctx context.Context, conn *websocket.Conn, v any) error {
+func writeJSON(ctx context.Context, conn Exchange, v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err

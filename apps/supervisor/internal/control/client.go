@@ -39,6 +39,7 @@ type Config struct {
 
 	// ResultOwner overrides workspace ownership for unprivileged integration tests.
 	ResultOwner func() (int, int)
+	Streams     *StreamConfig
 }
 
 // Client owns at most one connection and one outstanding heartbeat. It never replays a report.
@@ -65,6 +66,7 @@ type session struct {
 	tasks        bool
 	stateDesired chan envelope
 	stateReplies chan envelope
+	streams      *streams
 }
 
 type pending struct {
@@ -249,6 +251,18 @@ func (c *Client) connect(ctx context.Context) (bool, time.Duration, error) {
 		s.stateDesired = make(chan envelope, 1)
 		s.stateReplies = make(chan envelope, 16)
 	}
+	streamCtx, stopStreams := context.WithCancel(ctx)
+	if c.cfg.Streams != nil && c.cfg.Streams.Proxy != nil && slices.Contains(w.Features, "streams.v1") {
+		s.streams = newStreams(streamCtx, c.cfg.Streams.Proxy, newStreamWriter(streamCtx, conn, c.cfg.Timeout),
+			c.cfg.Streams.Max, c.cfg.Streams.Timeout)
+	}
+	defer func() {
+		stopStreams()
+		if s.streams != nil {
+			s.streams.wg.Wait()
+			<-s.streams.writer.done
+		}
+	}()
 	c.mu.Lock()
 	c.active = s
 	select {
@@ -466,6 +480,9 @@ func (c *Client) write(ctx context.Context, conn *websocket.Conn, e envelope) er
 	if err != nil {
 		return fmt.Errorf("control envelope: %w", err)
 	}
+	if streams := c.connectionStreams(conn); streams != nil {
+		return streams.writer.send(ctx, frame{payload: payload})
+	}
 	data, err := encodeFrame(frame{payload: payload})
 	if err != nil {
 		return err
@@ -490,6 +507,12 @@ func (c *Client) read(ctx context.Context, conn *websocket.Conn) (envelope, erro
 		}
 		f, err := decodeFrame(data)
 		if err == nil && f.typ != 0 {
+			if streams := c.connectionStreams(conn); streams != nil {
+				if err := streams.handle(ctx, f); err != nil {
+					return envelope{}, err
+				}
+				continue
+			}
 			err = &protocolError{1002, "streams not negotiated", "", true}
 		}
 		var e envelope

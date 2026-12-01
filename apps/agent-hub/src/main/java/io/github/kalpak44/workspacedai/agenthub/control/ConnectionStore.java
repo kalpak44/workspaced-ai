@@ -75,6 +75,15 @@ public class ConnectionStore {
     return connections.findById(vmId).map(c -> new Owner(vmId, c.getPod(), c.getConnectedAt()));
   }
 
+  /** Registry capability is only a routing hint; the holding pod checks negotiation in memory. */
+  @Transactional(readOnly = true)
+  public Optional<Owner> streamOwner(UUID vmId) {
+    return connections
+        .findById(vmId)
+        .filter(c -> Arrays.asList(c.getCapabilities()).contains("streams.v1"))
+        .map(c -> new Owner(vmId, c.getPod(), c.getConnectedAt()));
+  }
+
   /** One snapshot per pod, rather than a query per idle connection on every sweep. */
   @Transactional(readOnly = true)
   public Map<UUID, Live> live(String pod) {

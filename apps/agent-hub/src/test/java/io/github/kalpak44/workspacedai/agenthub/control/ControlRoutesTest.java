@@ -88,7 +88,7 @@ class ControlRoutesTest {
   }
 
   @Test
-  void eventsFlagDefaultsOffEvenWhenAnnounced() throws Exception {
+  void eventsAndStreamsFlagsDefaultOffEvenWhenAnnounced() throws Exception {
     var vm = UUID.randomUUID();
     enroll(vm);
     try (var client = connect(vm)) {
@@ -100,7 +100,7 @@ class ControlRoutesTest {
                   "supervisorVersion",
                   "test",
                   "capabilities",
-                  List.of("control.v1", "events.v1", "tasks.v1"),
+                  List.of("control.v1", "events.v1", "tasks.v1", "state.v1", "streams.v1"),
                   "observedRevision",
                   0,
                   "bootId",
@@ -108,6 +108,7 @@ class ControlRoutesTest {
               NOW));
       assertThat(client.envelope().path("payload").path("features"))
           .isEqualTo(ProtocolVectors.JSON.readTree("[\"control.v1\"]"));
+      assertThat(control.streams(vm)).isNull();
       client.send(codec.encode("event.files.changed", null, Map.of("area", "tasks"), NOW));
       assertThat(client.envelope().path("payload").path("code").asText())
           .isEqualTo("capability_required");

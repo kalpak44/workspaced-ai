@@ -8,10 +8,12 @@ import io.github.kalpak44.workspacedai.agenthub.agent.AgentService;
 import io.github.kalpak44.workspacedai.agenthub.agent.AgentService.Identity;
 import io.github.kalpak44.workspacedai.agenthub.events.EventRateLimiter;
 import io.github.kalpak44.workspacedai.agenthub.events.VmEventStore;
+import io.github.kalpak44.workspacedai.agenthub.streams.StreamProperties;
 import io.github.kalpak44.workspacedai.agenthub.vmmanager.Heartbeat;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.ByteBuffer;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
@@ -50,10 +52,11 @@ class ControlConcurrencyTest {
             Clock.systemUTC(),
             meters,
             new ControlProperties("test"),
-            new FeatureProperties(true, false, false, false),
+            new FeatureProperties(true, false, false, false, false),
             mock(VmEventStore.class),
             new EventRateLimiter(),
-            mock(StateControl.class));
+            mock(StateControl.class),
+            new StreamProperties(128, Duration.ofSeconds(30), Duration.ofMinutes(10)));
     when(session.getAttributes()).thenReturn(attrs);
     when(session.isOpen()).thenAnswer(_ -> open.get());
     when(store.claim(identity, "test")).thenReturn(owner);

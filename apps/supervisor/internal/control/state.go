@@ -100,6 +100,9 @@ func (c *Client) capabilities() []string {
 	if c.cfg.ApplyDesired != nil {
 		capabilities = append(capabilities, "state.v1")
 	}
+	if c.cfg.Streams != nil && c.cfg.Streams.Proxy != nil {
+		capabilities = append(capabilities, "streams.v1")
+	}
 	return capabilities
 }
 

@@ -198,6 +198,9 @@ response head. Only DATA payload bytes consume credit, including the two inner W
 CONTROL consume none. WINDOW adds credit to the peer's sending balance; credit is returned only after bytes have
 been consumed downstream. Zero WINDOW or credit overflow beyond uint32 is a stream error (code 5).
 
+For WebSocket messages, consuming a fragment into the bounded 16 MiB reassembler counts as consumption. Return
+credit for those fragments before the complete message arrives, so messages larger than the initial window can finish.
+
 A sender must wait when DATA exceeds remaining credit; it must not block processing CONTROL, WINDOW, or other
 streams while waiting. A receiver must not buffer more than its advertised credit. A receiver grants credit at
 least when half the initial window has been consumed. **Wire proposal:** prioritize control frames and schedule
