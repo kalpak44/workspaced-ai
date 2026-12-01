@@ -55,8 +55,12 @@ class CookieAuthorizationRequestsTest {
     var foreign = new CookieAuthorizationRequests("o".repeat(32), JSON);
     assertThat(foreign.loadAuthorizationRequest(with(cookie))).isNull();
 
-    var value = cookie.getValue();
-    var altered = new Cookie(cookie.getName(), value.substring(0, value.length() - 2) + "AA");
+    // A middle character carries all six bits, so changing it always changes the bytes; the last
+    // ones carry only a few, and swapping them can leave the value as it was.
+    var chars = cookie.getValue().toCharArray();
+    var middle = chars.length / 2;
+    chars[middle] = chars[middle] == 'A' ? 'B' : 'A';
+    var altered = new Cookie(cookie.getName(), new String(chars));
     var same = new CookieAuthorizationRequests(SECRET, JSON);
     assertThat(same.loadAuthorizationRequest(with(altered))).isNull();
     assertThat(same.loadAuthorizationRequest(new MockHttpServletRequest())).isNull();
