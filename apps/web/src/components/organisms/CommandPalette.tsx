@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Monitor,
   Moon,
+  PictureInPicture2,
   Plug,
   Plus,
   Search,
@@ -24,7 +25,10 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { openNewDetachedTerminal, setDetachedTerminal } from "../../hooks/useDetachedTerminal";
+import { useIsMobile } from "../../hooks/useIsMobile";
 import { navigate, type Route } from "../../hooks/useRoute";
+import { useTerminals } from "../../hooks/useTerminals";
 import type { Theme } from "../../hooks/useTheme";
 import type { Workspace } from "../../hooks/useWorkspaces";
 
@@ -82,6 +86,10 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
+  const mobile = useIsMobile();
+  // The current workspace's shells, loaded while the palette is open.
+  const terminalsOf = open && current?.status === "READY" ? current.id : null;
+  const { terminals } = useTerminals(terminalsOf);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -112,6 +120,20 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
       ? [
         { id: "ws-sessions", group: current.name, label: "Sessions", keywords: "chat new task", icon: MessageSquare, run: go({ name: "workspace", workspaceId: current.id }) },
         { id: "ws-terminal", group: current.name, label: "Terminal", keywords: "shell console", icon: SquareTerminal, run: go({ name: "terminal", workspaceId: current.id }) },
+        // On a desktop a shell opens in the floating window over the page; a phone has no room for one.
+        ...terminals.filter((terminal) => terminal.status === "running").map((terminal): Command => ({
+          id: `ws-terminal-${terminal.id}`, group: current.name, label: terminal.title, hint: mobile ? "Terminal" : "Open window",
+          keywords: `terminal shell console window ${terminal.cwd}`, icon: mobile ? SquareTerminal : PictureInPicture2,
+          run: mobile
+            ? go({ name: "terminal", workspaceId: current.id, terminalId: terminal.id })
+            : () => setDetachedTerminal({ workspaceId: current.id, workspaceName: current.name, terminalId: terminal.id, title: terminal.title }),
+        })),
+        ...(!mobile && terminalsOf ? [{
+          id: "ws-terminal-new", group: current.name, label: "New terminal window", keywords: "terminal shell console create add", icon: Plus,
+          run: () => {
+            void openNewDetachedTerminal(current, terminals).then((opened) => { if (!opened) navigate({ name: "terminal", workspaceId: current.id }); });
+          },
+        }] : []),
         { id: "ws-monitoring", group: current.name, label: "Monitoring", keywords: "metrics cpu memory disk network", icon: Activity, run: go({ name: "monitoring", workspaceId: current.id }) },
         ...SETTINGS_SECTIONS.map(([section, label, icon, keywords]): Command => ({
           id: `ws-settings-${section}`, group: current.name, label, hint: "Settings", keywords: `settings ${keywords}`, icon,
@@ -151,7 +173,7 @@ export function CommandPalette({ open, onOpenChange, workspaces, current, theme,
       { id: "billing", group: "Go to", label: "Billing", keywords: "balance invoices funds payment", icon: Wallet, run: go({ name: "billing" }) },
       { id: "settings", group: "Go to", label: "Account settings", keywords: "profile password", icon: Settings, run: go({ name: "general-settings" }) },
     ];
-  }, [current, workspaces, theme, onThemeChange, onNewWorkspace]);
+  }, [current, terminalsOf, terminals, mobile, workspaces, theme, onThemeChange, onNewWorkspace]);
 
   const normalised = query.trim().toLowerCase();
   const results = commands

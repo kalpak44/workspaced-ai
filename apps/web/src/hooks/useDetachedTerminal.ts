@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { deleteTerminal } from "../api/terminalsApi";
+import { createTerminal, deleteTerminal, type TerminalSession } from "../api/terminalsApi";
 import { readStored, writeStored } from "../lib/storage";
 
 const KEY = "workspaced.terminal.detached";
@@ -53,4 +53,17 @@ export async function closeDetachedTerminal(): Promise<boolean> {
   }
   if (current === terminal) setDetachedTerminal(null);
   return true;
+}
+
+/** Starts a shell in `workspace`, named after the first free "Terminal n", and opens it in the floating window; false when it could not start. */
+export async function openNewDetachedTerminal(workspace: { readonly id: string; readonly name: string; }, existing: readonly TerminalSession[]): Promise<boolean> {
+  let number = 1;
+  while (existing.some((terminal) => terminal.title === `Terminal ${number}`)) ++number;
+  try {
+    const terminal = await createTerminal(workspace.id, `Terminal ${number}`);
+    setDetachedTerminal({ workspaceId: workspace.id, workspaceName: workspace.name, terminalId: terminal.id, title: terminal.title });
+    return true;
+  } catch {
+    return false;
+  }
 }

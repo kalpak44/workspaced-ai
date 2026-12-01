@@ -211,6 +211,40 @@ describe("workspace terminals", () => {
     expect(api.terminals.get("starter")?.map((item) => item.id)).toEqual(["pty_2"]);
   });
 
+  it("opens a running shell, or a new one, in the floating window from the command palette", async () => {
+    api.terminals.set("starter", [terminal(1), terminal(2, "exited")]);
+    history.replaceState(null, "", "/workspaces/starter/monitoring");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.keyboard("{Control>}k{/Control}");
+    const palette = screen.getByRole("dialog", { name: "Command palette" });
+    await user.type(within(palette).getByRole("combobox", { name: "Search commands" }), "terminal");
+    await within(palette).findByRole("option", { name: /^Terminal 1Open window/ });
+    expect(within(palette).queryByRole("option", { name: /Terminal 2/ })).not.toBeInTheDocument();
+    await user.click(within(palette).getByRole("option", { name: /^Terminal 1Open window/ }));
+    await screen.findByRole("dialog", { name: "Detached terminal: Terminal 1" });
+    expect(location.pathname).toBe("/workspaces/starter/monitoring");
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.click(await screen.findByRole("option", { name: /New terminal window/ }));
+    await screen.findByRole("dialog", { name: "Detached terminal: Terminal 3" });
+    expect(api.terminals.get("starter")).toHaveLength(3);
+    expect(location.pathname).toBe("/workspaces/starter/monitoring");
+  });
+
+  it("opens a shell on its page from the command palette on a phone", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 639px)", addEventListener() {}, removeEventListener() {} }));
+    api.terminals.set("starter", [terminal(1)]);
+    history.replaceState(null, "", "/workspaces/starter/monitoring");
+    const user = userEvent.setup();
+    render(<App />);
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("option", { name: /New terminal window/ })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: /^Terminal 1Terminal/ }));
+    expect(location.pathname).toBe("/workspaces/starter/terminal/pty_1");
+    expect(screen.queryByRole("dialog", { name: /Detached terminal/ })).not.toBeInTheDocument();
+  });
+
   it("offers no detached window on a phone", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 639px)", addEventListener() {}, removeEventListener() {} }));
     api.terminals.set("starter", [terminal(1)]);
