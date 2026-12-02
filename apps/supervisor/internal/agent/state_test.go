@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +20,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/control"
+	"github.com/kalpak44/workspaced-ai/apps/supervisor/internal/update"
 )
 
 func desiredFixture(t *testing.T) (*Supervisor, *Client, *fakeDocker, control.DesiredState) {
@@ -470,5 +474,77 @@ func TestDesiredHealthResponseCannotConfirmExitedHarness(t *testing.T) {
 	}
 	if s.observedRevision.Load() != 0 || s.firewallReport != nil {
 		t.Fatal("exited harness advanced revision or applied firewall")
+	}
+}
+
+// stagedRestartFixture serves an approved newer supervisor over TLS, as the control plane does.
+func stagedRestartFixture(t *testing.T) (*Supervisor, *Client, *fakeDocker, control.DesiredState) {
+	t.Helper()
+	s, c, d, doc := desiredFixture(t)
+	h, _ := newHub(t, http.StatusNoContent)
+	h.pub = c.Key.Public().(ed25519.PublicKey)
+	srv := httptest.NewTLSServer(h)
+	t.Cleanup(srv.Close)
+	c.BaseURL, c.HTTP = srv.URL+"/api/v1", srv.Client()
+	if err := s.applyDesired(context.Background(), c, doc, discardLog()); err != nil {
+		t.Fatal(err)
+	}
+	binary := []byte("new supervisor")
+	sum := sha256.Sum256(binary)
+	req := update.Request{Version: "new", SHA256: hex.EncodeToString(sum[:])}
+	s.UpdateDir, s.Version = t.TempDir(), "old"
+	if err := update.Save(filepath.Join(s.UpdateDir, "journal.json"), update.Journal{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(update.Binary(s.UpdateDir, req), binary, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.harness.Supervisor = &update.Release{Version: "new", Artifacts: map[string]update.Artifact{
+		runtime.GOARCH: {URL: "https://releases.example/supervisor", SHA256: req.SHA256}}}
+	h.mu.Unlock()
+	doc.Revision++
+	doc.Harness.RestartGeneration++
+	return s, c, d, doc
+}
+
+func TestDesiredRestartStagesSupervisorAndLeavesHarnessToSuccessor(t *testing.T) {
+	s, c, d, doc := stagedRestartFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.applyDesired(ctx, c, doc, discardLog()) }()
+	request := filepath.Join(s.UpdateDir, "request.json")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(request); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("restart did not stage the approved supervisor")
+		}
+	}
+	var staged update.Request
+	if err := update.Load(request, &staged); err != nil || staged.Version != "new" || !staged.Restart {
+		t.Fatalf("staged %+v: %v", staged, err)
+	}
+	// The launcher stops this process once it takes the request.
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("handed-over restart reported success")
+	}
+	cur, _ := d.Inspect(context.Background(), harnessName)
+	if d.count("create") != 1 || d.count("stop") != 0 || !cur.Running || s.observedRevision.Load() != 1 {
+		t.Fatal("old supervisor replaced the harness its successor should recreate")
+	}
+}
+
+func TestDesiredRestartProceedsWhenNoLauncherTakesSupervisor(t *testing.T) {
+	s, c, d, doc := stagedRestartFixture(t)
+	defer func(previous time.Duration) { supervisorHandover = previous }(supervisorHandover)
+	supervisorHandover = 10 * time.Millisecond
+	if err := s.applyDesired(context.Background(), c, doc, discardLog()); err != nil {
+		t.Fatal(err)
+	}
+	if d.count("create") != 2 || s.observedRevision.Load() != 2 {
+		t.Fatal("an untaken supervisor update blocked the restart")
 	}
 }

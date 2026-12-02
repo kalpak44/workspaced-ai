@@ -203,7 +203,7 @@ func (s *Supervisor) installDesiredHarness(ctx context.Context, c *Client, desir
 			return fmt.Errorf("start desired harness: %w", err)
 		}
 	} else {
-		h, err := s.desiredHarness(ctx, c, desired)
+		h, err := s.desiredHarness(ctx, c, desired, log)
 		if err != nil {
 			return err
 		}
@@ -223,7 +223,7 @@ func (s *Supervisor) installDesiredHarness(ctx context.Context, c *Client, desir
 	return nil
 }
 
-func (s *Supervisor) desiredHarness(ctx context.Context, c *Client, desired control.DesiredHarness) (Harness, error) {
+func (s *Supervisor) desiredHarness(ctx context.Context, c *Client, desired control.DesiredHarness, log *slog.Logger) (Harness, error) {
 	status, body, err := c.Call(ctx, "/agent/harness")
 	if err != nil {
 		return Harness{}, fmt.Errorf("fetch harness credentials: %w", err)
@@ -234,6 +234,11 @@ func (s *Supervisor) desiredHarness(ctx context.Context, c *Client, desired cont
 	var h Harness
 	if err := json.Unmarshal(body, &h); err != nil {
 		return Harness{}, fmt.Errorf("decode harness credentials: %w", err)
+	}
+	// A restart is when an approved supervisor installs. Its successor recreates the harness,
+	// since this revision is not yet observed; meanwhile the old harness keeps running.
+	if s.stageSupervisor(ctx, c, h.Supervisor, true, log) && s.awaitHandover(ctx, log) {
+		return Harness{}, ctx.Err()
 	}
 	h.Image, h.Revision = desired.Image, 0
 	if h.Environment == nil {
@@ -249,6 +254,24 @@ func (s *Supervisor) desiredHarness(ctx context.Context, c *Client, desired cont
 	h.secretVersion = version
 	s.initialHarness = nil
 	return h, nil
+}
+
+// supervisorHandover bounds the wait for the launcher, which polls for a staged update every
+// second, to stop this process.
+var supervisorHandover = 2 * time.Minute
+
+// awaitHandover is true once ctx ends. False means no launcher took the staged update, and the
+// restart goes ahead with this supervisor rather than never happening.
+func (s *Supervisor) awaitHandover(ctx context.Context, log *slog.Logger) bool {
+	timer := time.NewTimer(supervisorHandover)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return true
+	case <-timer.C:
+		log.Warn("staged supervisor was not taken over; restarting the harness with this one")
+		return false
+	}
 }
 
 func (s *Supervisor) replaceDesiredHarness(ctx context.Context, h Harness, cur *docker.Container, imageID, signature string) error {

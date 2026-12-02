@@ -68,6 +68,12 @@ reported signed readiness to the hub. A new private readiness marker prevents ac
 previous process's readiness. Workspace restarts also recreate the harness after replacing
 the supervisor. The old supervisor binary remains available.
 
+With desired state (`state.v1`), the update is staged whenever a revision recreates the
+harness, such as a restart, before the old harness is touched. The old supervisor then leaves
+that revision unapplied, so its successor recreates the harness when the VM manager resends
+it. If no launcher takes the staged update within two minutes, the restart goes ahead with
+the current supervisor.
+
 A candidate that cannot execute, exits before readiness, or fails to report ready within ten
 minutes rolls back. A launcher crash or reboot with a pending transaction also rolls back.
 The same failed checksum is suppressed to avoid a restart loop. Network or harness failures

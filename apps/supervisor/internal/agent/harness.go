@@ -113,19 +113,9 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 			backoff = s.next(backoff)
 			continue
 		}
-		if s.UpdateDir != "" {
-			// The expected checksum must come from our authenticated TLS control plane.
-			if strings.HasPrefix(c.BaseURL, "https://") {
-				var staged bool
-				s.updateStatus, staged = update.Stage(ctx, s.UpdateDir, s.Version, h.Supervisor, force)
-				log.Info("supervisor status", "supervisor", s.updateStatus)
-				if staged {
-					<-ctx.Done()
-					return
-				}
-			} else {
-				log.Error("supervisor update refused: control plane must use HTTPS")
-			}
+		if s.stageSupervisor(ctx, c, h.Supervisor, force, log) {
+			<-ctx.Done()
+			return
 		}
 		s.profile.Store(nil)
 		if err := s.ensure(ctx, h, force, log); err != nil {
@@ -165,6 +155,23 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 		log.Error("harness did not answer in time, recreating it", "timeout", s.HealthTimeout.String())
 		force = true
 	}
+}
+
+// stageSupervisor hands the launcher a newer approved supervisor. True means it is staged:
+// the launcher will stop this process, so the caller must leave the harness to its successor.
+func (s *Supervisor) stageSupervisor(ctx context.Context, c *Client, release *update.Release, restart bool, log *slog.Logger) bool {
+	if s.UpdateDir == "" {
+		return false
+	}
+	// The expected checksum must come from our authenticated TLS control plane.
+	if !strings.HasPrefix(c.BaseURL, "https://") {
+		log.Error("supervisor update refused: control plane must use HTTPS")
+		return false
+	}
+	var staged bool
+	s.updateStatus, staged = update.Stage(ctx, s.UpdateDir, s.Version, release, restart)
+	log.Info("supervisor status", "supervisor", s.updateStatus)
+	return staged
 }
 
 // fetchHarness retries until the hub answers 200 with an image; ok is false only when ctx ends.
