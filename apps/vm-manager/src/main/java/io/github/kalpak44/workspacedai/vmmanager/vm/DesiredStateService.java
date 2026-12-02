@@ -168,6 +168,15 @@ public class DesiredStateService {
     var duration = store.applied(id, revision, "ok".equals(result), clock.instant());
     if (duration != null) convergence.record(duration);
     if ("failed".equals(result)) meters.counter("workspaced.state.apply.failures").increment();
+    // A booted VM sends no ready report on this path; an applied current revision means its
+    // harness passed the health check, or the VM would stay PROVISIONING for ever.
+    if ("ok".equals(result)
+        && store.negotiated(id)
+        && store.current(id).map(DesiredState::revision).orElse(0L) == revision)
+      vms.update(
+          id,
+          vm ->
+              vm.status() == VmStatus.PROVISIONING ? vm.seen(VmStatus.READY, clock.instant()) : vm);
     publishStatus(id);
   }
 }

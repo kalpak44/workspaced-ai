@@ -133,6 +133,8 @@ class DesiredStateTest {
 
   @Test
   void pushesNonsecretChangesAndDerivesRestartUntilSuccess() {
+    var converged = meters.timer("workspaced.state.convergence").count();
+    var failures = meters.counter("workspaced.state.apply.failures").count();
     vault.update(
         vm.id(),
         SecretStore.Entry.SYSTEM,
@@ -163,11 +165,27 @@ class DesiredStateTest {
     service.applied(vm.id(), restarted.revision(), "ok");
     service.applied(vm.id(), restarted.revision(), "ok");
     assertThat(vmsService.get(vm.id()).status()).isEqualTo(VmStatus.READY);
-    assertThat(meters.get("workspaced.state.convergence").timer().count()).isEqualTo(2);
-    assertThat(meters.get("workspaced.state.apply.failures").counter().count()).isEqualTo(1);
+    assertThat(meters.get("workspaced.state.convergence").timer().count()).isEqualTo(converged + 2);
+    assertThat(meters.get("workspaced.state.apply.failures").counter().count()).isEqualTo(failures + 1);
     vms.update(vm.id(), v -> v.withStatus(VmStatus.STOPPED));
     assertThat(vmsService.restart(vm.id()).status()).isEqualTo(VmStatus.STOPPED);
     assertThat(store.current(vm.id()).orElseThrow()).isEqualTo(restarted);
+  }
+
+  @Test
+  void aBootedVmBecomesReadyOnceItAppliesTheCurrentRevision() {
+    vms.update(vm.id(), v -> v.withStatus(VmStatus.PROVISIONING));
+    service.observe(vm.id(), 0, true, true);
+    service.applied(vm.id(), 1, "failed");
+    assertThat(vms.findById(vm.id()).orElseThrow().status()).isEqualTo(VmStatus.PROVISIONING);
+    service.restart(vm.id());
+    service.applied(vm.id(), 1, "ok");
+    assertThat(vmsService.get(vm.id()).status()).isEqualTo(VmStatus.RESTARTING);
+    service.applied(vm.id(), 2, "ok");
+    assertThat(vmsService.get(vm.id()).status()).isEqualTo(VmStatus.READY);
+    vms.update(vm.id(), v -> v.withStatus(VmStatus.STOPPED));
+    service.applied(vm.id(), 2, "ok");
+    assertThat(vmsService.get(vm.id()).status()).isEqualTo(VmStatus.STOPPED);
   }
 
   @Test
