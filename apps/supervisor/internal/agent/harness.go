@@ -168,10 +168,46 @@ func (s *Supervisor) stageSupervisor(ctx context.Context, c *Client, release *up
 		log.Error("supervisor update refused: control plane must use HTTPS")
 		return false
 	}
-	var staged bool
-	s.updateStatus, staged = update.Stage(ctx, s.UpdateDir, s.Version, release, restart)
-	log.Info("supervisor status", "supervisor", s.updateStatus)
+	status, staged := update.Stage(ctx, s.UpdateDir, s.Version, release, restart)
+	s.updateMu.Lock()
+	s.updateStatus = status
+	s.updateMu.Unlock()
+	log.Info("supervisor status", "supervisor", status)
 	return staged
+}
+
+// checkUpdates installs a newly approved supervisor while the workspace keeps running, so
+// approving a release pin is the whole rollout. The successor starts without a restart,
+// adopts the running harness and reports ready; the launcher still rolls back one that does not.
+func (s *Supervisor) checkUpdates(ctx context.Context, c *Client, log *slog.Logger) {
+	if s.UpdateCheck <= 0 || s.UpdateDir == "" {
+		return
+	}
+	for ctx.Err() == nil {
+		sleep(ctx, s.UpdateCheck)
+		if ctx.Err() == nil && s.offerUpdate(ctx, c, log) {
+			return
+		}
+	}
+}
+
+// offerUpdate reads only the release pin from the harness config; true means it is handed over.
+func (s *Supervisor) offerUpdate(ctx context.Context, c *Client, log *slog.Logger) bool {
+	status, body, err := c.Call(ctx, "/agent/harness")
+	if err != nil || status != http.StatusOK {
+		return false
+	}
+	var config struct {
+		Supervisor *update.Release `json:"supervisor"`
+	}
+	if json.Unmarshal(body, &config) != nil || config.Supervisor == nil ||
+		config.Supervisor.Version == "" || config.Supervisor.Version == s.Version {
+		return false
+	}
+	// Never hand over in the middle of a harness change; its successor finds it settled.
+	s.lifecycle.Lock()
+	defer s.lifecycle.Unlock()
+	return s.stageSupervisor(ctx, c, config.Supervisor, false, log) && s.awaitHandover(ctx, log)
 }
 
 // fetchHarness retries until the hub answers 200 with an image; ok is false only when ctx ends.

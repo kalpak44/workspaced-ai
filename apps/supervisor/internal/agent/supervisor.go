@@ -35,6 +35,10 @@ type Supervisor struct {
 	Version      string
 	UpdateDir    string
 	ReadyFile    string
+	// UpdateCheck is how often a running supervisor asks for the approved release; zero only
+	// installs one at a VM start or workspace restart.
+	UpdateCheck  time.Duration
+	updateMu     sync.Mutex
 	updateStatus update.Status
 	EnvFile      string
 	StateDir     string
@@ -138,7 +142,10 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		s.bringUp(ctx, c, log, s.ForceRestart)
 	}
 	tunnelDone := s.startTunnel(ctx, c, log)
+	updatesDone := make(chan struct{})
+	go func() { defer close(updatesDone); s.checkUpdates(ctx, c, log) }()
 	s.heartbeat(ctx, c, controlClient, log)
+	<-updatesDone
 	<-tunnelDone
 	<-controlDone
 	return nil
@@ -424,7 +431,9 @@ func (s *Supervisor) report(log *slog.Logger) []byte {
 		report["firewallReport"] = s.firewallReport
 	}
 	if s.Version != "" {
+		s.updateMu.Lock()
 		status := s.updateStatus
+		s.updateMu.Unlock()
 		status.Installed = s.Version
 		// Rollback/health acceptance belongs to the stable watchdog.
 		var journal update.Journal

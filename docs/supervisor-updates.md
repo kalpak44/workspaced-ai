@@ -17,7 +17,8 @@ signed agent protocol. Its optional `supervisor` object is independent of the ha
 
 Absent, null, or an empty version pauses new update attempts. Older supervisors ignore the
 field; the hub forwards the harness response without parsing its secrets. Configuration is
-fetched on startup/restart and harness recovery, not continuously during a healthy workspace.
+fetched on startup/restart and harness recovery. A running supervisor also reads the pin every
+five minutes and installs a newly approved release without restarting the workspace (see below).
 An unchanged installed version does not download anything. A lower pinned version is an
 explicit rollback, so version ordering is intentionally not inferred.
 
@@ -74,6 +75,13 @@ as a restart, before the old harness is touched. The old supervisor then leaves
 that revision unapplied, so its successor recreates the harness when the VM manager resends
 it. If no launcher takes the staged update within two minutes, the restart goes ahead with
 the current supervisor.
+
+A running supervisor released after 1712a4a also asks for the pin every five minutes. When it names
+a version other than its own, it waits for any harness change in progress and stages it without
+a restart. The successor adopts the running harness, verifies it answers and reports ready, so
+approving a pin is the whole rollout. The launcher's ten-minute readiness check and rollback
+still apply, and a failed checksum is not retried. Older supervisors still update only
+at a VM start or workspace restart.
 
 A candidate that cannot execute, exits before readiness, or fails to report ready within ten
 minutes rolls back. A launcher crash or reboot with a pending transaction also rolls back.
@@ -140,12 +148,12 @@ suppresses behind-version alerts, while failures and stalled restarts remain obs
    workspace file persistence, update, restart, and automatic rollback.
 3. Bootstrap the affected existing VM through the trusted host channel. Record its UUID and
    add only that UUID to `WORKSPACED_SUPERVISOR_VM_IDS`. Set the approved version/checksums and
-   unpause, then start/restart that workspace.
+   unpause. It installs within about five minutes, or at its next start/restart.
 4. Confirm `supervisor_status` reaches the desired installed version and `current`, the
    workspace reports READY, its harness answers, and its files remain intact. Inspect
    `journalctl -u workspaced-supervisor.service` and `journal.json` on the host if needed.
 5. Expand the UUID list to a small group. After observing that group, clear the list for the
-   remaining bootstrapped VMs. They update at their next startup/restart.
+   remaining bootstrapped VMs. They update within about five minutes.
 6. On failures, pause to prevent further attempts. To roll back accepted VMs, pin the prior
    release and its two checksums, unpause for the affected IDs and restart them. A broken
    supervisor that cannot receive configuration requires the independent host channel.

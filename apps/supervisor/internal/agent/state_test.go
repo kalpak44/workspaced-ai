@@ -598,3 +598,43 @@ func TestRunStagesApprovedSupervisorBeforeTouchingHarness(t *testing.T) {
 		t.Fatal("old supervisor brought up the harness its successor should start")
 	}
 }
+
+func TestRunningSupervisorHandsOverNewlyApprovedReleaseWithoutRestart(t *testing.T) {
+	s, c, d, _ := stagedRestartFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan bool, 1)
+	go func() { done <- s.offerUpdate(ctx, c, discardLog()) }()
+	request := filepath.Join(s.UpdateDir, "request.json")
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(request); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a newly approved release was not staged")
+		}
+	}
+	var staged update.Request
+	if err := update.Load(request, &staged); err != nil || staged.Version != "new" || staged.Restart {
+		t.Fatalf("staged %+v: %v", staged, err)
+	}
+	// The launcher stops this process once it takes the request.
+	cancel()
+	if !<-done {
+		t.Fatal("handover not reported")
+	}
+	cur, _ := d.Inspect(context.Background(), harnessName)
+	if d.count("create") != 1 || d.count("stop") != 0 || !cur.Running {
+		t.Fatal("a live update touched the running harness")
+	}
+}
+
+func TestRunningSupervisorIgnoresItsOwnRelease(t *testing.T) {
+	s, c, _, _ := stagedRestartFixture(t)
+	s.Version = "new"
+	if s.offerUpdate(context.Background(), c, discardLog()) {
+		t.Fatal("the installed release was handed over again")
+	}
+	if _, err := os.Stat(filepath.Join(s.UpdateDir, "request.json")); err == nil {
+		t.Fatal("the installed release was staged")
+	}
+}

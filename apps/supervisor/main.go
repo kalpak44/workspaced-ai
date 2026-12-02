@@ -65,6 +65,7 @@ func main() {
 		BackoffMax:     60 * time.Second,
 		OperatorRetry:  60 * time.Second,
 		Heartbeat:      30 * time.Second,
+		UpdateCheck:    5 * time.Minute,
 		MemInfo:        "/proc/meminfo",
 		FirewallConfig: envOr("SUPERVISOR_FIREWALL_CONFIG", "/etc/nftables.conf"),
 		FirewallFile:   envOr("SUPERVISOR_FIREWALL_FILE", "/var/lib/workspaced/firewall.d/rules.nft"),
