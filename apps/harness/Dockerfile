@@ -31,6 +31,10 @@ ARG YQ_SHA256=44c7759059b4910827a0059a2757b22001e59360cdecdb2ef8dedc4b6c7e9f32
 # compose 5.8.1 carries klauspost/compress 1.20.5, which fixes GO-2026-6865. No
 # upstream release yet carries the x/net fix, and buildx 0.39.1 still bundles
 # go-archive 0.2.0, so those findings stay reported.
+# Alpine 3.24's docker-cli carries Go 1.26.10, which has GO-2026-6859. The official
+# 29.10.1 static build carries Go 1.27.4, so pin it rather than the distro package.
+ARG DOCKER_VERSION=29.10.1
+ARG DOCKER_SHA256=061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962
 ARG BUILDX_VERSION=0.39.0
 ARG BUILDX_SHA256=5fb31a097304fbf6dd4038649a0decf32c2b9510e4047acd7d68b9d700c46194
 ARG COMPOSE_VERSION=5.8.1
@@ -67,6 +71,8 @@ ARG PIP_VERSION
 ARG PIP_SHA256
 ARG YQ_VERSION
 ARG YQ_SHA256
+ARG DOCKER_VERSION
+ARG DOCKER_SHA256
 ARG BUILDX_VERSION
 ARG BUILDX_SHA256
 ARG COMPOSE_VERSION
@@ -76,6 +82,7 @@ LABEL org.opencontainers.image.source="https://github.com/kalpak44/workspaced-ai
       io.workspaced.npm.version="${NPM_VERSION}" \
       io.workspaced.pip.version="${PIP_VERSION}" \
       io.workspaced.yq.version="${YQ_VERSION}" \
+      io.workspaced.docker.version="${DOCKER_VERSION}" \
       io.workspaced.buildx.version="${BUILDX_VERSION}" \
       io.workspaced.compose.version="${COMPOSE_VERSION}"
 
@@ -92,15 +99,20 @@ LABEL org.opencontainers.image.source="https://github.com/kalpak44/workspaced-ai
 # tzdata lets every tool convert between the UTC clock and the user's time zone; without it
 # a zone name silently reads as UTC, and Python cannot load one at all.
 # The Docker CLI, buildx and compose talk to the VM's rootless Docker through DOCKER_HOST, so
-# the agent builds and runs containers without ever reaching the system daemon. The plugins
-# are installed from their upstream releases below, because Alpine 3.24 ships older builds.
+# the agent builds and runs containers without ever reaching the system daemon. All three are
+# installed from their upstream releases below, because Alpine 3.24 ships older builds.
 RUN apk add --no-cache --upgrade zlib bash ca-certificates curl git libgcc libstdc++ nodejs-current ripgrep tini \
       file jq make nano openssh-client py3-pip python3 sqlite tree tzdata uv zip \
-      docker-cli \
  && curl -fsSL -o /tmp/yq \
       "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64" \
  && echo "${YQ_SHA256}  /tmp/yq" | sha256sum -c - \
  && install -m 0755 /tmp/yq /usr/local/bin/yq \
+ && curl -fsSL -o /tmp/docker.tgz \
+      "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" \
+ && echo "${DOCKER_SHA256}  /tmp/docker.tgz" | sha256sum -c - \
+ && tar -xzf /tmp/docker.tgz -C /tmp \
+ && install -m 0755 /tmp/docker/docker /usr/local/bin/docker \
+ && docker --version | grep -q "Docker version ${DOCKER_VERSION}," \
  && curl -fsSL -o /tmp/docker-buildx \
       "https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/buildx-v${BUILDX_VERSION}.linux-amd64" \
  && echo "${BUILDX_SHA256}  /tmp/docker-buildx" | sha256sum -c - \
@@ -122,7 +134,7 @@ RUN apk add --no-cache --upgrade zlib bash ca-certificates curl git libgcc libst
  && echo "${PIP_SHA256}  /tmp/pip-${PIP_VERSION}-py3-none-any.whl" | sha256sum -c - \
  && python3 -m pip install --no-cache-dir --no-deps --break-system-packages --root-user-action=ignore --upgrade "/tmp/pip-${PIP_VERSION}-py3-none-any.whl" \
  && python3 -m pip --version | grep -q "pip ${PIP_VERSION}" \
- && rm -r /tmp/npm.tgz "/tmp/pip-${PIP_VERSION}-py3-none-any.whl" /tmp/yq /tmp/docker-buildx /tmp/docker-compose /usr/local/lib/node_modules/npm/docs /usr/local/lib/node_modules/npm/man \
+ && rm -r /tmp/npm.tgz "/tmp/pip-${PIP_VERSION}-py3-none-any.whl" /tmp/yq /tmp/docker.tgz /tmp/docker /tmp/docker-buildx /tmp/docker-compose /usr/local/lib/node_modules/npm/docs /usr/local/lib/node_modules/npm/man \
  && adduser -D -u 1000 -h /home/workspace workspace \
  && rm /var/log/apk.log
 
