@@ -266,7 +266,11 @@ func (e *events) run(ctx context.Context, s *session) {
 						} else {
 							// Retain a visible terminal failure on disk, but stop retrying this connection.
 							e.client.cfg.Log.Error("outbox event refused", "type", entry.Type, "code", sanitizeCode(failure.Code))
-							blocked[entry.ID] = true
+							// A refused task minute never becomes valid, and one fires every minute: keeping
+							// them would resend them on every connection until the outbox is full.
+							if entry.Type != "event.task.due" || e.queue.Ack(entry.ID) != nil {
+								blocked[entry.ID] = true
+							}
 							entry = nil
 						}
 					}

@@ -166,8 +166,8 @@ Every way of installing below puts what it installs in `$HOME`, so it survives r
   task rm <name>
   ```
 
-- `--at` must name its clock, and a cron without `--timezone` is UTC, so pass the user's zone for anything they asked
-  for in their own time. `task` refuses a time that has passed and answers with the next run in UTC and on the user's
+- `--at` must name its clock, and a cron without `--timezone` runs on `USER_TIMEZONE`; pass `--timezone UTC` only when
+  the user asks for UTC. `task` refuses a time that has passed and answers with the next run in UTC and on the user's
   clock: read it back, and if it is not what they asked for, fix the task before you confirm. Tell the user the time on
   their clock.
 - Change tasks only with `task`. Each one is a Markdown file in `~/.config/workspaced/tasks/<name>.md` (front matter

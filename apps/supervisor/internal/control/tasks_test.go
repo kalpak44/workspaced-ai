@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -339,5 +340,66 @@ func TestWelcomeSkewIsReportedInHeartbeat(t *testing.T) {
 				t.Fatalf("reported offset=%d want about %d", got, offset.Milliseconds())
 			}
 		})
+	}
+}
+
+func TestRefusedTaskEventLeavesTheOutbox(t *testing.T) {
+	cfg := eventConfig(t)
+	cfg.Ping = time.Hour
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := c.openEvents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.Parse("sample", []byte("---\ncron: * * * * *\n---\nRun me"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A supervisor before 6fe248c hashed the whole file, which the hub refuses.
+	task.SHA256 = strings.Repeat("0", 64)
+	if err := e.enqueueTask(task, time.Now().UTC().Truncate(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	refused := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if _, ok := welcomeHub(t, conn, []string{"control.v1", "events.v1", "tasks.v1"}); !ok {
+			return
+		}
+		got, ok := readHub(t, conn)
+		if !ok || got.Type != "event.task.due" {
+			t.Errorf("event=%s", got.Type)
+			return
+		}
+		if !writeHub(t, conn, "error", &got.ID, map[string]any{"code": "invalid_payload", "message": "Control message refused"}) {
+			return
+		}
+		refused <- struct{}{}
+		conn.Read(context.Background())
+	}))
+	t.Cleanup(srv.Close)
+	cfg.BaseURL = srv.URL
+	startClient(t, cfg)
+	receive(t, refused)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		left, err := filepath.Glob(filepath.Join(cfg.StateDir, "outbox", "*.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(left) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("refused task event stayed in the outbox")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

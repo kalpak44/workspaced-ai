@@ -8,7 +8,7 @@
   task add <name> --every 30m --prompt "…"                 1m, 5m, 30m, 2h; 1d is 09:00
   task list | show <name> | rm <name>
 
-The workspace clock is UTC, and a cron without --timezone is UTC. --at must name its clock,
+The workspace clock is UTC; a cron without --timezone runs on USER_TIMEZONE (UTC if unset). --at must name its clock,
 so a time the user said is never read as UTC by mistake. Every answer shows the time in UTC
 and in USER_TIMEZONE, and a one-off whose time has passed is refused. --prompt - reads the
 prompt from stdin.
@@ -232,7 +232,7 @@ def cmd_add(args) -> int:
         cron, tz = f"{once.minute} {once.hour} {once.day} {once.month} *", once.tzinfo
     else:
         cron = check_cron(args.cron) if args.cron is not None else every_to_cron(args.every)
-        tz = zone(args.timezone)
+        tz = zone(args.timezone) if args.timezone else (user_zone() or UTC)
     prompt = sys.stdin.read() if args.prompt in (None, "-") else args.prompt
     prompt = prompt.strip()
     if not prompt:
@@ -302,7 +302,7 @@ def main() -> int:
     add.add_argument("--at", help="once, at 'HH:MM <zone>' or 'YYYY-MM-DD HH:MM <zone>'")
     add.add_argument("--cron", help="5-field cron")
     add.add_argument("--every", help="recurring: 1m, 5m, 30m, 2h, 1d")
-    add.add_argument("--timezone", default="UTC", help="the clock --cron and --every run on")
+    add.add_argument("--timezone", help="the clock --cron and --every run on; defaults to USER_TIMEZONE, else UTC")
     add.add_argument("--prompt", help="what to do; - reads stdin")
     add.set_defaults(func=cmd_add)
     listing = sub.add_parser("list", help="the tasks and when each runs next")
