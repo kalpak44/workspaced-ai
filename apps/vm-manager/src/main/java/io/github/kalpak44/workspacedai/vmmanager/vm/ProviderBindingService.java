@@ -15,6 +15,7 @@ public class ProviderBindingService {
   static final String DEEPSEEK = "deepseek";
   static final String REVISION = "revision";
   static final String READY = "ready";
+  static final String RESTARTED_BY = "restartedBy";
   static final String OPENROUTER = "openrouter";
   static final String PROVIDER_VALUE = "provider";
 
@@ -80,6 +81,29 @@ public class ProviderBindingService {
     return revision != null
         && Objects.equals(number(updated.get(REVISION)), revision)
         && Objects.equals(number(updated.get(READY)), revision);
+  }
+
+  /** The desired state revision that restarts the harness with this binding revision. */
+  public void restarted(UUID id, long revision, long desiredRevision) {
+    store.update(
+        id,
+        SecretStore.Entry.PROVIDER,
+        current -> {
+          // A newer binding written meanwhile needs a restart of its own.
+          if (!Objects.equals(number(current.get(REVISION)), revision)
+              || Objects.equals(number(current.get(READY)), revision)) return current;
+          var next = new HashMap<>(current);
+          next.put(RESTARTED_BY, Long.toString(desiredRevision));
+          return next;
+        });
+  }
+
+  /** A VM on desired state applied {@code desiredRevision}, so its harness passed health checks. */
+  public void applied(UUID id, long desiredRevision) {
+    var data = store.read(id, SecretStore.Entry.PROVIDER);
+    var restartedBy = number(data.get(RESTARTED_BY));
+    if (restartedBy != null && desiredRevision >= restartedBy)
+      ready(id, number(data.get(REVISION)));
   }
 
   public ProviderBindingServiceConfiguration configuration(UUID id, Map<String, String> original) {

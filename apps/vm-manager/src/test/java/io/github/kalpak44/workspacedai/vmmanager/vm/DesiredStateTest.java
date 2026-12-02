@@ -33,6 +33,7 @@ class DesiredStateTest {
   @Autowired VmSecretService secretService;
   @Autowired DesiredStateService service;
   @Autowired MeterRegistry meters;
+  @Autowired ProviderBindingService bindings;
   @MockitoBean SecretStore secrets;
   @MockitoBean HttpAgentHub hub;
   @MockitoBean VmDnsService dns;
@@ -187,6 +188,27 @@ class DesiredStateTest {
     vms.update(vm.id(), v -> v.withStatus(VmStatus.STOPPED));
     service.applied(vm.id(), 2, "ok");
     assertThat(vmsService.get(vm.id()).status()).isEqualTo(VmStatus.STOPPED);
+  }
+
+  @Test
+  void aProviderBindingIsReadyOnceTheRevisionThatRestartedItsHarnessApplies() {
+    service.observe(vm.id(), 0, true, true);
+    service.applied(vm.id(), 1, "ok");
+    bindings.request(vm.id(), 1, "openai-chatgpt", "managed-chatgpt");
+    service.applied(vm.id(), 1, "ok");
+    assertThat(bindings.receipt(vm.id()).readyRevision()).isNull();
+    service.restart(vm.id());
+    // A newer binding written before its revision applies needs its own restart.
+    bindings.request(vm.id(), 2, "openrouter", "key");
+    service.applied(vm.id(), 2, "ok");
+    assertThat(bindings.receipt(vm.id()).readyRevision()).isNull();
+    service.restart(vm.id());
+    service.applied(vm.id(), 2, "ok");
+    assertThat(bindings.receipt(vm.id()).readyRevision()).isNull();
+    service.applied(vm.id(), 3, "failed");
+    assertThat(bindings.receipt(vm.id()).readyRevision()).isNull();
+    service.applied(vm.id(), 3, "ok");
+    assertThat(bindings.receipt(vm.id())).isEqualTo(new ProviderBindingServiceReceipt(2L, 2L));
   }
 
   @Test

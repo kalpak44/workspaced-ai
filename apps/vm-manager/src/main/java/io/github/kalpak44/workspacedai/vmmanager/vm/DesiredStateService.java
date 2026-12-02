@@ -35,6 +35,7 @@ public class DesiredStateService {
   private final MeterRegistry meters;
   private final StateConvergenceMetrics convergence;
   private final ApplicationEventPublisher events;
+  private final ProviderBindingService bindings;
 
   DesiredStateService(
       StateProperties features,
@@ -48,7 +49,8 @@ public class DesiredStateService {
       Clock clock,
       MeterRegistry meters,
       StateConvergenceMetrics convergence,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      ProviderBindingService bindings) {
     this.features = features;
     this.store = store;
     this.secrets = secrets;
@@ -61,6 +63,7 @@ public class DesiredStateService {
     this.meters = meters;
     this.convergence = convergence;
     this.events = events;
+    this.bindings = bindings;
   }
 
   public Vm status(Vm vm) {
@@ -86,7 +89,11 @@ public class DesiredStateService {
   }
 
   public void restart(UUID id) {
-    push(id, synchronize(id, true));
+    var binding = bindings.receipt(id).revision();
+    var document = synchronize(id, true);
+    // Its harness starts after this revision, so with this binding or a newer one.
+    if (binding != null) bindings.restarted(id, binding, document.revision());
+    push(id, document);
   }
 
   @EventListener
@@ -172,11 +179,14 @@ public class DesiredStateService {
     // harness passed the health check, or the VM would stay PROVISIONING for ever.
     if ("ok".equals(result)
         && store.negotiated(id)
-        && store.current(id).map(DesiredState::revision).orElse(0L) == revision)
+        && store.current(id).map(DesiredState::revision).orElse(0L) == revision) {
       vms.update(
           id,
           vm ->
               vm.status() == VmStatus.PROVISIONING ? vm.seen(VmStatus.READY, clock.instant()) : vm);
+      // Nor does it report its provider binding ready.
+      bindings.applied(id, revision);
+    }
     publishStatus(id);
   }
 }
