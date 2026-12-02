@@ -124,6 +124,11 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
+	// A VM start installs an approved supervisor before anything connects, whether or not this
+	// process will then negotiate desired state. The harness is untouched until its successor runs.
+	if s.stageSupervisor(ctx, c, h.Supervisor, s.ForceRestart, log) && s.awaitHandover(ctx, log) {
+		return nil
+	}
 	s.initialHarness = &h
 	controlClient, controlDone := s.startControl(ctx, c, log)
 	if controlClient != nil {

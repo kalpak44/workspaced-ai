@@ -548,3 +548,53 @@ func TestDesiredRestartProceedsWhenNoLauncherTakesSupervisor(t *testing.T) {
 		t.Fatal("an untaken supervisor update blocked the restart")
 	}
 }
+
+func TestRunStagesApprovedSupervisorBeforeTouchingHarness(t *testing.T) {
+	h, _ := newHub(t, http.StatusNoContent)
+	// The hub negotiates desired state, so no legacy bring-up would ever stage the update.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/agent/connect" {
+			h.ServeHTTP(w, r)
+			return
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		if hello, ok := readControl(t, conn); ok && replyControl(t, conn, hello, "welcome", map[string]any{"serverTime": time.Now().UTC().Format(time.RFC3339Nano), "heartbeatSeconds": 30, "features": []string{"control.v1", "state.v1"}}) {
+			conn.Read(r.Context())
+		}
+	}))
+	t.Cleanup(srv.Close)
+	binary := []byte("new supervisor")
+	sum := sha256.Sum256(binary)
+	req := update.Request{Version: "new", SHA256: hex.EncodeToString(sum[:])}
+	updateDir := t.TempDir()
+	if err := update.Save(filepath.Join(updateDir, "journal.json"), update.Journal{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(update.Binary(updateDir, req), binary, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.harness.Supervisor = &update.Release{Version: "new", Artifacts: map[string]update.Artifact{
+		runtime.GOARCH: {URL: "https://releases.example/supervisor", SHA256: req.SHA256}}}
+	d := newFakeDocker(t)
+	stop := newFixture(t, srv.URL, true).startWith(t, d, func(s *Supervisor) {
+		s.ControlOff, s.Heartbeat = false, time.Hour
+		s.HTTP, s.UpdateDir, s.Version = srv.Client(), updateDir, "old"
+	})
+	defer stop()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(updateDir, "request.json")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("VM start did not stage the approved supervisor")
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	if d.count("create") != 0 || d.count("start") != 0 {
+		t.Fatal("old supervisor brought up the harness its successor should start")
+	}
+}
