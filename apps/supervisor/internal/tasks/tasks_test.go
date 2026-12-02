@@ -35,7 +35,7 @@ func TestParse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if task.Name != tc.name || task.Zone.String() != tc.zone || task.Prompt != tc.prompt || task.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(tc.raw))) {
+			if task.Name != tc.name || task.Zone.String() != tc.zone || task.Prompt != tc.prompt || task.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(tc.prompt))) {
 				t.Fatalf("parsed=%+v", task)
 			}
 		})

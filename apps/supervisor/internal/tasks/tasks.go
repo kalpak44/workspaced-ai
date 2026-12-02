@@ -73,7 +73,8 @@ func Parse(name string, data []byte) (Task, error) {
 	if task.Prompt == "" {
 		return task, errors.New("task requires a prompt")
 	}
-	task.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	// The hub refuses task.due unless sha256 is the digest of the prompt it carries.
+	task.SHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(task.Prompt)))
 	return task, nil
 }
 
