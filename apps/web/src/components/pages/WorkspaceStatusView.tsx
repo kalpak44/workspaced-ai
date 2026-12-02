@@ -33,7 +33,7 @@ export function WorkspaceStatusView({
         </div>
         <div className="max-w-sm space-y-2">
           <h3 className="text-lg font-semibold tracking-tight">{restarting ? "Restarting your workspace" : "Starting the workspace"}</h3>
-          <p className="text-sm text-pretty text-zinc-500 dark:text-zinc-400">{restarting ? "Your assistant is restarting to load the secrets you saved. Your files and conversations are kept." : "Your cloud computer and assistant are getting ready."} This usually takes 30–60 seconds, sometimes a little longer.</p>
+          <p className="text-sm text-pretty text-zinc-500 dark:text-zinc-400">{restarting ? "Your assistant is restarting to load the secrets you saved. Your files and conversations are kept." : "Your cloud computer and assistant are getting ready."} This usually takes 30-60 seconds, sometimes a little longer.</p>
         </div>
         <div aria-hidden className="h-1.5 w-40 shrink-0 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
           <div className="h-full w-1/3 rounded-full bg-amber-400 motion-safe:animate-workspace-boot dark:bg-amber-500" />
