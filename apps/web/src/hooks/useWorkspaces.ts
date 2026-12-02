@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readProviderBindingStatus, type ProviderBindingStatus } from "../api/aiConnectorsApi";
 import { acceptInvitation, acceptInvitationById, removeCollaborator } from "../api/collaboratorsApi";
 import { ApiError } from "../api/http";
@@ -63,6 +63,9 @@ export function useWorkspaces() {
   // introduces its workspace, and this is where it waits until then.
   const latest = useRef(new Map<string, WorkspaceStatus>());
   const [restartChecks, setRestartChecks] = useState<ReadonlySet<string>>(new Set());
+  // Ids whose restart is swapping the AI connector. That swap keeps the VM up, so the event
+  // stream goes on saying READY; until the binding settles they are shown starting.
+  const [applying, setApplying] = useState<ReadonlySet<string>>(new Set());
 
   // Runtime READY can arrive before the API reconciles the provider receipt. Keep reading
   // authoritative configuration state until that transition settles, including rollback.
@@ -80,13 +83,21 @@ export function useWorkspaces() {
             if (!active) return;
             setWorkspaces(current => applyProviderBinding(current, id, binding));
             if (binding.phase !== "APPLYING" && binding.phase !== "ROLLING_BACK") {
+              setApplying(current => without(current, id));
               setRestartChecks(current => {
                 const next = new Set(current);
                 next.delete(id);
                 return next;
               });
             }
-          } catch { /* Retry transient failures without claiming the changes were applied. */ }
+          } catch (cause) {
+            // A refusal will not change on retry, e.g. a collaborator cannot read the binding:
+            // the event stream's status stands. Transient failures retry without claiming anything.
+            if (active && cause instanceof ApiError && cause.status < 500) {
+              setApplying(current => without(current, id));
+              setRestartChecks(current => without(current, id));
+            }
+          }
         }));
       } finally { reading = false; }
     };
@@ -245,9 +256,12 @@ export function useWorkspaces() {
       return;
     }
     patch(id, { status: "INITIALIZING" });
+    // Until the first binding read says whether this restart swaps the connector or reboots.
+    setApplying(current => new Set(current).add(id));
     restartWorkspace(id).then(() => {
       setRestartChecks(current => new Set(current).add(id));
     }).catch(() => {
+      setApplying(current => without(current, id));
       if (before) {
         patch(id, { status: latest.current.get(id) ?? before });
       }
@@ -286,11 +300,16 @@ export function useWorkspaces() {
   const patch = (id: string, changes: Partial<Workspace>) =>
     setWorkspaces((current) => current.map((w) => (w.id === id ? { ...w, ...changes } : w)));
 
+  const shown = useMemo(
+    () => applying.size === 0 ? workspaces : workspaces.map((w) => applying.has(w.id) && w.status === "READY" ? { ...w, status: "INITIALIZING" as const } : w),
+    [workspaces, applying],
+  );
+
   // Falls back to the first workspace, which also covers the selected one being deleted.
-  const selected = workspaces.find((w) => w.id === selectedId) ?? workspaces.at(0) ?? null;
+  const selected = shown.find((w) => w.id === selectedId) ?? shown.at(0) ?? null;
 
   return {
-    workspaces,
+    workspaces: shown,
     selected,
     loading,
     deleting,
@@ -322,6 +341,13 @@ function acceptFailure(error: unknown): string {
     return "That workspace already has as many collaborators as it can. Ask its owner to make room.";
   }
   return "Could not accept the invitation";
+}
+
+function without(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!ids.has(id)) return ids;
+  const next = new Set(ids);
+  next.delete(id);
+  return next;
 }
 
 function applyProviderBinding(workspaces: readonly Workspace[], id: string, binding: ProviderBindingStatus): Workspace[] {

@@ -145,6 +145,9 @@ it("refreshes the restart flag after readiness while provider verification finis
     expect(result.current.workspaces[0].restartRequired).toBe(true);
     FakeEventSource.emit("starter", "READY");
     expect(result.current.workspaces[0].restartRequired).toBe(true);
+    // The connector swap keeps the VM up, so READY from the stream is not the end of the restart.
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(result.current.workspaces[0].status).toBe("INITIALIZING");
     api.rows[0] = { ...api.rows[0], restartRequired: false, modelProvider: "openai" };
     api.workspaceConnectors.set("starter", "openai");
     api.pendingConnectors.delete("starter");
@@ -190,4 +193,13 @@ it("preserves a newer configuration edit when a provider restart completes", asy
     await act(async () => vi.advanceTimersByTimeAsync(3000));
     expect(result.current.workspaces[0].restartRequired).toBe(true);
   } finally { vi.useRealTimers(); }
+});
+
+it("stops showing a plain reboot as starting once the stream says it is ready", async () => {
+  installFakeApi();
+  const result = await loaded();
+  await act(async () => result.current.restart("starter"));
+  expect(result.current.workspaces[0].status).toBe("INITIALIZING");
+  act(() => FakeEventSource.emit("starter", "READY"));
+  await waitFor(() => expect(result.current.workspaces[0].status).toBe("READY"));
 });

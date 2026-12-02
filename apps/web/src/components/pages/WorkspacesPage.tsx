@@ -309,6 +309,10 @@ export function WorkspacesPage() {
             restart(restartTarget.id);
             reportTourAction({ type: "restart-confirmed", workspaceId: restartTarget.id });
             setRestartId(null);
+            // Settings would keep showing the old state; the workspace's home shows it starting.
+            if (route.name === "settings" && route.workspaceId === restartTarget.id) {
+              navigate({ name: "workspace", workspaceId: restartTarget.id });
+            }
           }}
         />
       )}
