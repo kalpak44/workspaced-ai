@@ -166,7 +166,8 @@ class DesiredStateTest {
     service.applied(vm.id(), restarted.revision(), "ok");
     assertThat(vmsService.get(vm.id()).status()).isEqualTo(VmStatus.READY);
     assertThat(meters.get("workspaced.state.convergence").timer().count()).isEqualTo(converged + 2);
-    assertThat(meters.get("workspaced.state.apply.failures").counter().count()).isEqualTo(failures + 1);
+    assertThat(meters.get("workspaced.state.apply.failures").counter().count())
+        .isEqualTo(failures + 1);
     vms.update(vm.id(), v -> v.withStatus(VmStatus.STOPPED));
     assertThat(vmsService.restart(vm.id()).status()).isEqualTo(VmStatus.STOPPED);
     assertThat(store.current(vm.id()).orElseThrow()).isEqualTo(restarted);
