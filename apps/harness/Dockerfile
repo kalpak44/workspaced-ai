@@ -93,15 +93,16 @@ LABEL org.opencontainers.image.source="https://github.com/kalpak44/workspaced-ai
 # Python, uv (which runs Python MCP servers with uvx), jq and yq, make, an editor, an SSH
 # client for git, SQLite and the usual archive and file tools come with the image; anything
 # else, the agent installs itself with apk (see apk.sh), into the persistent home.
-# zlib arrives with the alpine:3.24 base as 1.3.2-r1, which carries CVE-2026-4738. The same
-# branch publishes 1.4-r0, but apk add leaves an already-installed base package alone, so
-# ask for that upgrade explicitly instead of relying on the base image to move.
+# zlib arrives with the alpine:3.24 base as 1.3.2-r1, which carries CVE-2026-4738, and the
+# base busybox packages arrive as 1.37.0-r31, which carry CVE-2026-140044. The same branch
+# publishes 1.4-r0 and 1.37.0-r32, but apk add leaves an already-installed base package
+# alone, so ask for those upgrades explicitly instead of relying on the base image to move.
 # tzdata lets every tool convert between the UTC clock and the user's time zone; without it
 # a zone name silently reads as UTC, and Python cannot load one at all.
 # The Docker CLI, buildx and compose talk to the VM's rootless Docker through DOCKER_HOST, so
 # the agent builds and runs containers without ever reaching the system daemon. All three are
 # installed from their upstream releases below, because Alpine 3.24 ships older builds.
-RUN apk add --no-cache --upgrade zlib bash ca-certificates curl git libgcc libstdc++ nodejs-current ripgrep tini \
+RUN apk add --no-cache --upgrade zlib busybox busybox-binsh ssl_client bash ca-certificates curl git libgcc libstdc++ nodejs-current ripgrep tini \
       file jq make nano openssh-client py3-pip python3 sqlite tree tzdata uv zip \
  && curl -fsSL -o /tmp/yq \
       "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64" \
