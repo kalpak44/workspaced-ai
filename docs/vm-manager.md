@@ -173,7 +173,8 @@ Every minute the job checks each known capable VM's connection, copies the Vault
 Only a full match and an unchanged source permit marking the VM migrated and removing user values and both
 password names from Vault. Provider keys and nonsecret system environment remain. New local writes and migration
 are serialized by a 15-minute database lease; transactions end before network calls. Cleanup can be retried after
-a crash without overwriting newer local values. Completion, deferral and mismatch alerts identify only the VM and
+a crash without overwriting newer local values. A migrated VM whose Vault entries are already clean is skipped
+without taking its lease, so the job never refuses a user's own secret write. Completion, deferral and mismatch alerts identify only the VM and
 a sanitized reason; they never log values or envelopes. Fix a mismatch before retrying migration.
 
 Deploy API migration `V99__workspace_secret_operation.sql` and VM manager migration `V3__vm_secret_state.sql` before the new hub and VM manager. Selection also requires

@@ -51,12 +51,22 @@ public class SecretMigrationJob {
     for (var vm : vms.findAll()) {
       if (!local.enabled(vm.id())) continue;
       try {
-        migrate(vm.id());
+        if (!done(vm.id())) migrate(vm.id());
       } catch (RuntimeException e) {
         LOG.warn(
             "Secrets migration deferred for VM {} ({})", vm.id(), e.getClass().getSimpleName());
       }
     }
+  }
+
+  // A finished VM is skipped without its lease, which would otherwise refuse the user's own secret
+  // writes; one whose cleanup a crash interrupted still has Vault values and is retried.
+  boolean done(UUID id) {
+    if (!ownership.migrated(id)) return false;
+    var system = vault.read(id, Entry.SYSTEM);
+    return VmLocalSecrets.userSecrets(vault.read(id, Entry.SECRETS)).isEmpty()
+        && !system.containsKey(VmSecretService.PASSWORD_VARIABLE)
+        && !system.containsKey("OPENCODE_SERVER_PASSWORD");
   }
 
   void migrate(UUID id) {

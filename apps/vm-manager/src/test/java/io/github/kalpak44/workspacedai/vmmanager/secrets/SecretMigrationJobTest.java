@@ -7,8 +7,12 @@ import static org.mockito.Mockito.*;
 import io.github.kalpak44.workspacedai.vmmanager.agent.HttpAgentHub;
 import io.github.kalpak44.workspacedai.vmmanager.vm.SecretStore;
 import io.github.kalpak44.workspacedai.vmmanager.vm.SecretStore.Entry;
+import io.github.kalpak44.workspacedai.vmmanager.vm.Vm;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmRepository;
+import io.github.kalpak44.workspacedai.vmmanager.vm.VmStatus;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -134,6 +138,42 @@ class SecretMigrationJobTest {
     assertThatThrownBy(() -> job.migrate(vm)).hasMessage("disconnected");
     verifyNoInteractions(vault);
     verify(ownership).release(vm, token);
+  }
+
+  @Test
+  void skipsAFinishedVmWithoutTakingItsLease() {
+    when(vms.findAll()).thenReturn(List.of(vmRecord()));
+    job.run();
+    job.run();
+    verify(ownership, times(1)).acquire(vm);
+    verify(hub, times(2)).secret(eq(vm), eq("secrets.list"), anyMap());
+    assertThat(job.done(vm)).isTrue();
+  }
+
+  @Test
+  void retriesTheCleanupOfAMigratedVmThatStillHasVaultValues() {
+    migrated.set(true);
+    names.add("TOKEN");
+    remote.put("TOKEN", "å\nexact");
+    when(vms.findAll()).thenReturn(List.of(vmRecord()));
+    assertThat(job.done(vm)).isFalse();
+    job.run();
+    assertThat(entries.get(Entry.SYSTEM)).doesNotContainKey("OPENCODE_PASSWORD");
+    assertThat(job.done(vm)).isTrue();
+  }
+
+  Vm vmRecord() {
+    return new Vm(
+        vm,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "cx23",
+        7,
+        VmStatus.READY,
+        null,
+        null,
+        Instant.EPOCH,
+        null);
   }
 
   @Test
