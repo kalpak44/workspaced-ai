@@ -56,6 +56,7 @@ class VmMetricsServiceTest {
               () -> true,
               clock,
               new InMemorySecretStore(),
+              new InMemoryVmFirewallRepository(),
               new InMemoryVmReportRepository(),
               JsonMapper.builder().build()),
           new NoLoginSshKey(hetzner),

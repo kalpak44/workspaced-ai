@@ -31,6 +31,7 @@ class PersistenceTest {
 
   @Autowired VmRepository vms;
   @Autowired VmReportRepository reports;
+  @Autowired VmFirewallRepository firewalls;
   @Autowired WorkspaceLock lock;
   @Autowired ApplicationEventPublisher events;
   @Autowired Received received;
@@ -92,6 +93,25 @@ class PersistenceTest {
     reports.clearFirewall(vm.id());
     assertThat(reports.firewall(vm.id())).isEmpty();
     assertThat(reports.memory(vm.id())).isPresent();
+  }
+
+  @Test
+  void keepsAVmsFirewallRulesUntilTheVmIsDeleted() {
+    var vm = vms.save(vm(UUID.randomUUID(), NOW));
+    var web = List.of(new FirewallRule("tcp", "443", List.of("0.0.0.0/0", "::/0"), "web"));
+    var dns = List.of(new FirewallRule("udp", "53", List.of("10.0.0.0/8"), null));
+    assertThat(firewalls.find(vm.id())).isEmpty();
+
+    firewalls.saveIfAbsent(vm.id(), web);
+    firewalls.saveIfAbsent(vm.id(), dns);
+    assertThat(firewalls.find(vm.id())).contains(web);
+    firewalls.save(vm.id(), dns);
+    assertThat(firewalls.find(vm.id())).contains(dns);
+
+    vms.deleteById(vm.id());
+    assertThat(firewalls.find(vm.id())).isEmpty();
+    firewalls.save(vm.id(), web);
+    assertThat(firewalls.find(vm.id())).isEmpty();
   }
 
   @Test

@@ -29,12 +29,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A VM's inbound rules, kept in one of two places by the image it booted from. One that filters its
- * own traffic keeps them in Vault, applies what each heartbeat hands its supervisor, and sits
- * behind a shared Cloud Firewall that lets everything in and keeps outbound SMTP closed. An older
- * one has a Cloud Firewall of its own, made with no inbound rules and found again by its vm-id
- * label, which caps the VMs at Hetzner's limit on firewalls. Hetzner refuses to delete a firewall
- * while it still applies to a server, which lasts a while after the server is deleted, so a sweep
- * deletes the ones whose VM is gone instead of the VM's delete.
+ * own traffic keeps them in the database, applies what each heartbeat hands its supervisor, and
+ * sits behind a shared Cloud Firewall that lets everything in and keeps outbound SMTP closed. An
+ * older one has a Cloud Firewall of its own, made with no inbound rules and found again by its
+ * vm-id label, which caps the VMs at Hetzner's limit on firewalls. Hetzner refuses to delete a
+ * firewall while it still applies to a server, which lasts a while after the server is deleted, so
+ * a sweep deletes the ones whose VM is gone instead of the VM's delete.
  */
 @Service
 public class VmFirewallService {
@@ -67,6 +67,7 @@ public class VmFirewallService {
   private final VmInventory inventory;
   private final Clock clock;
   private final SecretStore store;
+  private final VmFirewallRepository firewalls;
   private final JsonMapper json;
   private final VmReportRepository reports;
   private final AtomicBoolean rewritten = new AtomicBoolean();
@@ -126,9 +127,10 @@ public class VmFirewallService {
       VmInventory inventory,
       Clock clock,
       SecretStore store,
+      VmFirewallRepository firewalls,
       VmReportRepository reports,
       JsonMapper json) {
-    this(vms, hetzner, inventory, clock, store, reports, json, _ -> {});
+    this(vms, hetzner, inventory, clock, store, firewalls, reports, json, _ -> {});
   }
 
   @Autowired
@@ -138,6 +140,7 @@ public class VmFirewallService {
       VmInventory inventory,
       Clock clock,
       SecretStore store,
+      VmFirewallRepository firewalls,
       VmReportRepository reports,
       JsonMapper json,
       ApplicationEventPublisher events) {
@@ -146,6 +149,7 @@ public class VmFirewallService {
     this.inventory = inventory;
     this.clock = clock;
     this.store = store;
+    this.firewalls = firewalls;
     this.reports = reports;
     this.json = json;
     this.events = events;
@@ -205,8 +209,7 @@ public class VmFirewallService {
     if (own.isPresent()) {
       hetzner.setFirewallRules(own.get().id(), valid);
     } else {
-      var text = json.writeValueAsString(valid);
-      store.update(vmId, Entry.FIREWALL, _ -> Map.of(RULES, text));
+      firewalls.save(vmId, valid);
     }
     events.publishEvent(new DesiredStateChanged(vmId));
     return valid;
@@ -226,18 +229,35 @@ public class VmFirewallService {
     }
   }
 
-  // Read from Vault each time rather than cached: a change made on another instance would
-  // otherwise never reach the heartbeats this one answers.
   private List<FirewallRule> storedRules(UUID vmId) {
+    return stored(vmId).orElse(List.of());
+  }
+
+  /**
+   * What a VM that filters its own traffic is to apply; empty when none were ever set. Read each
+   * time rather than cached: a change made on another instance would otherwise never reach the
+   * heartbeats this one answers.
+   */
+  public Optional<List<FirewallRule>> stored(UUID vmId) {
+    return firewalls.find(vmId).or(() -> fromVault(vmId));
+  }
+
+  // Rules set while they were kept in Vault, copied over on first read. Remove this, the FIREWALL
+  // entry and its Vault copies once every VM's rules are in the database.
+  private Optional<List<FirewallRule>> fromVault(UUID vmId) {
     var text = store.read(vmId, Entry.FIREWALL).get(RULES);
     if (text == null) {
-      return List.of();
+      return Optional.empty();
     }
+    List<FirewallRule> rules;
     try {
-      return List.of(json.readValue(text, FirewallRule[].class));
+      rules = List.of(json.readValue(text, FirewallRule[].class));
     } catch (JacksonException e) {
       throw new IllegalStateException("the firewall rules of VM " + vmId + " are unreadable", e);
     }
+    firewalls.saveIfAbsent(vmId, rules);
+    // One set on another instance meanwhile wins over the copy.
+    return firewalls.find(vmId).or(() -> Optional.of(rules));
   }
 
   private void requireVm(UUID vmId) {

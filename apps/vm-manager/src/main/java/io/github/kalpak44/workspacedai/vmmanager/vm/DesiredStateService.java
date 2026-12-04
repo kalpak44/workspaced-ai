@@ -4,7 +4,6 @@ import io.github.kalpak44.workspacedai.vmmanager.agent.AgentHub;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -15,7 +14,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.json.JsonMapper;
 
 /** Reads external configuration before entering the store's short database transactions. */
 @Service
@@ -30,12 +28,12 @@ public class DesiredStateService {
   private final VmRepository vms;
   private final VmDnsService dns;
   private final AgentHub hub;
-  private final JsonMapper json;
   private final Clock clock;
   private final MeterRegistry meters;
   private final StateConvergenceMetrics convergence;
   private final ApplicationEventPublisher events;
   private final ProviderBindingService bindings;
+  private final VmFirewallService firewalls;
 
   DesiredStateService(
       StateProperties features,
@@ -45,12 +43,12 @@ public class DesiredStateService {
       VmRepository vms,
       VmDnsService dns,
       AgentHub hub,
-      JsonMapper json,
       Clock clock,
       MeterRegistry meters,
       StateConvergenceMetrics convergence,
       ApplicationEventPublisher events,
-      ProviderBindingService bindings) {
+      ProviderBindingService bindings,
+      VmFirewallService firewalls) {
     this.features = features;
     this.store = store;
     this.secrets = secrets;
@@ -58,12 +56,12 @@ public class DesiredStateService {
     this.vms = vms;
     this.dns = dns;
     this.hub = hub;
-    this.json = json;
     this.clock = clock;
     this.meters = meters;
     this.convergence = convergence;
     this.events = events;
     this.bindings = bindings;
+    this.firewalls = firewalls;
   }
 
   public Vm status(Vm vm) {
@@ -135,12 +133,17 @@ public class DesiredStateService {
         .removeIf(name -> name.startsWith("OPENCODE_") || SECRET_NAMES.contains(name));
     dns.hostname(id).ifPresent(name -> environment.put(HarnessService.HOSTNAME_VARIABLE, name));
     if (vm.ipv4() != null) environment.put(HarnessService.ADDRESS_VARIABLE, vm.ipv4());
-    var rules = secrets.read(id, SecretStore.Entry.FIREWALL).get("rules");
-    DesiredState.Firewall firewall = null;
-    if (rules != null) {
-      var parsed = json.readValue(rules, DesiredState.Rule[].class);
-      firewall = new DesiredState.Firewall(List.of(parsed));
-    }
+    // None ever set leaves the VM's own rules alone rather than closing every port.
+    var firewall =
+        firewalls
+            .stored(id)
+            .map(
+                rules ->
+                    new DesiredState.Firewall(
+                        rules.stream()
+                            .map(r -> new DesiredState.Rule(r.protocol(), r.port(), r.sourceIps()))
+                            .toList()))
+            .orElse(null);
     return new Configuration(
         new DesiredState.Harness(harness.image().strip(), Map.copyOf(environment), 0), firewall);
   }
