@@ -42,9 +42,7 @@ deleted, and a VM whose server or secrets could not be deleted is kept so the de
 A VM filters inbound traffic itself when its snapshot is labelled `firewall=host`. Its image loads an nftables table
 that drops everything before the network comes up; the supervisor writes the rules each heartbeat carries into
 `/var/lib/workspaced/firewall.d/rules.nft` and reloads the table itself, all of it or none. The rules are kept in
-the `vm_firewall` table, deleted with the VM. Rules a VM had while they lived in Vault, at
-`secret/workspaced-ai/vms/<vm id>/firewall`, are copied into it the first time they are read; that entry is no
-longer written and goes once every VM has a row. Such VMs sit behind a shared Cloud Firewall, labelled
+the `vm_firewall` table, deleted with the VM. Such VMs sit behind a shared Cloud Firewall, labelled
 `role=shared`, that lets every inbound packet through and closes outbound SMTP; a new one is made once each holds 100
 servers, so Hetzner's 50 firewalls per account no longer cap the VMs. The supervisor applies changes with nftables and reads back the kernel table. Its signed heartbeat
 carries a `firewallReport` with the rules and `applied` or `failed`; it checks for table drift before

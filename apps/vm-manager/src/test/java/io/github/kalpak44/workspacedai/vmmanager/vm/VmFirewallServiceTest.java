@@ -16,27 +16,17 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 class VmFirewallServiceTest {
 
   final MutableClock clock = new MutableClock(Instant.parse("2026-11-14T10:00:00Z"));
   final FakeHetznerClient hetzner = new FakeHetznerClient();
   final VmRepository vms = new InMemoryVmRepository();
-  final InMemorySecretStore secrets = new InMemorySecretStore();
   final InMemoryVmFirewallRepository firewalls = new InMemoryVmFirewallRepository();
   final InMemoryVmReportRepository reports = new InMemoryVmReportRepository();
   boolean inventoryLoaded = true;
   final VmFirewallService service =
-      new VmFirewallService(
-          vms,
-          hetzner,
-          () -> inventoryLoaded,
-          clock,
-          secrets,
-          firewalls,
-          reports,
-          JsonMapper.builder().build());
+      new VmFirewallService(vms, hetzner, () -> inventoryLoaded, clock, firewalls, reports);
 
   @Test
   void setsTheRulesOfTheVmsOwnFirewallOnly() {
@@ -69,54 +59,9 @@ class VmFirewallServiceTest {
     assertThat(service.rules(vm)).isEqualTo(set);
     assertThat(service.hostRules(vm)).contains(set);
     assertThat(hetzner.rulesSet).isEmpty();
-    assertThat(secrets.firewall).doesNotContainKey(vm);
     // Read back from the database, as on another instance.
-    var other =
-        new VmFirewallService(
-            vms,
-            hetzner,
-            () -> true,
-            clock,
-            secrets,
-            firewalls,
-            reports,
-            JsonMapper.builder().build());
+    var other = new VmFirewallService(vms, hetzner, () -> true, clock, firewalls, reports);
     assertThat(other.hostRules(vm)).contains(set);
-  }
-
-  @Test
-  void copiesRulesKeptInVaultIntoTheDatabaseOnFirstRead() {
-    var vm = vm().id();
-    secrets.update(
-        vm,
-        SecretStore.Entry.FIREWALL,
-        _ ->
-            Map.of(
-                VmFirewallService.RULES,
-                "[{\"protocol\":\"tcp\",\"port\":\"443\","
-                    + "\"sourceIps\":[\"0.0.0.0/0\",\"::/0\"],\"description\":\"web\"}]"));
-    var expected = List.of(new FirewallRule("tcp", "443", VmFirewallService.ANYWHERE, "web"));
-
-    assertThat(service.stored(vm)).contains(expected);
-    assertThat(firewalls.rules).containsEntry(vm, expected);
-    secrets.failure = new IllegalStateException("Vault is down");
-    assertThat(service.hostRules(vm)).contains(expected);
-  }
-
-  @Test
-  void prefersRulesInTheDatabaseOverOnesLeftInVault() {
-    var vm = vm().id();
-    secrets.update(
-        vm,
-        SecretStore.Entry.FIREWALL,
-        _ ->
-            Map.of(
-                VmFirewallService.RULES,
-                "[{\"protocol\":\"udp\",\"port\":\"53\",\"sourceIps\":[\"0.0.0.0/0\"]}]"));
-
-    var set = service.setRules(vm, List.of(rule("tcp", "443", List.of())));
-
-    assertThat(service.hostRules(vm)).contains(set);
   }
 
   @Test
@@ -131,14 +76,6 @@ class VmFirewallServiceTest {
   void handsAVmNoRulesWhenTheyCannotBeReadSoItKeepsItsOwn() {
     var vm = vm().id();
     firewalls.failure = new IllegalStateException("the database is down");
-
-    assertThat(service.hostRules(vm)).isEmpty();
-  }
-
-  @Test
-  void handsAVmNoRulesWhenVaultCannotBeReadForOnesNotYetCopied() {
-    var vm = vm().id();
-    secrets.failure = new IllegalStateException("Vault is down");
 
     assertThat(service.hostRules(vm)).isEmpty();
   }

@@ -19,7 +19,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 /** Against Hetzner kept in memory and a hand-moved clock, so caching and staleness are exact. */
 class VmMetricsServiceTest {
@@ -55,10 +54,8 @@ class VmMetricsServiceTest {
               hetzner,
               () -> true,
               clock,
-              new InMemorySecretStore(),
               new InMemoryVmFirewallRepository(),
-              new InMemoryVmReportRepository(),
-              JsonMapper.builder().build()),
+              new InMemoryVmReportRepository()),
           new NoLoginSshKey(hetzner),
           new AgentHub() {
             @Override

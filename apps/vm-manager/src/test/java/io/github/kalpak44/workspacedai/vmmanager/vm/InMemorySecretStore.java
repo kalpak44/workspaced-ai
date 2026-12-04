@@ -12,7 +12,6 @@ class InMemorySecretStore implements SecretStore {
 
   final Map<UUID, Map<String, String>> entries = new ConcurrentHashMap<>();
   final Map<UUID, Map<String, String>> system = new ConcurrentHashMap<>();
-  final Map<UUID, Map<String, String>> firewall = new ConcurrentHashMap<>();
   final Map<UUID, Map<String, String>> provider = new ConcurrentHashMap<>();
   volatile RuntimeException failure;
 
@@ -42,7 +41,6 @@ class InMemorySecretStore implements SecretStore {
     fail();
     entries.remove(vmId);
     system.remove(vmId);
-    firewall.remove(vmId);
     provider.remove(vmId);
   }
 
@@ -50,7 +48,6 @@ class InMemorySecretStore implements SecretStore {
     return switch (entry) {
       case SECRETS -> entries;
       case SYSTEM -> system;
-      case FIREWALL -> firewall;
       case PROVIDER -> provider;
     };
   }

@@ -4,7 +4,6 @@ import io.github.kalpak44.workspacedai.vmmanager.hetzner.Firewall;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.FirewallRule;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerClient;
 import io.github.kalpak44.workspacedai.vmmanager.hetzner.HetznerException;
-import io.github.kalpak44.workspacedai.vmmanager.vm.SecretStore.Entry;
 import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
@@ -24,8 +23,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * A VM's inbound rules, kept in one of two places by the image it booted from. One that filters its
@@ -58,7 +55,6 @@ public class VmFirewallService {
           new FirewallRule("tcp", "1-65535", ANYWHERE, null),
           new FirewallRule("udp", "1-65535", ANYWHERE, null),
           new FirewallRule("icmp", null, ANYWHERE, null));
-  static final String RULES = "rules";
 
   static final Logger log = LoggerFactory.getLogger(VmFirewallService.class);
 
@@ -66,9 +62,7 @@ public class VmFirewallService {
   private final HetznerClient hetzner;
   private final VmInventory inventory;
   private final Clock clock;
-  private final SecretStore store;
   private final VmFirewallRepository firewalls;
-  private final JsonMapper json;
   private final VmReportRepository reports;
   private final AtomicBoolean rewritten = new AtomicBoolean();
 
@@ -126,11 +120,9 @@ public class VmFirewallService {
       HetznerClient hetzner,
       VmInventory inventory,
       Clock clock,
-      SecretStore store,
       VmFirewallRepository firewalls,
-      VmReportRepository reports,
-      JsonMapper json) {
-    this(vms, hetzner, inventory, clock, store, firewalls, reports, json, _ -> {});
+      VmReportRepository reports) {
+    this(vms, hetzner, inventory, clock, firewalls, reports, _ -> {});
   }
 
   @Autowired
@@ -139,19 +131,15 @@ public class VmFirewallService {
       HetznerClient hetzner,
       VmInventory inventory,
       Clock clock,
-      SecretStore store,
       VmFirewallRepository firewalls,
       VmReportRepository reports,
-      JsonMapper json,
       ApplicationEventPublisher events) {
     this.vms = vms;
     this.hetzner = hetzner;
     this.inventory = inventory;
     this.clock = clock;
-    this.store = store;
     this.firewalls = firewalls;
     this.reports = reports;
-    this.json = json;
     this.events = events;
   }
 
@@ -239,25 +227,7 @@ public class VmFirewallService {
    * heartbeats this one answers.
    */
   public Optional<List<FirewallRule>> stored(UUID vmId) {
-    return firewalls.find(vmId).or(() -> fromVault(vmId));
-  }
-
-  // Rules set while they were kept in Vault, copied over on first read. Remove this, the FIREWALL
-  // entry and its Vault copies once every VM's rules are in the database.
-  private Optional<List<FirewallRule>> fromVault(UUID vmId) {
-    var text = store.read(vmId, Entry.FIREWALL).get(RULES);
-    if (text == null) {
-      return Optional.empty();
-    }
-    List<FirewallRule> rules;
-    try {
-      rules = List.of(json.readValue(text, FirewallRule[].class));
-    } catch (JacksonException e) {
-      throw new IllegalStateException("the firewall rules of VM " + vmId + " are unreadable", e);
-    }
-    firewalls.saveIfAbsent(vmId, rules);
-    // One set on another instance meanwhile wins over the copy.
-    return firewalls.find(vmId).or(() -> Optional.of(rules));
+    return firewalls.find(vmId);
   }
 
   private void requireVm(UUID vmId) {

@@ -347,7 +347,7 @@ The tool's wait goes from up to 5 s plus up to 30 s to about a second. The `resu
   `/agent/harness`, so nothing that runs inside the harness changes.
 - **Provider keys** (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`) are tied to the provider-binding flow
   (`docs/provider-bindings.md`). They stay where they are until decision D4 (section 8) is made.
-- **Vault afterwards:** only the VM manager's own records — the firewall rules, and the provider keys until D4.
+- **Vault afterwards:** only the provider keys, until D4. Firewall rules moved to the VM manager's database (D6).
 
 ### 4.13 Harness events
 

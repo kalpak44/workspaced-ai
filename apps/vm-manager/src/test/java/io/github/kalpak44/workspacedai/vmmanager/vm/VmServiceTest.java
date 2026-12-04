@@ -20,7 +20,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The service on its own: an in-memory store, Hetzner kept in memory too, a hand-moved clock, and
@@ -91,10 +90,8 @@ class VmServiceTest {
               hetzner,
               () -> inventoryLoaded,
               clock,
-              new InMemorySecretStore(),
               new InMemoryVmFirewallRepository(),
-              new InMemoryVmReportRepository(),
-              JsonMapper.builder().build()),
+              new InMemoryVmReportRepository()),
           new NoLoginSshKey(hetzner),
           agentHub,
           new InJvmWorkspaceLock(),
