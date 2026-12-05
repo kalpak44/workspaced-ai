@@ -254,9 +254,10 @@ export function useWorkspaces() {
 
   // Shown starting from the click, ahead of the API: the event stream then follows the new pod
   // to READY, and a refused restart puts back the status it had.
-  const restart = (id: string) => {
+  // `force` restarts one that is starting too, which recovering a blocked AI connector needs.
+  const restart = (id: string, force = false) => {
     const before = workspaces.find((w) => w.id === id)?.status;
-    if (before === "INITIALIZING") {
+    if (before === "INITIALIZING" && !force) {
       return;
     }
     patch(id, { status: "INITIALIZING", startupStep: "RESTARTING" });

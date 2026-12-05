@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyRound, Sparkles } from "lucide-react";
+import { KeyRound, RotateCw, Sparkles } from "lucide-react";
 import { useWorkspaceAiConnector } from "../../hooks/useWorkspaceAiConnector";
 import type { Workspace } from "../../hooks/useWorkspaces";
 import { SettingsSection } from "../molecules";
@@ -18,7 +18,8 @@ const providerName = (provider: string) => {
     return provider;
   }
 };
-export function WorkspaceAiConnectorPanel({ workspace, onChanged }: { readonly workspace: Workspace; readonly onChanged: (changes: Partial<Workspace>) => void; }) {
+/** `onRecover` restarts even while the workspace is starting: a blocked binding may otherwise have no way out. */
+export function WorkspaceAiConnectorPanel({ workspace, onChanged, onRecover }: { readonly workspace: Workspace; readonly onChanged: (changes: Partial<Workspace>) => void; readonly onRecover?: () => void; }) {
   const { selected, setSelected, current, status, reading, busy, error, save, refresh } = useWorkspaceAiConnector(workspace, onChanged);
   const available = [...status?.choices ?? []].sort((left, right) => Number(!!right.trial) - Number(!!left.trial));
   const [chosenMethod, setChosenMethod] = useState<"saved" | "chatgpt" | null>(null);
@@ -29,7 +30,8 @@ export function WorkspaceAiConnectorPanel({ workspace, onChanged }: { readonly w
     const matching = available.filter(c => (c.authType === "chatgpt") === (next === "chatgpt"));
     setSelected(matching.find(c => c.id === current)?.id ?? matching[0]?.id ?? "");
   };
-  const changing = status?.phase === "APPLYING" || status?.phase === "ROLLING_BACK" || status?.phase === "BLOCKED";
+  // A blocked binding still takes a new choice: it stays blocked until that choice's restart is verified.
+  const changing = status?.phase === "APPLYING" || status?.phase === "ROLLING_BACK" || (status?.phase === "BLOCKED" && status.error === "SUPERSEDED_RUNTIME");
   const activeConnectorLabel = () => {
     if (!status) return "";
     if (status.active) {
@@ -84,7 +86,10 @@ export function WorkspaceAiConnectorPanel({ workspace, onChanged }: { readonly w
         {status.phase === "APPLYING" && <output >Restarting with the pending connector. Waiting for verified readiness.</output>}
         {status.phase === "ROLLING_BACK" && <p role="alert">Restart failed. Restoring the previous connector and waiting for readiness. Sending is blocked.</p>}
         {status.phase === "STAGED" && status.error && <p role="alert">Restart failed. The previous connector was restored; the pending choice is not active. Restart to try again.</p>}
-        {status.phase === "BLOCKED" && <p role="alert">The provider change could not be verified. Sending is blocked. Restart to retry recovery.</p>}
+        {status.phase === "BLOCKED" && status.error === "SUPERSEDED_RUNTIME" && <p role="alert">The workspace runs a newer connector setup than this app knows about. Sending is blocked until an administrator reconciles it.</p>}
+        {status.phase === "BLOCKED" && status.error === "RETARGETED" && <p role="alert">Sending is blocked until the workspace restarts with the pending connector and it is verified.</p>}
+        {status.phase === "BLOCKED" && status.error !== "SUPERSEDED_RUNTIME" && status.error !== "RETARGETED" && <p role="alert">The provider change could not be verified. Sending is blocked. Restart to recover, or choose another connector first.</p>}
+        {status.phase === "BLOCKED" && status.error !== "SUPERSEDED_RUNTIME" && onRecover && <div className="pt-2"><Button label="Restart to recover" variant="secondary" icon={RotateCw} disabled={workspace.status === "PAUSED"} onClick={onRecover} /></div>}
       </div>}
       {method === "saved" && <p className="text-xs text-zinc-500 dark:text-zinc-400">{!reading && choices.length === 0 ? "No supported connectors available. Create one in General settings." : "Choose a saved connector. Changes apply only after a verified restart."} <a href="/settings/ai-connectors" className="underline underline-offset-4">Manage AI connectors in General settings</a>.</p>}
       {(method === "saved" || choices.length > 0) && <div className="flex justify-end"><Button label="Save connector" type="submit" busy={busy} disabled={choices.length === 0 || !status || !selected || selected === current || reading || changing} /></div>}

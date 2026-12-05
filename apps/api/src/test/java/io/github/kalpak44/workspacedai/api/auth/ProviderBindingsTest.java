@@ -361,6 +361,46 @@ class ProviderBindingsTest {
   }
 
   @Test
+  void aBlockedBindingWhosePreviousCannotBeRestoredRetriesThePendingOne() throws Exception {
+    stage(target);
+    restart();
+    when(checks.accepts(ModelProvider.OPENROUTER, "original-key")).thenReturn(false);
+    expire();
+    bindings.reconcile(workspace);
+    assertThat(row().getProviderChange().phase).isEqualTo("BLOCKED");
+
+    restart();
+    assertThat(row().getProviderChange().phase).isEqualTo("APPLYING");
+    verify(runtime).restartProvider(workspace, 2, "openai", "target-key");
+    ready(2);
+    assertThat(row().getAiConnectorId()).isEqualTo(target);
+    assertThat(row().getProviderChange().phase).isEqualTo("NONE");
+  }
+
+  @Test
+  void aConnectorChosenWhileBlockedKeepsSendingBlockedUntilItsRestartIsConfirmed()
+      throws Exception {
+    stage(target);
+    restart();
+    when(checks.accepts(ModelProvider.OPENROUTER, "original-key")).thenReturn(false);
+    expire();
+    bindings.reconcile(workspace);
+    var third = connector("Third", "deepseek", "third-key");
+
+    stage(third);
+    assertThat(row().getProviderChange().phase).isEqualTo("BLOCKED");
+    assertThat(row().getProviderChange().pending).isEqualTo(third);
+    assertThatThrownBy(() -> bindings.requireRoutable(workspace))
+        .isInstanceOf(ResponseStatusException.class);
+
+    restart();
+    verify(runtime).restartProvider(workspace, 2, "deepseek", "third-key");
+    ready(2);
+    assertThat(row().getAiConnectorId()).isEqualTo(third);
+    bindings.requireRoutable(workspace);
+  }
+
+  @Test
   void validatesOwnerAndUsabilityBeforeStagingAndNeverReturnsSecrets() throws Exception {
     var stranger = users.saveAndFlush(TestUsers.newUser(UUID.randomUUID() + "@example.com"));
     assertThat(

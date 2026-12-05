@@ -40,6 +40,9 @@ public class ProviderBindings {
   static final String PHASE_ROLLING_BACK = "ROLLING_BACK";
   static final String PHASE_BLOCKED = "BLOCKED";
   static final String SUPERSEDED_RUNTIME = "SUPERSEDED_RUNTIME";
+  // A connector chosen while blocked. The runtime's profile is still unverified, so sending stays
+  // blocked until the restart that applies this choice is confirmed.
+  static final String RETARGETED = "RETARGETED";
   static final String CHATGPT_PROFILE = "openai-chatgpt";
 
   private final JobMetrics metrics;
@@ -116,9 +119,10 @@ public class ProviderBindings {
     var locked = workspaces.findLockedById(w.getId()).orElseThrow();
     var state = locked.getProviderChange();
     if (locked.isDraft()) throw conflict("Launch the workspace before staging a provider change");
-    if (state.blocked())
-      throw conflict(
-          "Wait for the provider restart or recover the blocked binding before selecting another connector");
+    if (state.inFlight())
+      throw conflict("Wait for the provider restart before selecting another connector");
+    if (state.phase.equals(PHASE_BLOCKED) && SUPERSEDED_RUNTIME.equals(state.error))
+      throw conflict("A newer runtime binding requires operator reconciliation");
     usable(c);
     if (locked.isChatGptSetup()) {
       if (!c.isChatGpt()) throw conflict("Connect ChatGPT to finish this workspace setup");
@@ -132,8 +136,12 @@ public class ProviderBindings {
 
     state.pending = c.getId();
     state.targetKey = box.seal(key(c));
-    state.phase = PHASE_STAGED;
-    state.error = null;
+    if (state.phase.equals(PHASE_BLOCKED)) {
+      state.error = RETARGETED;
+    } else {
+      state.phase = PHASE_STAGED;
+      state.error = null;
+    }
     locked.setSecretsPendingRestart(true);
   }
 
@@ -200,27 +208,40 @@ public class ProviderBindings {
               if (s.phase.equals(PHASE_BLOCKED)) {
                 if (SUPERSEDED_RUNTIME.equals(s.error))
                   throw conflict("A newer runtime binding requires operator reconciliation");
-                return Optional.ofNullable(rollback(w));
+                // A connector chosen while blocked is what the user wants now; otherwise restore
+                // the previous one, and when that cannot be, try the pending one again.
+                if (!RETARGETED.equals(s.error)) {
+                  var back = rollback(w);
+                  if (back != null) return Optional.of(back);
+                }
+                if (s.pending == null) return Optional.<ProviderBindingsDispatch>empty();
               }
-              var target = connector(w, s.pending);
-              usable(target);
-              if (!key(target).equals(box.open(s.targetKey).orElseThrow()))
-                throw conflict("Connector changed; select it again");
-              s.previousKey =
-                  w.getAiConnectorId() == null
-                      ? null
-                      : box.seal(key(connector(w, w.getAiConnectorId())));
-              s.configurationRevision = w.getConfigurationRevision();
-              s.phase = PHASE_APPLYING;
-              s.revision++;
-              s.deadline = clock.instant().plus(timeout);
-              s.error = null;
-              return Optional.of(dispatch(w));
+              return Optional.of(apply(w));
             });
     send(
         command.orElseThrow(
             () -> conflict("The previous binding cannot be restored; sending remains blocked")));
     return true;
+  }
+
+  /**
+   * Starts the restart onto the pending connector; refuses one no longer usable, which leaves the
+   * transaction, and so the phase, as it was.
+   */
+  private ProviderBindingsDispatch apply(WorkspaceEntity w) {
+    var s = w.getProviderChange();
+    var target = connector(w, s.pending);
+    usable(target);
+    if (!key(target).equals(box.open(s.targetKey).orElseThrow()))
+      throw conflict("Connector changed; select it again");
+    s.previousKey =
+        w.getAiConnectorId() == null ? null : box.seal(key(connector(w, w.getAiConnectorId())));
+    s.configurationRevision = w.getConfigurationRevision();
+    s.phase = PHASE_APPLYING;
+    s.revision++;
+    s.deadline = clock.instant().plus(timeout);
+    s.error = null;
+    return dispatch(w);
   }
 
   private ProviderBindingsDispatch dispatch(WorkspaceEntity w) {

@@ -196,7 +196,8 @@ it("reports rollback and blocked recovery without claiming the pending connector
   api.workspaceConnectors.set(api.rows[0].id, "old");
   api.pendingConnectors.set(api.rows[0].id, "new");
   api.providerPhases.set(api.rows[0].id, { phase: "ROLLING_BACK", error: "RESTART_FAILED" });
-  render(<SettingsPage section="profile" workspace={api.rows[0]} onChanged={vi.fn()} onRestart={vi.fn()} onLeave={vi.fn()} />);
+  const onRecover = vi.fn();
+  render(<SettingsPage section="profile" workspace={api.rows[0]} onChanged={vi.fn()} onRestart={vi.fn()} onRecover={onRecover} onLeave={vi.fn()} />);
   await screen.findByText(/Restoring the previous connector/);
   api.providerPhases.set(api.rows[0].id, { phase: "STAGED", error: "RESTART_FAILED_ROLLED_BACK" });
   globalThis.dispatchEvent(new Event("focus"));
@@ -204,8 +205,12 @@ it("reports rollback and blocked recovery without claiming the pending connector
   expect(screen.getByLabelText("Active AI connector")).toHaveTextContent("Original");
   api.providerPhases.set(api.rows[0].id, { phase: "BLOCKED", error: "PREVIOUS_BINDING_UNAVAILABLE" });
   globalThis.dispatchEvent(new Event("focus"));
-  await screen.findByText(/Restart to retry recovery/);
+  await screen.findByText(/Restart to recover, or choose another connector first/);
   expect(screen.queryByRole("button", { name: "Connect ChatGPT" })).not.toBeInTheDocument();
+  // Blocked is not a switch in progress: another connector can be chosen, and recovery is offered.
+  expect(screen.getByRole("combobox", { name: "Saved connector" })).toBeEnabled();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Restart to recover" }));
+  expect(onRecover).toHaveBeenCalledOnce();
 });
 
 it("protects Trial on its detail page and keeps API-key disconnect provider-specific", async () => {

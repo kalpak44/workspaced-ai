@@ -22,6 +22,8 @@ interface Props {
   /** Hears what a change made to the workspace, such as that it now needs a restart. */
   readonly onChanged: (changes: Partial<Workspace>) => void;
   readonly onRestart: () => void;
+  /** As onRestart, also while the workspace is starting; for recovering a blocked AI connector. */
+  readonly onRecover?: () => void;
   /** A collaborator leaves the workspace. */
   readonly onLeave: () => void;
 }
@@ -50,7 +52,7 @@ const InstructionsPanel = lazy(() =>
 const TasksPanel = lazy(() => import("../organisms/TasksPanel").then((panel) => ({ default: panel.TasksPanel })));
 
 /** Workspace integrations and secrets, using the same layout as general settings. */
-export function SettingsPage({ workspace, section: requested, onChanged, onRestart, onLeave }: Props) {
+export function SettingsPage({ workspace, section: requested, onChanged, onRestart, onRecover, onLeave }: Props) {
   // A free demo is its owner's trial and cannot be shared, so it has no collaborators to show.
   const owner = useIsOwner(workspace);
   const sections = SECTIONS.filter((s) =>
@@ -104,7 +106,7 @@ export function SettingsPage({ workspace, section: requested, onChanged, onResta
         {section === "profile" && owner && (
           <div className="space-y-6">
             {workspace.restartRequired && <RestartRequiredBanner restartDisabled={workspace.status === "INITIALIZING" || workspace.status === "PAUSED"} onRestart={onRestart} />}
-            <WorkspaceAiConnectorPanel key={workspace.id} workspace={workspace} onChanged={onChanged} />
+            <WorkspaceAiConnectorPanel key={workspace.id} workspace={workspace} onChanged={onChanged} onRecover={onRecover} />
           </div>
         )}
         <div hidden={section !== "secrets"} className="space-y-6">

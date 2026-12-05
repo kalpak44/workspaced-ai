@@ -54,6 +54,8 @@ export function WorkspacesPage() {
   const [newName, setNewName] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [restartId, setRestartId] = useState<string | null>(null);
+  // A recovery restart goes ahead even while the workspace shows as starting.
+  const [restartForced, setRestartForced] = useState(false);
   const [pageTitle, setPageTitle] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // The demo being kept as a workspace of the user's own; null while the dialog is closed.
@@ -65,7 +67,7 @@ export function WorkspacesPage() {
     setNewName(tour ? "" : suggestName());
     reportTourAction({ type: "workspace-form-opened" });
   };
-  const openRestart = (id: string) => { setRestartId(id); reportTourAction({ type: "restart-dialog-opened", workspaceId: id }); };
+  const openRestart = (id: string, force = false) => { setRestartId(id); setRestartForced(force); reportTourAction({ type: "restart-dialog-opened", workspaceId: id }); };
   const { account } = useAccount();
   const tour = useTourProgress();
   const stored = useStoredTour();
@@ -215,6 +217,7 @@ export function WorkspacesPage() {
           section={route.section}
           onChanged={(changes) => patch(workspace.id, changes)}
           onRestart={() => openRestart(workspace.id)}
+          onRecover={() => openRestart(workspace.id, true)}
           onLeave={() => setDeleteId(workspace.id)}
         />
       );
@@ -306,7 +309,7 @@ export function WorkspacesPage() {
           name={restartTarget.name}
           onClose={() => { setRestartId(null); reportTourAction({ type: "restart-cancelled" }); }}
           onConfirm={() => {
-            restart(restartTarget.id);
+            restart(restartTarget.id, restartForced);
             reportTourAction({ type: "restart-confirmed", workspaceId: restartTarget.id });
             setRestartId(null);
             // Settings would keep showing the old state; the workspace's home shows it starting.
