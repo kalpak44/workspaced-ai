@@ -19,22 +19,12 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class AiConnectorController {
-  private final AiUsage usage;
   private final AiConnectorService service;
   private final WorkspaceAiCredits credits;
 
-  public AiConnectorController(
-      AiConnectorService service, WorkspaceAiCredits credits, AiUsage usage) {
-    this.usage = usage;
+  public AiConnectorController(AiConnectorService service, WorkspaceAiCredits credits) {
     this.service = service;
     this.credits = credits;
-  }
-
-  @GetMapping("/ai-usage")
-  public ResponseEntity<List<AiUsageTotal>> usage() {
-    return ResponseEntity.ok()
-        .cacheControl(CacheControl.noStore())
-        .body(usage.totals(CurrentUser.id()));
   }
 
   @GetMapping("/ai-connectors")

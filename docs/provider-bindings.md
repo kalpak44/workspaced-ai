@@ -120,9 +120,7 @@ server password `profile-test`); it never requests inference. It was exercised w
 All VMs/providers in backend
 tests are mocks or local fakes; no real VM, sign-in, inference or deployment is required.
 
-Dispatch attribution and restart fences also feed the owner-only
-[Workspaced token ledger](ai-usage.md). Unobserved automatic resumption after a
-credential change is excluded, not assigned to an old connector. The separate
+The separate
 [local preview pilot](../tools/local-preview/README.md) is fixture tested outside
 the hosted product and never forwards OAuth credentials to the workspace.
 

@@ -88,7 +88,7 @@ or production deployment behavior.
 request against a synthetic loopback Responses server in a `--network none`
 container. It proves explicit dispatch IDs and completed model/token receipts
 against 2.2.5 with an inert key. It is not provider authentication or a live
-subscription test. See [Workspaced usage](../../docs/ai-usage.md) and the isolated
+subscription test. See the isolated
 [local-preview pilot](../../tools/local-preview/README.md).
 
 ## ChatGPT account models

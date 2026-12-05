@@ -21,7 +21,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Durable intent before I/O; readiness receipts, never enqueue/status, advance active state. */
 @Service
 public class ProviderBindings {
-  private final AiUsage usage;
   private final Harness harness;
   private final WorkspaceRepository workspaces;
   private final AiConnectorRepository connectors;
@@ -49,7 +48,6 @@ public class ProviderBindings {
   public ProviderBindings(
       WorkspaceRepository workspaces,
       Harness harness,
-      AiUsage usage,
       AiConnectorRepository connectors,
       WorkspaceRuntime runtime,
       ApiKeyCheck checks,
@@ -62,7 +60,6 @@ public class ProviderBindings {
       VmWorkspaces eventWorkspaces) {
     this.metrics = metrics;
     this.eventWorkspaces = eventWorkspaces;
-    this.usage = usage;
     this.harness = harness;
     this.workspaces = workspaces;
     this.connectors = connectors;
@@ -265,7 +262,6 @@ public class ProviderBindings {
 
   private void send(ProviderBindingsDispatch command) {
     try {
-      usage.fence(command.workspace());
       runtime.restartProvider(
           command.workspace(),
           command.revision(),

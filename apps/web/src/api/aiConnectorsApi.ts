@@ -62,19 +62,3 @@ export async function readProviderBindingStatus(id: string): Promise<ProviderBin
   return (await send(`${workspaceUrl(id)}/ai-connector/status`)).json();
 }
 
-export interface WorkspacedUsage {
-  readonly workspaceId: string;
-  readonly workspaceName: string;
-  readonly connectorId: string | null;
-  readonly provider: string;
-  readonly model: string;
-  readonly steps: number;
-  readonly input: number;
-  readonly output: number;
-  readonly reasoning: number;
-  readonly cacheRead: number;
-  readonly cacheWrite: number;
-}
-export async function readWorkspacedUsage(signal?: AbortSignal): Promise<WorkspacedUsage[]> {
-  return (await send("/api/v1/ai-usage", { signal })).json();
-}

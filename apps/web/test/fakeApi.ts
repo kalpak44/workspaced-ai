@@ -111,7 +111,6 @@ export function installFakeApi(
   ],
 ) {
   const rows = [...initial];
-  const usage: import("../src/api/aiConnectorsApi").WorkspacedUsage[] = [];
   const connectors: import("../src/api/aiConnectorsApi").AiConnector[] = [];
   const connectorKeys = new Map<string, string>();
   const workspaceConnectors = new Map<string, string>();
@@ -551,7 +550,6 @@ export function installFakeApi(
     if (collaboratorsAnswer) {
       return collaboratorsAnswer;
     }
-    if (url.endsWith("/api/v1/ai-usage")) return json(usage);
     const noticeRoute = /\/api\/v1\/ai-connectors\/([^/]+)\/acknowledgement$/.exec(url);
     if (noticeRoute) return new Response(null, { status: connectors.some(connector => connector.id === noticeRoute[1]) ? 204 : 404 });
     const creditsRoute = /\/api\/v1\/workspaces\/([^/]+)\/ai-credits$/.exec(url);
@@ -1069,5 +1067,5 @@ export function installFakeApi(
   vi.stubGlobal("EventSource", FakeEventSource);
   /** The calls the code under test made, without the CSRF token fetch `send` makes first. */
   const apiCalls = () => fetchFn.mock.calls.filter(([url]) => !String(url).endsWith("/api/v1/auth/csrf"));
-  return { usage, pendingConnectors, providerPhases, collaborators, invited, invitationCodes, connectors, connectorKeys, workspaceConnectors, drafts, launched, billing, mail, notifications, recipes, domains, firewalls, sessionFiles, instructions, tasks, variables, apiCalls, auth, restarted, sessionTtl, rows, secrets, sent, sessions, messages, forms, answers, prompts, aborted, mcp, mcpPosted, terminals, sessionAgents, agentOptions, catalogue, state, fetchFn };
+  return { pendingConnectors, providerPhases, collaborators, invited, invitationCodes, connectors, connectorKeys, workspaceConnectors, drafts, launched, billing, mail, notifications, recipes, domains, firewalls, sessionFiles, instructions, tasks, variables, apiCalls, auth, restarted, sessionTtl, rows, secrets, sent, sessions, messages, forms, answers, prompts, aborted, mcp, mcpPosted, terminals, sessionAgents, agentOptions, catalogue, state, fetchFn };
 }

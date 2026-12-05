@@ -57,10 +57,8 @@ class VmEventHandler {
         if (!AREAS.contains(area)) throw new IllegalArgumentException("unknown file area");
         yield new Prepared(workspace, area, null, null, null);
       }
-      case "event.harness.completion" -> {
-        harness.completion(workspace, payload.required("sessionId").asString());
-        yield new Prepared(workspace, null, null, null, null);
-      }
+      // Supervisors still report completions; nothing consumes them since the usage ledger went.
+      case "event.harness.completion" -> new Prepared(workspace, null, null, null, null);
       case "event.harness.profile" -> {
         harness.profile(workspace);
         yield new Prepared(workspace, null, null, null, null);

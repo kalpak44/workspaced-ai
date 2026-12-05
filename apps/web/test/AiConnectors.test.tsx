@@ -208,12 +208,11 @@ it("reports rollback and blocked recovery without claiming the pending connector
   expect(screen.queryByRole("button", { name: "Connect ChatGPT" })).not.toBeInTheDocument();
 });
 
-it("lets the owner inspect Trial token usage and keeps API-key disconnect provider-specific", async () => {
+it("protects Trial on its detail page and keeps API-key disconnect provider-specific", async () => {
   api.connectors.push({ id: "trial", name: "Trial", provider: "openrouter", trial: true }, { id: "openai", name: "Local key", provider: "openai" });
-  api.usage.push({ workspaceId: "w", workspaceName: "Trial workspace", connectorId: "trial", provider: "openrouter", model: "measured", steps: 1, input: 20, output: 3, reasoning: 0, cacheRead: 0, cacheWrite: 0 });
   const { rerender } = render(<GeneralSettingsPage section="ai-connectors" connectorId="trial" />);
   const user = userEvent.setup();
-  await screen.findByText("Trial workspace");
+  await screen.findByRole("heading", { name: "Trial" });
   expect(screen.queryByRole("button", { name: "Delete Trial" })).not.toBeInTheDocument();
   rerender(<GeneralSettingsPage section="ai-connectors" connectorId="openai" />);
   await screen.findByRole("heading", { name: "Local key" });

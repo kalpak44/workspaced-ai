@@ -26,7 +26,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -388,28 +387,6 @@ public class OpenCodeHarness implements Harness {
   }
 
   @Override
-  public List<UsageMessage> usageHistory(HarnessEndpoint endpoint, String sessionId) {
-    var result = new ArrayList<UsageMessage>();
-    String cursor = null;
-    var cursors = new HashSet<String>();
-    var deadline = Instant.now().plusSeconds(30);
-    do {
-      var path =
-          SESSION_PATH
-              + encode(sessionId)
-              + "/message?limit=100"
-              + (cursor == null ? ASCENDING_ORDER_QUERY : CURSOR_QUERY + encode(cursor));
-      var page = call(endpoint, "GET", path, null);
-      for (var message : page.path("data")) result.add(usageMessage(message));
-      cursor = nullableText(page.path(CURSOR), "next");
-      if (cursor != null && (!cursors.add(cursor) || Instant.now().isAfter(deadline)))
-        throw new HarnessUnavailableException(
-            "Usage history pagination did not converge; collection deferred");
-    } while (cursor != null);
-    return result;
-  }
-
-  @Override
   public boolean busy(HarnessEndpoint endpoint, String sessionId) {
     var time =
         call(endpoint, "GET", SESSION_PATH + encode(sessionId), null).path("data").path("time");
@@ -467,17 +444,6 @@ public class OpenCodeHarness implements Harness {
   @Override
   public void prompt(
       HarnessEndpoint endpoint, String directory, String sessionId, String text, ModelRef model) {
-    prompt(endpoint, directory, sessionId, text, model, null);
-  }
-
-  @Override
-  public void prompt(
-      HarnessEndpoint endpoint,
-      String directory,
-      String sessionId,
-      String text,
-      ModelRef model,
-      String inputId) {
     if (model != null) {
       call(
           endpoint,
@@ -485,11 +451,7 @@ public class OpenCodeHarness implements Harness {
           SESSION_PATH + encode(sessionId) + MODEL_VALUE,
           Map.of(MODEL, Map.of(PROVIDER_ID, model.providerId(), "id", model.modelId())));
     }
-    call(
-        endpoint,
-        "POST",
-        SESSION_PATH + encode(sessionId) + "/prompt",
-        inputId == null ? Map.of("text", text) : Map.of("text", text, "id", inputId));
+    call(endpoint, "POST", SESSION_PATH + encode(sessionId) + "/prompt", Map.of("text", text));
   }
 
   @Override
@@ -500,18 +462,6 @@ public class OpenCodeHarness implements Harness {
       String messageId,
       String text,
       ModelRef model) {
-    editMessage(endpoint, directory, sessionId, messageId, text, model, null);
-  }
-
-  @Override
-  public void editMessage(
-      HarnessEndpoint endpoint,
-      String directory,
-      String sessionId,
-      String messageId,
-      String text,
-      ModelRef model,
-      String inputId) {
     var path = SESSION_PATH + encode(sessionId);
     if (model != null) {
       call(
@@ -522,7 +472,7 @@ public class OpenCodeHarness implements Harness {
     }
     call(endpoint, "POST", path + "/revert/stage", Map.of("messageID", messageId, "files", false));
     call(endpoint, "POST", path + "/revert/commit", Map.of());
-    prompt(endpoint, directory, sessionId, text, null, inputId);
+    prompt(endpoint, directory, sessionId, text, null);
   }
 
   @Override
@@ -1252,36 +1202,6 @@ public class OpenCodeHarness implements Harness {
       message = text(error.path("data"), MESSAGE_FIELD);
     }
     return message == null ? "The reply failed" : message;
-  }
-
-  private static UsageMessage usageMessage(JsonNode message) {
-
-    var tokens = message.path("tokens");
-    var values =
-        List.of(
-            tokens.path(INPUT),
-            tokens.path("output"),
-            tokens.path(REASONING),
-            tokens.path("cache").path("read"),
-            tokens.path("cache").path("write"));
-    boolean valid =
-        values.stream()
-            .allMatch(v -> v.isIntegralNumber() && v.canConvertToLong() && v.asLong() >= 0);
-    var completed = message.path("time").path(COMPLETED);
-    return new UsageMessage(
-        text(message, "id"),
-        text(message, "type"),
-        text(message.path(MODEL), PROVIDER_ID),
-        text(message.path(MODEL), "id"),
-        completed.isNumber() && completed.asLong() >= 0 ? completed.asLong() : null,
-        valid
-            ? new UsageMessage.Tokens(
-                values.get(0).asLong(),
-                values.get(1).asLong(),
-                values.get(2).asLong(),
-                values.get(3).asLong(),
-                values.get(4).asLong())
-            : null);
   }
 
   private static String partType(String eventType) {

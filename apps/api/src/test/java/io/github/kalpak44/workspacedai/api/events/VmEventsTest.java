@@ -8,14 +8,12 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 import com.sun.net.httpserver.HttpServer;
-import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.JobMetrics;
 import io.github.kalpak44.workspacedai.api.JpaFixtures;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
 import io.github.kalpak44.workspacedai.api.WorkspaceJobExecutor;
-import io.github.kalpak44.workspacedai.api.auth.AiUsage;
 import io.github.kalpak44.workspacedai.api.auth.ProviderBindings;
 import io.github.kalpak44.workspacedai.api.compute.ProvisionedVm;
 import io.github.kalpak44.workspacedai.api.compute.VmFirewall;
@@ -32,8 +30,6 @@ import io.github.kalpak44.workspacedai.api.runtime.AgentHubProperties;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
 import io.github.kalpak44.workspacedai.api.session.Session;
 import io.github.kalpak44.workspacedai.api.session.SessionService;
-import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionEntity;
-import io.github.kalpak44.workspacedai.api.session.WorkspaceSessionRepository;
 import io.github.kalpak44.workspacedai.api.task.TaskRunner;
 import io.github.kalpak44.workspacedai.api.task.TaskService;
 import io.github.kalpak44.workspacedai.api.workspace.ReadyWorkspaces;
@@ -91,8 +87,6 @@ class VmEventsTest {
   private static final String REQUEST_ID = "01KBDYKGM00000000000000001";
   @LocalServerPort int port;
   @Autowired VmEventStore store;
-  @Autowired WorkspaceSessionRepository sessions;
-  @Autowired ClusterLocks clusterLocks;
   @Autowired VmEventRepository events;
   @Autowired VmConnections connections;
   @Autowired VmConnectionRepository connectionRepository;
@@ -225,14 +219,6 @@ class VmEventsTest {
     var workspace = create();
     var vm = UUID.randomUUID();
     when(vmManager.vms()).thenReturn(List.of(new ProvisionedVm(vm, workspace, "cx23", "READY")));
-    var session =
-        sessions.saveAndFlush(
-            new WorkspaceSessionEntity(
-                UUID.randomUUID(), workspace, TestUsers.ADMIN, "/home/workspace", "ses_tracked"));
-    sessions.saveAndFlush(
-        new WorkspaceSessionEntity(
-            UUID.randomUUID(), create(), TestUsers.ADMIN, "/home/workspace", "ses_foreign"));
-    var usage = mock(AiUsage.class);
     var bindings = mock(ProviderBindings.class);
     doThrow(new IllegalStateException("receipt unavailable"))
         .doAnswer(
@@ -242,57 +228,39 @@ class VmEventsTest {
             })
         .when(bindings)
         .reconcile(workspace);
-    doThrow(new IllegalStateException("harness unavailable"))
-        .doNothing()
-        .when(usage)
-        .collect(any());
     var handler =
         new VmEventHandler(
             lookup(),
             firewall,
             mock(AgentHubClient.class),
             mock(TaskDueEvents.class),
-            new HarnessEvents(usage, bindings, sessions, clusterLocks));
-    var completion =
-        insert(
-            "event.harness.completion",
-            vm,
-            "{\"sessionId\":\"ses_tracked\",\"messageId\":\"msg_complete\"}");
-    consumer(handler).poll();
-    assertThat(processed(completion)).isFalse();
-    verifyNoInteractions(usage, bindings);
-    var enabled =
-        new VmEventConsumer(store, handler, locks, new EventFeatures(true, true), metrics, clock);
-    enabled.poll();
-    assertThat(processed(completion)).isFalse();
-    enabled.poll();
-    assertThat(processed(completion)).isTrue();
-    var duplicate =
-        insert(
-            "event.harness.completion",
-            vm,
-            "{\"sessionId\":\"ses_tracked\",\"messageId\":\"msg_complete\"}");
-    var foreign =
-        insert(
-            "event.harness.completion",
-            vm,
-            "{\"sessionId\":\"ses_foreign\",\"messageId\":\"msg_foreign\"}");
+            new HarnessEvents(bindings));
     var profile =
         insert(
             "event.harness.profile",
             vm,
             "{\"revision\":9007199254740991,\"provider\":\"openai\",\"live\":true}");
+    consumer(handler).poll();
+    assertThat(processed(profile)).isFalse();
+    verifyNoInteractions(bindings);
+    var enabled =
+        new VmEventConsumer(store, handler, locks, new EventFeatures(true, true), metrics, clock);
     enabled.poll();
+    assertThat(processed(profile)).isFalse();
     enabled.poll();
-    assertThat(processed(duplicate)).isTrue();
-    assertThat(processed(foreign)).isTrue();
     assertThat(processed(profile)).isTrue();
-    verify(usage, times(3)).collect(argThat(s -> s.getId().equals(session.getId())));
+    var completion =
+        insert(
+            "event.harness.completion",
+            vm,
+            "{\"sessionId\":\"ses_tracked\",\"messageId\":\"msg_complete\"}");
+    enabled.poll();
+    assertThat(processed(completion)).isTrue();
     verify(bindings, times(2)).reconcile(workspace);
     assertThat(
             metrics
                 .get("control.plane.events.processed")
-                .tags("type", "event.harness.completion", "outcome", "retry")
+                .tags("type", "event.harness.profile", "outcome", "retry")
                 .counter()
                 .count())
         .isEqualTo(1);
@@ -300,6 +268,13 @@ class VmEventsTest {
             metrics
                 .get("control.plane.events.processed")
                 .tags("type", "event.harness.profile", "outcome", "ok")
+                .counter()
+                .count())
+        .isEqualTo(1);
+    assertThat(
+            metrics
+                .get("control.plane.events.processed")
+                .tags("type", "event.harness.completion", "outcome", "ok")
                 .counter()
                 .count())
         .isEqualTo(1);

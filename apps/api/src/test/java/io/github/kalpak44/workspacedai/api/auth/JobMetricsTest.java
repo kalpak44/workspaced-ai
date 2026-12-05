@@ -78,28 +78,6 @@ class JobMetricsTest {
   }
 
   @Test
-  void usageCountsSessionsRatherThanWorkspaces() {
-    var usage = mock(AiUsageRepository.class);
-    var sessions = mock(WorkspaceSessionRepository.class);
-    var ids = List.of(UUID.randomUUID(), UUID.randomUUID());
-    when(usage.sessionIds()).thenReturn(ids);
-    when(sessions.findAllById(ids))
-        .thenReturn(
-            List.of(mock(WorkspaceSessionEntity.class), mock(WorkspaceSessionEntity.class)));
-    new AiUsage(
-            usage,
-            workspaces,
-            sessions,
-            runtime,
-            mock(Harness.class),
-            mock(ClusterLocks.class),
-            metrics,
-            mock(VmWorkspaces.class))
-        .reconcile();
-    recorded("AiUsage", 2);
-  }
-
-  @Test
   void providerPassCountsInspectedWorkspacesWithoutPendingSwitches() {
     when(workspaces.findAllByDraftFalse())
         .thenReturn(List.of(new WorkspaceEntity(UUID.randomUUID(), "Test", "openrouter", "UTC")));
@@ -108,7 +86,6 @@ class JobMetricsTest {
     new ProviderBindings(
             workspaces,
             mock(Harness.class),
-            mock(AiUsage.class),
             mock(AiConnectorRepository.class),
             runtime,
             mock(ApiKeyCheck.class),

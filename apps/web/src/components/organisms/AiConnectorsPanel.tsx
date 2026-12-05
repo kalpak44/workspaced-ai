@@ -5,7 +5,6 @@ import { useModelProviders } from "../../hooks/useModelProviders";
 import { Button, IconButton, Spinner } from "../atoms";
 import { Modal, ModalBody, ModalFooter } from "../molecules/Modal";
 import { TrialConnectorBudget } from "./TrialConnectorBudget";
-import { WorkspacedUsage } from "./WorkspacedUsage";
 import { ConnectorUsage } from "./ConnectorUsage";
 import { AddAiConnectorDialog } from "./AddAiConnectorDialog";
 import { AiCreditWarningSettings } from "./AiCreditWarningSettings";
@@ -61,8 +60,7 @@ export function AiConnectorsPanel({ connectorId }: { readonly connectorId?: stri
         </div>
         {selected.trial && <div className="card space-y-3 p-5 sm:p-6"><h3 className="text-sm font-medium">Trial budget</h3><TrialConnectorBudget id={selected.id} /><p className="text-xs leading-5 text-zinc-500">Your protected default connector has a one-time budget. It cannot be deleted and does not reset or refill.</p></div>}
         {selected.provider === "openrouter" && !selected.trial && <ConnectorUsage key={selected.id} id={selected.id} name={selected.name} />}
-        <WorkspacedUsage key={selected.id} connectorId={selected.id} />
-        {!selected.trial && selected.provider !== "openrouter" && <p className="text-xs leading-5 text-zinc-500">Provider spending and limits are managed in your provider account. Workspaced records completed model steps and token usage below each workspace and model.</p>}
+        {!selected.trial && selected.provider !== "openrouter" && <p className="text-xs leading-5 text-zinc-500">Provider spending and limits are managed in your provider account.</p>}
       </>;
     }
     return !loadError && <div className="card space-y-2 p-5 sm:p-6"><h2 className="font-semibold">Connector not found</h2><p className="text-sm text-zinc-500">This connector may have been removed or belongs to another account. Return to all AI connectors to choose a connection.</p></div>;

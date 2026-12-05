@@ -48,7 +48,6 @@ class ProviderBindingsTest {
   @Autowired ClusterLocks locks;
   @Autowired AuthProperties auth;
   @Autowired ProviderBindings bindings;
-  @Autowired AiUsage usage;
   @Autowired JpaFixtures fixtures;
   @MockitoBean WorkspaceRuntime runtime;
   @MockitoBean ApiKeyCheck checks;
@@ -420,7 +419,6 @@ class ProviderBindingsTest {
         new ProviderBindings(
             workspaces,
             harness,
-            usage,
             connectors,
             runtime,
             checks,

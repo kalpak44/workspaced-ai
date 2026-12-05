@@ -118,31 +118,6 @@ public interface Harness {
 
   List<ChatMessage> messages(HarnessEndpoint endpoint, String directory, String sessionId);
 
-  default List<UsageMessage> usageHistory(HarnessEndpoint endpoint, String sessionId) {
-    return List.of();
-  }
-
-  default void prompt(
-      HarnessEndpoint endpoint,
-      String directory,
-      String sessionId,
-      String text,
-      ModelRef model,
-      String inputId) {
-    prompt(endpoint, directory, sessionId, text, model);
-  }
-
-  default void editMessage(
-      HarnessEndpoint endpoint,
-      String directory,
-      String sessionId,
-      String messageId,
-      String text,
-      ModelRef model,
-      String inputId) {
-    editMessage(endpoint, directory, sessionId, messageId, text, model);
-  }
-
   /**
    * Whether this session is executing a reply, including one started before a browser connected.
    */

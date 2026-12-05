@@ -9,7 +9,6 @@ import io.github.kalpak44.workspacedai.api.ClusterLocks;
 import io.github.kalpak44.workspacedai.api.TestDatabase;
 import io.github.kalpak44.workspacedai.api.TestRuntime;
 import io.github.kalpak44.workspacedai.api.TestUsers;
-import io.github.kalpak44.workspacedai.api.auth.AiUsage;
 import io.github.kalpak44.workspacedai.api.auth.UserRepository;
 import io.github.kalpak44.workspacedai.api.harness.FakeOpenCode;
 import io.github.kalpak44.workspacedai.api.harness.Harness;
@@ -79,7 +78,6 @@ class SessionControllerTest {
   @Autowired UserRepository users;
   @Autowired ClusterLocks routingLocks;
   @Autowired RecipeService recipes;
-  @Autowired AiUsage usage;
   @MockitoBean ApiKeyCheck keyCheck;
 
   @MockitoSpyBean ModelCatalogues catalogues;
@@ -421,36 +419,6 @@ class SessionControllerTest {
     assertThat(sessions.findAll()).isEmpty();
     assertThat(OPENCODE.requests)
         .noneMatch(r -> r.method().equals("POST") && r.path().equals("/api/session"));
-  }
-
-  @Test
-  void attributesCompletedStepsToTheDispatchedPromptThroughTheHttpEntryPoint() throws Exception {
-    var session = create();
-    assertThat(
-            send("POST", "/" + session.id() + "/messages", "{\"text\":\"Usage test\"}")
-                .statusCode())
-        .isEqualTo(202);
-    var input = JSON.readTree(OPENCODE.requests.getLast().body()).path("id").asString();
-    assertThat(input).startsWith("msg_");
-    OPENCODE.messageResponse =
-        """
-        {"data":[{"id":"%s","type":"user","time":{"created":1},"text":"Not stored"},
-        {"id":"msg_receipt","type":"assistant","time":{"created":2,"completed":3},
-        "model":{"providerID":"openrouter","id":"measured-model"},"tokens":{"input":11,"output":7,"reasoning":2,"cache":{"read":3,"write":0}}}],"cursor":{}}
-        """
-            .formatted(input);
-    usage.collect(sessions.findById(session.id()).orElseThrow());
-    usage.collect(sessions.findById(session.id()).orElseThrow());
-    var totals = usage.totals(repository.findById(workspace).orElseThrow().getOwnerId());
-    assertThat(totals)
-        .filteredOn(t -> t.workspaceId().equals(workspace))
-        .singleElement()
-        .satisfies(
-            t -> {
-              assertThat(t.steps()).isEqualTo(1);
-              assertThat(t.input()).isEqualByComparingTo("11");
-              assertThat(t.model()).isEqualTo("measured-model");
-            });
   }
 
   @Test

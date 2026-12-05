@@ -591,7 +591,7 @@ The schema is created by Flyway from `apps/api/src/main/resources/db/migration` 
 
 ## Control plane metrics
 
-`TaskRunner.run`, `FirewallRequests.run`, `AiUsage.reconcile` and the scheduled no-argument
+`TaskRunner.run`, `FirewallRequests.run` and the scheduled no-argument
 `ProviderBindings.reconcile` record one timer and one visit summary for each pass, including empty passes and
 passes that fail while selecting records.
 
@@ -607,14 +607,14 @@ jobs run at once. Ready selection uses the VM manager API and requires no access
 
 | Micrometer name | Type | Tags | Meaning |
 |---|---|---|---|
-| `control.plane.job.duration` | Timer | `job=TaskRunner`, `FirewallRequests`, `AiUsage` or `ProviderBindings` | Whole pass duration, including record selection. |
+| `control.plane.job.duration` | Timer | `job=TaskRunner`, `FirewallRequests` or `ProviderBindings` | Whole pass duration, including record selection. |
 | `control.plane.job.visited` | Distribution summary | Same `job` values | Records inspected per pass, including unavailable or failed visits. |
 
 Task and firewall passes count workspaces selected after the `READY` filter (or the fallback selection when
 listing VMs fails), including unavailable or failed visits; firewall selection also requires the agent opt-in.
-Visit counting is safe across executor workers, and the timer includes waiting for the last workspace. Usage
-counts sessions returned for tracked dispatches. Provider reconciliation counts every non-draft workspace inspected, including those without a
-switch in flight. Direct calls to per-workspace reconciliation or usage collection do not record a scheduled pass.
+Visit counting is safe across executor workers, and the timer includes waiting for the last workspace.
+Provider reconciliation counts every non-draft workspace inspected, including those without a
+switch in flight. Direct calls to per-workspace reconciliation do not record a scheduled pass.
 No workspace, session or user identifier is a metric tag.
 
 `GET /api/v1/actuator/prometheus` exports these meters through the Boot-managed Prometheus registry. Only `health`
@@ -687,16 +687,14 @@ The hub does not queue this reply.
 
 `WORKSPACED_FEATURES_HARNESS_EVENTS_V1=true` (`workspaced.features.harness-events-v1`, default false), together
 with events enabled, allows consumption of `event.harness.completion` and `event.harness.profile`. Disabled
-consumers leave these rows unprocessed. Completions resolve the harness session within the event VM's workspace
-and call `AiUsage.collect` under the existing session usage lease. Unknown harness sessions are ignored. Usage
-is read from harness history and deduplicated by the existing ledger, never taken from event payloads. Profile
+consumers leave these rows unprocessed. Completions are acknowledged and ignored. Profile
 events call `ProviderBindings.reconcile(workspace)`; revision, provider and live fields cannot activate a binding.
 Reconciliation reads the existing trusted receipt and retains its routing lease and idempotent transition checks.
 Both event types use `control.plane.events.processed` with their own type tags and the existing retry outcomes.
 
 Migration V98 adds `vm_connection.harness_events_v1` (false by default), written only by the current hub owner
 when selecting the feature and reset on replacement. With both API flags enabled, workspaces selected by this
-flag move from the 30-second usage and 10-second provider sweeps to separate 15-minute safety sweeps. Disconnected,
+flag move from the 10-second provider sweep to a separate 15-minute safety sweep. Disconnected,
 unselected, flag-disabled and unmapped workspaces keep the fast sweeps. Registry or VM-manager lookup failures
 also retain fast recovery. The bounded connection and VM snapshots are shared with event intake; VM mapping
 can lag by at most five seconds. Apply the migration before deploying the hub, then enable both backend flags

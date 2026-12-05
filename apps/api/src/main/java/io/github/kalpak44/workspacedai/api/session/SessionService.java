@@ -1,6 +1,5 @@
 package io.github.kalpak44.workspacedai.api.session;
 
-import io.github.kalpak44.workspacedai.api.auth.AiUsage;
 import io.github.kalpak44.workspacedai.api.auth.WorkspaceAiCredits;
 import io.github.kalpak44.workspacedai.api.harness.AgentForm;
 import io.github.kalpak44.workspacedai.api.harness.ChatMessage;
@@ -34,7 +33,6 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class SessionService {
 
-  private final AiUsage usage;
   private final WorkspaceRepository workspaces;
   private final WorkspaceSessionRepository sessions;
   private final WorkspaceRuntime runtime;
@@ -50,9 +48,7 @@ public class SessionService {
       Harness harness,
       TransactionTemplate transactions,
       ModelCatalogues catalogues,
-      WorkspaceAiCredits credits,
-      AiUsage usage) {
-    this.usage = usage;
+      WorkspaceAiCredits credits) {
     this.workspaces = workspaces;
     this.sessions = sessions;
     this.runtime = runtime;
@@ -143,11 +139,6 @@ public class SessionService {
    */
   public void delete(UUID workspaceId, UUID sessionId) {
     var session = awaitSession(workspaceId, sessionId);
-    try {
-      usage.collect(session);
-    } catch (HarnessUnavailableException _) {
-      /* No fabricated measurements. */
-    }
     runtime
         .harness(workspaceId)
         .ifPresent(
@@ -209,10 +200,8 @@ public class SessionService {
         workspaceId,
         () -> {
           var target = target(workspaceId, sessionId);
-          var dispatch = usage.form(session(workspaceId, sessionId));
           harness.replyForm(
               target.endpoint(), target.harnessSessionId(), formId, answer, model(workspaceId));
-          usage.acceptForm(dispatch);
         });
   }
 
@@ -228,14 +217,12 @@ public class SessionService {
     credits.withCredits(
         workspaceId,
         () -> {
-          var inputId = usage.prompt(session);
           harness.prompt(
               endpoint(workspaceId),
               session.getPath(),
               session.getHarnessSessionId(),
               text,
-              model(workspaceId),
-              inputId);
+              model(workspaceId));
         });
   }
 
@@ -257,15 +244,13 @@ public class SessionService {
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "only user messages can be edited");
           }
-          var inputId = usage.prompt(session);
           harness.editMessage(
               endpoint,
               session.getPath(),
               session.getHarnessSessionId(),
               messageId,
               text,
-              model(workspaceId),
-              inputId);
+              model(workspaceId));
         });
   }
 
