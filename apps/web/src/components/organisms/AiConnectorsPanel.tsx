@@ -1,5 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
-import { ArrowLeft, ChevronRight, Plug, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Gift, Plug, Plus, Trash2 } from "lucide-react";
 import { isConnectorInUse, useAiConnectors } from "../../hooks/useAiConnectors";
 import { useModelProviders } from "../../hooks/useModelProviders";
 import { Button, IconButton, Spinner } from "../atoms";
@@ -18,7 +18,8 @@ export function AiConnectorsPanel({ connectorId }: { readonly connectorId?: stri
   const connectors = allConnectors.filter(connector => connector.authType !== "chatgpt");
   const { providers } = useModelProviders(true);
   const selected = connectors.find(connector => connector.id === connectorId);
-  const ordered = [...connectors].sort((a, b) => Number(!!b.trial) - Number(!!a.trial));
+  const trial = connectors.find(connector => connector.trial);
+  const own = connectors.filter(connector => !connector.trial);
   const providerName = (connector: typeof connectors[number]) => providers.find(provider => provider.id === connector.provider)?.name ?? connector.provider;
   const [creating, setCreating] = useState(false);
   const createOpener = useRef<HTMLElement | null>(null);
@@ -71,28 +72,37 @@ export function AiConnectorsPanel({ connectorId }: { readonly connectorId?: stri
       <ConnectorLink className="inline-flex items-center gap-2 rounded-lg text-sm text-zinc-500 underline-offset-4 hover:text-zinc-900 hover:underline focus-visible:outline-2 dark:hover:text-zinc-100"><ArrowLeft aria-hidden className="size-4" />All AI connectors</ConnectorLink>
       {connectionType()}
     </> : <>
+      {trial && <section aria-label="Default Trial connector" className="card overflow-hidden">
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4 sm:px-6 dark:border-zinc-800">
+          <div><h2 className="font-semibold tracking-tight">Provided by Workspaced</h2>
+            <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">A one-time Trial budget included with your account. Workspaced manages it; it cannot be edited, removed or refilled.</p></div>
+          <span className="shrink-0 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">Default · Trial</span>
+        </header>
+        <div className="px-5 py-4 sm:px-6">
+          <ConnectorLink id={trial.id} className="group flex min-w-0 items-center gap-3 rounded-lg py-1 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400">
+            <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"><Gift className="size-5" /></span>
+            <span className="min-w-0 flex-1"><span className="block break-words font-medium group-hover:underline">{trial.name}</span><span className="text-sm text-zinc-500">{providerName(trial)} · One-time budget</span></span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-zinc-400" />
+          </ConnectorLink>
+          <div className="mt-3"><TrialConnectorBudget id={trial.id} /></div>
+        </div>
+      </section>}
       <div className="card overflow-hidden">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4 sm:px-6 dark:border-zinc-800">
           <div><h2 className="font-semibold tracking-tight">Your AI connectors</h2>
-            <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">Open a connector to view its usage, limits, and connection details.</p></div>
+            <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">API keys you add and manage. Open a connector to view its usage, limits, and connection details.</p></div>
           <Button label="Add AI connector" icon={Plus} onClick={() => { createOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCreating(true); setNotice(""); }} />
         </header>
         {loading ? <div className="p-5"><Spinner label="Loading AI connectors" /></div> : <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-          {connectors.length === 0 && !loadError && <p className="p-5 text-sm text-zinc-500">No connectors yet. Add your first connection to get started.</p>}
-          {ordered.map(connector => {
-            return <div key={connector.id} aria-label={connector.trial ? "Default Trial connector" : undefined} className="px-5 py-4 sm:px-6">
-              <div className="flex items-center gap-3">
-                <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"><Plug className="size-5" /></span>
-                <ConnectorLink id={connector.id} className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400">
-                  <span className="min-w-0 flex-1"><span className="block break-words font-medium group-hover:underline">{connector.name}</span><span className="text-sm text-zinc-500">{providerName(connector)} · {connector.trial ? "One-time budget" : "API key"}</span></span>
-                  {connector.trial && <span className="shrink-0 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">Default · Trial</span>}
-                  <ChevronRight aria-hidden className="size-4 shrink-0 text-zinc-400" />
-                </ConnectorLink>
-                {!connector.trial && <IconButton label={`Delete ${connector.name}`} icon={Trash2} className="shrink-0" aria-busy={removing === connector.id} disabled={removing !== null} onClick={() => { setDeleteId(connector.id); setError(""); }} />}
-              </div>
-              {connector.trial && <div className="mt-3"><TrialConnectorBudget id={connector.id} /></div>}
-            </div>;
-          })}
+          {own.length === 0 && !loadError && <p className="p-5 text-sm text-zinc-500">No connectors yet. Add your own API key to use it in your workspaces.</p>}
+          {own.map(connector => <div key={connector.id} className="flex items-center gap-3 px-5 py-4 sm:px-6">
+            <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"><Plug className="size-5" /></span>
+            <ConnectorLink id={connector.id} className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 outline-none focus-visible:ring-2 focus-visible:ring-zinc-400">
+              <span className="min-w-0 flex-1"><span className="block break-words font-medium group-hover:underline">{connector.name}</span><span className="text-sm text-zinc-500">{providerName(connector)} · API key</span></span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-zinc-400" />
+            </ConnectorLink>
+            <IconButton label={`Delete ${connector.name}`} icon={Trash2} className="shrink-0" aria-busy={removing === connector.id} disabled={removing !== null} onClick={() => { setDeleteId(connector.id); setError(""); }} />
+          </div>)}
         </div>}
         <p className="border-t border-zinc-200 bg-zinc-50/80 px-5 py-3 text-xs leading-5 text-zinc-500 sm:px-6 dark:border-zinc-800 dark:bg-zinc-950/40">API-key connectors can be reused across workspaces. ChatGPT plan connections are managed in each workspace’s Profile settings. Credentials are encrypted and never shown again.</p>
       </div>

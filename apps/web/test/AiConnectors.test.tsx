@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { GeneralSettingsPage } from "../src/components/pages/GeneralSettingsPage";
@@ -10,7 +10,7 @@ beforeEach(() => { api = installFakeApi(); });
 it("saves a named key under account settings, hides it, and deletes the connector", async () => {
   const user = userEvent.setup();
   render(<GeneralSettingsPage section="ai-connectors" />);
-  await screen.findByText("No connectors yet. Add your first connection to get started.");
+  await screen.findByText("No connectors yet. Add your own API key to use it in your workspaces.");
   await user.click(screen.getByRole("button", { name: "Add AI connector" }));
   await user.type(screen.getByRole("textbox", { name: "Connector name" }), "Work");
   await user.type(screen.getByLabelText("API key"), "sk-private");
@@ -138,6 +138,9 @@ it("protects Trial and refuses to disconnect a connector still used by a workspa
   await screen.findByText("Default · Trial");
   const defaultRow = screen.getByLabelText("Default Trial connector");
   expect(defaultRow.compareDocumentPosition(screen.getByRole("link", { name: /^Personal/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(defaultRow).toHaveTextContent("Provided by Workspaced");
+  expect(defaultRow).not.toHaveTextContent("Personal");
+  expect(within(screen.getByText("Your AI connectors").closest(".card") as HTMLElement).queryByText("Trial")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete Trial" })).not.toBeInTheDocument();
   await screen.findByRole("progressbar", { name: "Trial AI budget remaining" });
   expect(screen.queryByRole("region", { name: "Usage for Trial" })).not.toBeInTheDocument();
