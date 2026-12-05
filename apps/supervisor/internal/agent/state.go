@@ -111,7 +111,12 @@ func (s *Supervisor) applyDesiredLocked(ctx context.Context, c *Client, document
 	if err := s.verifyDesired(ctx, document, log); err != nil {
 		return err
 	}
-	return s.saveDesired(document, log)
+	if err := s.saveDesired(document, log); err != nil {
+		return err
+	}
+	// The apply's own context ends as it returns; the prune outlives it.
+	s.pruneImages(context.WithoutCancel(ctx), document.Harness.Image, log)
+	return nil
 }
 
 func (s *Supervisor) resumeDesired(ctx context.Context, document control.DesiredState, log *slog.Logger) error {
@@ -123,6 +128,7 @@ func (s *Supervisor) resumeDesired(ctx context.Context, document control.Desired
 	}
 	s.desiredVerified = true
 	s.markDesiredReady(log)
+	s.pruneImages(context.WithoutCancel(ctx), document.Harness.Image, log)
 	return nil
 }
 

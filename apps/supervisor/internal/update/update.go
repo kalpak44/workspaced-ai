@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -227,4 +229,38 @@ func (j *Journal) Activate(req Request) error {
 	j.Pending = true
 	j.Status = Status{Installed: j.Previous.Version, Desired: req.Version, State: "checking", Time: time.Now().UTC()}
 	return nil
+}
+
+// binaryName matches only installed binaries, never the temp files a download writes first.
+var binaryName = regexp.MustCompile(`^supervisor-[0-9a-f]{64}$`)
+
+// recentBinary is how long a binary is left alone after it lands: a running supervisor stages
+// its download a moment before it writes the request that names it.
+const recentBinary = 10 * time.Minute
+
+// PruneBinaries deletes supervisor binaries other than the current, the previous (kept for a
+// rollback) and a staged one, so each update does not leave another copy on the disk.
+func PruneBinaries(dir string, j Journal, now time.Time, log *slog.Logger) {
+	keep := map[string]bool{j.Current.SHA256: true, j.Previous.SHA256: true}
+	var staged Request
+	if Load(filepath.Join(dir, "request.json"), &staged) == nil {
+		keep[staged.SHA256] = true
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !binaryName.MatchString(name) || keep[strings.TrimPrefix(name, "supervisor-")] {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || now.Sub(info.ModTime()) < recentBinary {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err == nil {
+			log.Info("removed old supervisor binary", "file", name)
+		}
+	}
 }

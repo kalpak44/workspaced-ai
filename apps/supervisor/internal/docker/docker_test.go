@@ -49,6 +49,17 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.body, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"Id":"new","Warnings":[]}`)
+	case r.Method == "GET" && r.URL.Path == "/images/json":
+		if r.URL.Query().Get("filters") != `{"reference":["ghcr.io/x/harness"]}` {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `[{"Id":"sha256:new","Created":20},{"Id":"sha256:old","Created":10}]`)
+	case r.Method == "DELETE" && r.URL.Path == "/images/sha256:old":
+		_, _ = io.WriteString(w, `[{"Untagged":"ghcr.io/x/harness:0"},{"Deleted":"sha256:old"}]`)
+	case r.Method == "DELETE" && r.URL.Path == "/images/sha256:gone":
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"message":"No such image"}`)
 	case r.Method == "POST" && r.URL.Path == "/containers/new/start":
 		w.WriteHeader(http.StatusNoContent)
 	default:
@@ -115,6 +126,16 @@ func TestClientOverUnixSocket(t *testing.T) {
 	}
 	if err := c.Start(ctx, id); err != nil {
 		t.Fatalf("start: %v", err)
+	}
+	images, err := c.Images(ctx, "ghcr.io/x/harness")
+	if err != nil || len(images) != 2 || images[1] != (Image{ID: "sha256:old", Created: 10}) {
+		t.Fatalf("images: %+v %v", images, err)
+	}
+	if err := c.RemoveImage(ctx, "sha256:old"); err != nil {
+		t.Fatalf("remove image: %v", err)
+	}
+	if err := c.RemoveImage(ctx, "sha256:gone"); err != nil {
+		t.Fatalf("remove missing image: %v", err)
 	}
 	if err := c.Start(ctx, "broken"); err == nil || !strings.Contains(err.Error(), "500 boom") {
 		t.Fatalf("start error: %v", err)

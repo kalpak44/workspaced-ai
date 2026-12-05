@@ -33,6 +33,8 @@ type Docker interface {
 	Remove(ctx context.Context, name string) error
 	Create(ctx context.Context, name string, spec docker.ContainerSpec) (string, error)
 	Start(ctx context.Context, id string) error
+	Images(ctx context.Context, repository string) ([]docker.Image, error)
+	RemoveImage(ctx context.Context, id string) error
 }
 
 // Harness is the agent-hub's answer to /agent/harness. Environment holds secret values.
@@ -150,6 +152,7 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 			}
 			log.Info("harness answers")
 			s.ready(ctx, c, log)
+			s.pruneImages(ctx, h.Image, log)
 			return
 		}
 		if ctx.Err() != nil {
@@ -398,4 +401,46 @@ func (s *Supervisor) profileHealthy(ctx context.Context, h Harness) bool {
 		}
 	}
 	return policyOK && modelOK
+}
+
+// keptImages is how many harness images stay on the VM, the one in use among them.
+const keptImages = 3
+
+// pruneImages deletes all but the newest harness images. Each update pulls a new one and
+// nothing else removes the old, so they fill the disk until nothing on the VM can write. It
+// runs once the harness answers, so the image in use is known and always kept.
+func (s *Supervisor) pruneImages(ctx context.Context, image string, log *slog.Logger) {
+	if !s.pruning.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer s.pruning.Store(false)
+		repository, _, _ := strings.Cut(image, "@")
+		repository, _ = docker.SplitRef(repository)
+		images, err := s.Docker.Images(ctx, repository)
+		if err != nil {
+			log.Warn("old harness images not listed", "error", err.Error())
+			return
+		}
+		inUse := ""
+		if cur, err := s.Docker.Inspect(ctx, harnessName); err == nil && cur != nil {
+			inUse = cur.ImageID
+		}
+		sort.Slice(images, func(i, j int) bool {
+			if (images[i].ID == inUse) != (images[j].ID == inUse) {
+				return images[i].ID == inUse
+			}
+			return images[i].Created > images[j].Created
+		})
+		for _, old := range images[min(keptImages, len(images)):] {
+			if old.ID == inUse {
+				continue
+			}
+			if err := s.Docker.RemoveImage(ctx, old.ID); err != nil {
+				log.Warn("old harness image not removed", "image", old.ID, "error", err.Error())
+				continue
+			}
+			log.Info("removed old harness image", "image", old.ID)
+		}
+	}()
 }

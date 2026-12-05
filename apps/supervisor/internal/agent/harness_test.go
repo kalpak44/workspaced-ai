@@ -49,6 +49,9 @@ type fakeDocker struct {
 	imageIDs      map[string]string
 	remoteImageID string
 	pullError     error
+	images        []docker.Image
+	listed        []string
+	removed       []string
 }
 
 func newFakeDocker(t *testing.T) *fakeDocker {
@@ -158,6 +161,22 @@ func (d *fakeDocker) Start(_ context.Context, id string) error {
 	return nil
 }
 
+// The image calls are kept apart from calls: they run on their own goroutine, after the
+// sequences the tests compare.
+func (d *fakeDocker) Images(_ context.Context, repository string) ([]docker.Image, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.listed = append(d.listed, repository)
+	return slices.Clone(d.images), nil
+}
+
+func (d *fakeDocker) RemoveImage(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.removed = append(d.removed, id)
+	return nil
+}
+
 func (d *fakeDocker) count(call string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -199,6 +218,11 @@ func TestHarnessCreatedFromHubConfig(t *testing.T) {
 	if n := h.count("ready"); n != 1 {
 		t.Errorf("ready calls = %d, want 1", n)
 	}
+	waitFor(t, "old images pruned", func() bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return len(d.listed) == 1
+	})
 	// Only the latest unsent step is kept, so any may be skipped, but none may go backwards.
 	order := []string{stepSupervisorCheck, stepSupervisorUpdate, stepHarnessInstall, stepHarnessPrepare, stepProfileCheck}
 	h.mu.Lock()
@@ -555,5 +579,25 @@ func TestManagedProfileHealthWithPinnedHarness(t *testing.T) {
 	h.Environment["WORKSPACED_AI_PROVIDER"] = other
 	if s.profileHealthy(context.Background(), h) {
 		t.Fatal("pinned harness confirmed the wrong provider")
+	}
+}
+
+func TestPruneKeepsTheImageInUseAndTheNewestOthers(t *testing.T) {
+	d := newFakeDocker(t)
+	d.c = &fakeContainer{running: true, imageID: "sha256:oldest-in-use"}
+	d.images = []docker.Image{
+		{ID: "sha256:a", Created: 50}, {ID: "sha256:b", Created: 40}, {ID: "sha256:c", Created: 30},
+		{ID: "sha256:d", Created: 20}, {ID: "sha256:oldest-in-use", Created: 1},
+	}
+	s := &Supervisor{Docker: d}
+	s.pruneImages(context.Background(), "ghcr.io/x/harness@sha256:abc", discardLog())
+	waitFor(t, "prune", func() bool { return !s.pruning.Load() && len(d.listed) == 1 })
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.listed[0] != "ghcr.io/x/harness" {
+		t.Errorf("listed %q, want the repository alone", d.listed[0])
+	}
+	if !reflect.DeepEqual(d.removed, []string{"sha256:c", "sha256:d"}) {
+		t.Errorf("removed %v, want all but the image in use and the two newest", d.removed)
 	}
 }

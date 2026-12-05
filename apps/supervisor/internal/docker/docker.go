@@ -189,6 +189,39 @@ func (c *Client) Start(ctx context.Context, id string) error {
 	return err
 }
 
+// Image is one local image of a repository.
+type Image struct {
+	ID      string
+	Created int64
+}
+
+// Images lists the local images of one repository, whatever their tags.
+func (c *Client) Images(ctx context.Context, repository string) ([]Image, error) {
+	filter, _ := json.Marshal(map[string][]string{"reference": {repository}})
+	q := url.Values{"filters": {string(filter)}}
+	var out []struct {
+		Id      string
+		Created int64
+	}
+	if _, err := c.call(ctx, http.MethodGet, "/images/json?"+q.Encode(), nil, &out); err != nil {
+		return nil, err
+	}
+	images := make([]Image, 0, len(out))
+	for _, i := range out {
+		images = append(images, Image{ID: i.Id, Created: i.Created})
+	}
+	return images, nil
+}
+
+// RemoveImage deletes an image with every tag it has; one a container still uses is refused.
+func (c *Client) RemoveImage(ctx context.Context, id string) error {
+	status, err := c.call(ctx, http.MethodDelete, "/images/"+url.PathEscape(id)+"?force=false", nil, nil)
+	if status == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
 // call returns the status alongside any error, so callers can accept 304 or 404.
 func (c *Client) call(ctx context.Context, method, path string, in, out any) (int, error) {
 	if c.Timeout > 0 {

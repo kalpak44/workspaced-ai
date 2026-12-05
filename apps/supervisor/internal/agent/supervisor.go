@@ -92,6 +92,7 @@ type Supervisor struct {
 	initialHarness *Harness
 	// progress carries startup steps to the hub; nil before enrollment and in tests.
 	progress chan string
+	pruning  atomic.Bool
 }
 
 // Run returns nil when ctx is cancelled and an error only for unusable local state.

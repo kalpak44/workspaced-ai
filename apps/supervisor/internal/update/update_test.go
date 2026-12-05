@@ -4,11 +4,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func pin(version, data string) Request {
@@ -125,5 +128,43 @@ func TestInterruptedActivationRollsBack(t *testing.T) {
 	recovered.Rollback("interrupted health check")
 	if recovered.Current != old || recovered.Status.State != "rolled_back" {
 		t.Fatal(recovered)
+	}
+}
+
+func TestPruneBinariesKeepsCurrentPreviousStagedAndRecent(t *testing.T) {
+	dir := t.TempDir()
+	sha := func(c string) string { return strings.Repeat(c, 64) }
+	old := time.Now().Add(-time.Hour)
+	for _, c := range []string{"a", "b", "c", "d", "e"} {
+		p := filepath.Join(dir, "supervisor-"+sha(c))
+		if err := os.WriteFile(p, nil, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A download that has not been staged yet, and a temp file mid-download.
+	if err := os.WriteFile(filepath.Join(dir, "supervisor-"+sha("f")), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".binary-123"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(filepath.Join(dir, "request.json"), Request{Version: "c", SHA256: sha("c")}); err != nil {
+		t.Fatal(err)
+	}
+	j := Journal{Current: Request{SHA256: sha("a")}, Previous: Request{SHA256: sha("b")}}
+
+	PruneBinaries(dir, j, time.Now(), slog.New(slog.DiscardHandler))
+
+	var left []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	want := []string{".binary-123", "request.json", "supervisor-" + sha("a"), "supervisor-" + sha("b"), "supervisor-" + sha("c"), "supervisor-" + sha("f")}
+	if !reflect.DeepEqual(left, want) {
+		t.Errorf("left %v, want %v", left, want)
 	}
 }

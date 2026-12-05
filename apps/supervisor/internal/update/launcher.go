@@ -36,6 +36,7 @@ func launch(ctx context.Context, dir string, log *slog.Logger, poll, healthTimeo
 			return err
 		}
 	}
+	PruneBinaries(dir, j, time.Now(), log)
 	for ctx.Err() == nil {
 		if !Verify(Binary(dir, j.Current), j.Current) {
 			if !j.Pending {
@@ -114,6 +115,7 @@ func launch(ctx context.Context, dir string, log *slog.Logger, poll, healthTimeo
 							return err
 						}
 						log.Info("supervisor update healthy", "supervisor", j.Status)
+						PruneBinaries(dir, j, time.Now(), log)
 					}
 					continue
 				}
