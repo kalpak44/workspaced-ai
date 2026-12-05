@@ -60,6 +60,17 @@ public class AgentController {
     return ResponseEntity.ok(new HeartbeatDto(heartbeat.status(), heartbeat.firewall()));
   }
 
+  @PostMapping("/progress")
+  public ResponseEntity<Void> progress(
+      HttpServletRequest request,
+      @RequestHeader(name = "X-Agent-Vm", required = false) String vmId,
+      @RequestHeader(name = "X-Agent-Timestamp", required = false) String timestamp,
+      @RequestHeader(name = "X-Agent-Signature-V2", required = false) String signature,
+      @RequestBody(required = false) byte[] body) {
+    agents.progress(signed(request, vmId, timestamp, signature, body));
+    return ResponseEntity.noContent().build();
+  }
+
   /** The VM manager's body as it came; no-store, because it carries the VM's secret values. */
   @PostMapping("/harness")
   public ResponseEntity<byte[]> harness(

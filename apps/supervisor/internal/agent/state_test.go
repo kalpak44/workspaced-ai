@@ -285,6 +285,10 @@ func TestRunRestoresDesiredRevisionWithoutLegacyBootstrap(t *testing.T) {
 	helloRead := make(chan controlMessage, 1)
 	applied := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/agent/progress" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.URL.Path != "/api/v1/agent/connect" {
 			if r.URL.Path != "/api/v1/agent/harness" {
 				t.Errorf("unexpected legacy request %s", r.URL.Path)

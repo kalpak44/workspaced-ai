@@ -64,8 +64,15 @@ class WorkspaceEventsTest {
     events.heartbeat();
     assertThat(nextNonBlank(lines)).isEqualTo(":keepalive");
 
-    events.publish(workspace.id(), WorkspaceStatus.FAILED);
-    assertThat(nextData(lines)).contains(workspace.id().toString(), "\"FAILED\"");
+    events.publish(workspace.id(), WorkspaceStatus.INITIALIZING, "HARNESS_INSTALL");
+    assertThat(nextData(lines))
+        .contains(workspace.id().toString(), "\"INITIALIZING\"", "\"HARNESS_INSTALL\"");
+
+    // A step left over from the start is not sent once the workspace is past it.
+    events.publish(workspace.id(), WorkspaceStatus.FAILED, "HARNESS_INSTALL");
+    assertThat(nextData(lines))
+        .contains(workspace.id().toString(), "\"FAILED\"")
+        .doesNotContain("HARNESS_INSTALL");
 
     service.delete(workspace.id());
     assertThat(nextNonBlank(lines)).isEqualTo("event:" + WorkspaceEvents.DELETED);

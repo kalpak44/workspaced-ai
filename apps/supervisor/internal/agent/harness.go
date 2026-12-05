@@ -102,6 +102,7 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 	defer s.lifecycle.Unlock()
 	backoff := s.BackoffMin
 	for ctx.Err() == nil {
+		s.step(stepSupervisorCheck)
 		h, ok := s.nextHarness(ctx, c, log)
 		if !ok {
 			return
@@ -129,11 +130,13 @@ func (s *Supervisor) bringUp(ctx context.Context, c *Client, log *slog.Logger, f
 			continue
 		}
 		s.keepPassword(h.Environment)
+		s.step(stepHarnessPrepare)
 		if s.waitHealthy(ctx) {
 			cur, err := s.Docker.Inspect(ctx, harnessName)
 			if err != nil || cur == nil || !cur.Running || cur.Labels[configLabel] != ConfigHash(h) {
 				continue
 			}
+			s.step(stepProfileCheck)
 			if h.Revision > 0 && !s.profileHealthy(ctx, h) {
 				log.Warn("managed provider profile is not ready")
 				force = true
@@ -167,6 +170,9 @@ func (s *Supervisor) stageSupervisor(ctx context.Context, c *Client, release *up
 	if !strings.HasPrefix(c.BaseURL, "https://") {
 		log.Error("supervisor update refused: control plane must use HTTPS")
 		return false
+	}
+	if release != nil && release.Version != "" && release.Version != s.Version {
+		s.step(stepSupervisorUpdate)
 	}
 	status, staged := update.Stage(ctx, s.UpdateDir, s.Version, release, restart)
 	s.updateMu.Lock()
@@ -247,6 +253,7 @@ func (s *Supervisor) ensure(ctx context.Context, h Harness, force bool, log *slo
 	}
 	// Refresh even cached tags before touching the current container. A failed pull leaves
 	// a running workspace available while bringUp retries.
+	s.step(stepHarnessInstall)
 	log.Info("pulling harness image", "image", h.Image)
 	if err := s.Docker.Pull(ctx, h.Image); err != nil {
 		return err

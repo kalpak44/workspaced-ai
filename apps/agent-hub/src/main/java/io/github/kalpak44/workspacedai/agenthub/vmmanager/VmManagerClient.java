@@ -52,4 +52,11 @@ public interface VmManagerClient {
   }
 
   default void stateApplied(UUID vmId, long revision, String result) {}
+
+  /**
+   * @param step the startup step the VM's supervisor is at, already checked to be a plain name
+   * @throws VmNotFoundException the VM manager has no such VM
+   * @throws VmManagerException it could not be asked, or did not answer as expected
+   */
+  default void progress(UUID vmId, String step) {}
 }

@@ -2,6 +2,8 @@ package io.github.kalpak44.workspacedai.api.workspace;
 
 import io.github.kalpak44.workspacedai.api.SseOutbox;
 import io.github.kalpak44.workspacedai.api.runtime.WorkspaceRuntime;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +31,7 @@ public class WorkspaceEvents {
   private final Map<SseEmitter, Subscriber> subscribers = new ConcurrentHashMap<>();
   private final WorkspaceService service;
   private final ApplicationEventPublisher events;
+  private final WorkspaceRuntime runtime;
 
   private record Subscriber(UUID userId, SseOutbox outbox) {}
 
@@ -36,7 +39,8 @@ public class WorkspaceEvents {
       WorkspaceService service, WorkspaceRuntime runtime, ApplicationEventPublisher events) {
     this.service = service;
     this.events = events;
-    runtime.watch(this::publish);
+    this.runtime = runtime;
+    runtime.watchStartup((id, change) -> publish(id, change.status(), change.startupStep()));
   }
 
   /**
@@ -51,8 +55,15 @@ public class WorkspaceEvents {
     emitter.onTimeout(() -> forget(emitter));
     emitter.onError(_ -> forget(emitter));
     subscribers.put(emitter, new Subscriber(userId, outbox));
-    for (var workspace : service.list(userId)) {
-      outbox.offer(event(workspace.id(), workspace.status()));
+    var workspaces = service.list(userId);
+    var starting =
+        workspaces.stream()
+            .filter(w -> w.status() == WorkspaceStatus.INITIALIZING)
+            .map(Workspace::id)
+            .toList();
+    var steps = starting.isEmpty() ? Map.<UUID, String>of() : startupSteps(starting);
+    for (var workspace : workspaces) {
+      outbox.offer(event(workspace.id(), workspace.status(), steps.get(workspace.id())));
     }
     return emitter;
   }
@@ -62,7 +73,11 @@ public class WorkspaceEvents {
    * workspace already gone has no one left to tell; its deleted event has covered that.
    */
   void publish(UUID id, WorkspaceStatus status) {
-    service.membersOf(id).forEach(user -> sendTo(user, () -> event(id, status)));
+    publish(id, status, null);
+  }
+
+  void publish(UUID id, WorkspaceStatus status, String startupStep) {
+    service.membersOf(id).forEach(user -> sendTo(user, () -> event(id, status, startupStep)));
     events.publishEvent(new WorkspaceStatusChanged(id, status));
   }
 
@@ -123,7 +138,24 @@ public class WorkspaceEvents {
     }
   }
 
-  private static SseEmitter.SseEventBuilder event(UUID id, WorkspaceStatus status) {
-    return SseEmitter.event().name(STATUS).data(Map.of("id", id, STATUS, status));
+  // A step that cannot be read only costs the loading page its detail, never the stream.
+  private Map<UUID, String> startupSteps(List<UUID> ids) {
+    try {
+      return runtime.startupSteps(ids);
+    } catch (RuntimeException _) {
+      return Map.of();
+    }
+  }
+
+  /** The step only while it initializes; a step left over from a start means nothing after it. */
+  private static SseEmitter.SseEventBuilder event(
+      UUID id, WorkspaceStatus status, String startupStep) {
+    var data = new HashMap<String, Object>();
+    data.put("id", id);
+    data.put(STATUS, status);
+    if (status == WorkspaceStatus.INITIALIZING && startupStep != null) {
+      data.put("step", startupStep);
+    }
+    return SseEmitter.event().name(STATUS).data(data);
   }
 }

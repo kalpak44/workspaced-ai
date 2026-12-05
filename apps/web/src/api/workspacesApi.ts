@@ -5,6 +5,19 @@ export { ApiError } from "./http";
 /** PAUSED: its VM is shut down, with everything kept, because the balance ran out. */
 export type WorkspaceStatus = "INITIALIZING" | "READY" | "PAUSED" | "FAILED";
 
+/**
+ * How far a starting workspace has got. The VM manager sets BOOTING and RESTARTING; the VM's
+ * supervisor reports the rest. A step this client does not know is shown as unknown, not refused.
+ */
+export type StartupStep =
+  | "BOOTING"
+  | "RESTARTING"
+  | "SUPERVISOR_CHECK"
+  | "SUPERVISOR_UPDATE"
+  | "HARNESS_INSTALL"
+  | "HARNESS_PREPARE"
+  | "PROFILE_CHECK";
+
 export interface Workspace {
   readonly id: string;
   readonly name: string;
@@ -14,6 +27,8 @@ export interface Workspace {
   /** The IANA zone its agent reads times in, as USER_TIMEZONE. */
   readonly timeZone: string;
   readonly status: WorkspaceStatus;
+  /** While INITIALIZING, the step it is at; only the event stream carries it. */
+  readonly startupStep?: StartupStep | null;
   /** Settings changed since its runtime started; they apply only once it restarts. */
   readonly restartRequired: boolean;
   /** The account's free demo, which is never charged and is deleted at expiresAt. */
@@ -51,6 +66,8 @@ export interface DeletedEvent {
 export interface StatusEvent {
   readonly id: string;
   readonly status: WorkspaceStatus;
+  /** Present only while INITIALIZING, once a step is known. */
+  readonly step?: StartupStep;
 }
 
 const BASE = "/api/v1/workspaces";

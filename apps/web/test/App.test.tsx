@@ -419,7 +419,7 @@ describe("App", () => {
     await user.click(screen.getByRole("button", { name: "Restart workspace" }));
 
     expect(within(sidebar()).getByRole("status", { name: "Initializing" })).toBeInTheDocument();
-    expect(screen.getByText("Starting the workspace")).toBeInTheDocument();
+    expect(screen.getByText("Restarting your workspace")).toBeInTheDocument();
     release();
     await waitFor(() => expect(api.restarted).toEqual(["starter"]));
     FakeEventSource.emit("starter", "READY");

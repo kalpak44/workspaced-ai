@@ -90,6 +90,8 @@ type Supervisor struct {
 	control             *control.Client
 
 	initialHarness *Harness
+	// progress carries startup steps to the hub; nil before enrollment and in tests.
+	progress chan string
 }
 
 // Run returns nil when ctx is cancelled and an error only for unusable local state.
@@ -121,6 +123,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	s.startProgress(ctx, c, log)
+	s.step(stepSupervisorCheck)
 	s.secrets = secrets.New(s.StateDir)
 	// Retain the legacy password before announcing migration support. The backend
 	// may remove its copy as soon as the secret hashes have been verified.

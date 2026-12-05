@@ -16,6 +16,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -24,6 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** Checks what an enrolled agent signs, then passes its report on to the VM manager. */
 @Service
 public class AgentService {
+
+  private static final Pattern STEP = Pattern.compile("[A-Z_]{1,40}");
 
   private final Counter nonceClaims;
   private final LastSeenWriter lastSeen;
@@ -115,6 +118,24 @@ public class AgentService {
       return plausible ? reading : null;
     } catch (JacksonException _) {
       return null;
+    }
+  }
+
+  /**
+   * As {@link #ready}, for the startup step the VM is at while it brings its harness up. A body
+   * naming no plausible step is dropped rather than refused: progress is only ever shown.
+   */
+  public void progress(SignedRequest request) {
+    var vmId = authenticate(request);
+    lastSeen.touch(vmId);
+    String step;
+    try {
+      step = json.readTree(request.body()).path("step").asString("");
+    } catch (RuntimeException _) {
+      return;
+    }
+    if (STEP.matcher(step).matches()) {
+      vmManager.progress(vmId, step);
     }
   }
 

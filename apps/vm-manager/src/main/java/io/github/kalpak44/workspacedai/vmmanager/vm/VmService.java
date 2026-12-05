@@ -219,7 +219,8 @@ public class VmService {
                 server.ipv4(),
                 server.ipv6(),
                 clock.instant(),
-                null));
+                null,
+                VmStartupStep.BOOTING));
     events.publishEvent(new VmEvent.Changed(vm));
     return new Created(vm, true);
   }
@@ -268,12 +269,17 @@ public class VmService {
     var current = get(id);
     if (current.status() != VmStatus.STOPPED && states != null && states.negotiated(id)) {
       states.restart(id);
+      vms.update(id, vm -> vm.withStartupStep(VmStartupStep.RESTARTING));
       var restarted = get(id);
       events.publishEvent(new VmEvent.Changed(restarted));
       return restarted;
     }
     return change(
-        id, vm -> vm.status() == VmStatus.STOPPED ? vm : vm.withStatus(VmStatus.RESTARTING));
+        id,
+        vm ->
+            vm.status() == VmStatus.STOPPED
+                ? vm
+                : vm.withStatus(VmStatus.RESTARTING).withStartupStep(VmStartupStep.RESTARTING));
   }
 
   /**
@@ -299,13 +305,41 @@ public class VmService {
       return vm;
     }
     hetzner.powerOnServer(vm.serverId());
-    return change(id, started -> started.withStatus(VmStatus.PROVISIONING));
+    return change(
+        id,
+        started ->
+            started.withStatus(VmStatus.PROVISIONING).withStartupStep(VmStartupStep.BOOTING));
   }
 
   /** A stopped VM's late report leaves it stopped. */
   public Vm ready(UUID id) {
     return change(
-        id, vm -> vm.status() == VmStatus.STOPPED ? vm : vm.seen(VmStatus.READY, clock.instant()));
+        id,
+        vm ->
+            vm.status() == VmStatus.STOPPED
+                ? vm
+                : vm.seen(VmStatus.READY, clock.instant()).withStartupStep(null));
+  }
+
+  /**
+   * Records how far a starting VM has got. A ready or stopped VM keeps what it has: a report that
+   * arrives after the VM's ready, or from a harness recovering on its own, must not show as a
+   * start.
+   */
+  public void progress(UUID id, VmStartupStep step) {
+    var changed =
+        vms.update(
+                id,
+                vm -> {
+                  var visible = status(vm).status();
+                  return visible == VmStatus.READY || visible == VmStatus.STOPPED
+                      ? vm
+                      : vm.withStartupStep(step);
+                })
+            .orElseThrow(() -> new VmNotFoundException(id));
+    if (changed.startupStep() == step) {
+      events.publishEvent(new VmEvent.Changed(status(changed)));
+    }
   }
 
   /** Only refreshes when it was last seen; its status stays as it is. */

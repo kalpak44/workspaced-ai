@@ -199,6 +199,19 @@ func TestHarnessCreatedFromHubConfig(t *testing.T) {
 	if n := h.count("ready"); n != 1 {
 		t.Errorf("ready calls = %d, want 1", n)
 	}
+	// Only the latest unsent step is kept, so any may be skipped, but none may go backwards.
+	order := []string{stepSupervisorCheck, stepSupervisorUpdate, stepHarnessInstall, stepHarnessPrepare, stepProfileCheck}
+	h.mu.Lock()
+	steps := slices.Clone(h.steps)
+	h.mu.Unlock()
+	if len(steps) == 0 || steps[0] != stepSupervisorCheck {
+		t.Errorf("steps %v, want them to open with %s", steps, stepSupervisorCheck)
+	}
+	for i := 1; i < len(steps); i++ {
+		if slices.Index(order, steps[i]) < slices.Index(order, steps[i-1]) {
+			t.Errorf("steps %v go backwards", steps)
+		}
+	}
 	d.mu.Lock()
 	calls := slices.Clone(d.calls)
 	d.mu.Unlock()

@@ -59,6 +59,11 @@ class AgentServiceTest {
         }
 
         @Override
+        public void progress(UUID vmId, String step) {
+          report("progress " + step, vmId);
+        }
+
+        @Override
         public byte[] harness(UUID vmId) {
           report("harness", vmId);
           return HARNESS;
@@ -106,6 +111,19 @@ class AgentServiceTest {
 
   long now() {
     return clock.instant().getEpochSecond();
+  }
+
+  @Test
+  void passesOnlyAPlausibleStartupStep() {
+    var route = "/api/v1/agent/progress";
+    service.progress(signed(route, now(), "{\"step\":\"HARNESS_INSTALL\"}"));
+    service.progress(signed(route, now(), "{\"step\":\"rm -rf /\"}"));
+    service.progress(signed(route, now(), "not json"));
+    service.progress(signed(route, now()));
+
+    assertThat(reports).containsExactly("progress HARNESS_INSTALL " + vm);
+    assertThatThrownBy(() -> service.progress(signed(route, now() - 3600, "{}")))
+        .isInstanceOf(SignatureRefusedException.class);
   }
 
   @Test

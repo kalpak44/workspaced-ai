@@ -42,6 +42,10 @@ public class VmEntity {
   @Column(name = "last_seen_at")
   private Instant lastSeenAt;
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "startup_step")
+  private VmStartupStep startupStep;
+
   protected VmEntity() {
     // For JPA.
   }
@@ -61,10 +65,21 @@ public class VmEntity {
     ipv6 = vm.ipv6();
     createdAt = vm.createdAt();
     lastSeenAt = vm.lastSeenAt();
+    startupStep = vm.startupStep();
   }
 
   Vm toVm() {
     return new Vm(
-        id, workspaceId, userId, serverType, serverId, status, ipv4, ipv6, createdAt, lastSeenAt);
+        id,
+        workspaceId,
+        userId,
+        serverType,
+        serverId,
+        status,
+        ipv4,
+        ipv6,
+        createdAt,
+        lastSeenAt,
+        startupStep);
   }
 }

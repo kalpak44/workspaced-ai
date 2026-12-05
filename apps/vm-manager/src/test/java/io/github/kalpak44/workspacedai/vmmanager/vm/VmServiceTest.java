@@ -378,6 +378,27 @@ class VmServiceTest {
   }
 
   @Test
+  void tracksTheStartupStepUntilTheVmIsReady() {
+    var vm = service.create(workspace, user, null, KEY, ENV).vm();
+    assertThat(vm.startupStep()).isEqualTo(VmStartupStep.BOOTING);
+
+    service.progress(vm.id(), VmStartupStep.HARNESS_INSTALL);
+    assertThat(service.get(vm.id()).startupStep()).isEqualTo(VmStartupStep.HARNESS_INSTALL);
+    assertThat(published).last().isEqualTo(new VmEvent.Changed(service.get(vm.id())));
+
+    assertThat(service.ready(vm.id()).startupStep()).isNull();
+    // A report landing after the ready is not a start.
+    var events = published.size();
+    service.progress(vm.id(), VmStartupStep.PROFILE_CHECK);
+    assertThat(service.get(vm.id()).startupStep()).isNull();
+    assertThat(published).hasSize(events);
+
+    assertThat(service.restart(vm.id()).startupStep()).isEqualTo(VmStartupStep.RESTARTING);
+    service.progress(vm.id(), VmStartupStep.SUPERVISOR_CHECK);
+    assertThat(service.get(vm.id()).startupStep()).isEqualTo(VmStartupStep.SUPERVISOR_CHECK);
+  }
+
+  @Test
   void stopsTheServerKeepingTheVmUntilItIsStartedAgain() {
     var vm = service.create(workspace, user, null, KEY, ENV).vm();
     service.ready(vm.id());

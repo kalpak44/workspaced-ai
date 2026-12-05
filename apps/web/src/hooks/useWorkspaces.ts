@@ -13,6 +13,7 @@ import {
   type NewWorkspace,
   renameWorkspace,
   restartWorkspace,
+  type StartupStep,
   type StatusEvent,
   type Workspace,
   type WorkspaceStatus,
@@ -22,7 +23,7 @@ import { WORKSPACE_SETTINGS_CHANGED } from "../lib/workspaceChanges";
 import { navigate } from "./useRoute";
 import { BROWSER_TIME_ZONE } from "../lib/timeZones";
 
-export type { NewWorkspace, Workspace, WorkspaceStatus } from "../api/workspacesApi";
+export type { NewWorkspace, StartupStep, Workspace, WorkspaceStatus } from "../api/workspacesApi";
 
 /** "rejected" is the provider refusing the key, which the form can point at; "failed" is anything else. */
 /**
@@ -62,6 +63,8 @@ export function useWorkspaces() {
   // The latest status seen per id. A status event can beat the create response that
   // introduces its workspace, and this is where it waits until then.
   const latest = useRef(new Map<string, WorkspaceStatus>());
+  // The step that came with it, kept for the same reason so a first start opens on its real step.
+  const latestStep = useRef(new Map<string, StartupStep | null>());
   const [restartChecks, setRestartChecks] = useState<ReadonlySet<string>>(new Set());
   // Ids whose restart is swapping the AI connector. That swap keeps the VM up, so the event
   // stream goes on saying READY; until the binding settles they are shown starting.
@@ -166,9 +169,10 @@ export function useWorkspaces() {
     }
     const source = new EventSource(EVENTS_URL);
     source.addEventListener("status", (event) => {
-      const { id, status } = JSON.parse(event.data) as StatusEvent;
+      const { id, status, step } = JSON.parse(event.data) as StatusEvent;
       latest.current.set(id, status);
-      setWorkspaces((current) => current.map((w) => (w.id === id ? { ...w, status } : w)));
+      latestStep.current.set(id, step ?? null);
+      setWorkspaces((current) => current.map((w) => (w.id === id ? { ...w, status, startupStep: step ?? null } : w)));
     });
     // Another tab's delete; this tab's own delete removes the workspace on its response.
     source.addEventListener("deleted", (event) => {
@@ -197,7 +201,7 @@ export function useWorkspaces() {
   };
 
   const added = (created: Workspace, onCreated?: (workspace: Workspace) => void): CreateResult => {
-    const workspace = { ...created, status: latest.current.get(created.id) ?? created.status };
+    const workspace = { ...created, status: latest.current.get(created.id) ?? created.status, startupStep: latestStep.current.get(created.id) ?? null };
     setWorkspaces((current) => [...current, workspace]);
     setSelectedId(workspace.id);
     onCreated?.(workspace);
@@ -255,7 +259,7 @@ export function useWorkspaces() {
     if (before === "INITIALIZING") {
       return;
     }
-    patch(id, { status: "INITIALIZING" });
+    patch(id, { status: "INITIALIZING", startupStep: "RESTARTING" });
     // Until the first binding read says whether this restart swaps the connector or reboots.
     setApplying(current => new Set(current).add(id));
     restartWorkspace(id).then(() => {

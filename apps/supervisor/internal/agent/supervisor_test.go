@@ -44,6 +44,8 @@ type hub struct {
 	// heartbeatBody is the body of the latest heartbeat, signature verified.
 	heartbeatBody []byte
 	readyBody     []byte
+	// steps are the startup steps reported, in arrival order.
+	steps []string
 	// firewall is raw JSON every heartbeat answers with; empty leaves the field out.
 	firewall string
 	pub      ed25519.PublicKey
@@ -106,6 +108,17 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		w.WriteHeader(http.StatusNoContent)
+	case "/api/v1/agent/progress":
+		if !h.verify(r, body) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var req struct{ Step string }
+		if err := json.Unmarshal(body, &req); err != nil {
+			h.fail("progress body: %v", err)
+		}
+		h.steps = append(h.steps, req.Step)
 		w.WriteHeader(http.StatusNoContent)
 	case "/api/v1/agent/heartbeat":
 		if !h.verify(r, body) {

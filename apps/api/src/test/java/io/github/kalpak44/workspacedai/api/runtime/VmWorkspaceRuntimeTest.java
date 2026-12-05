@@ -160,6 +160,36 @@ class VmWorkspaceRuntimeTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
+  void passesTheStartupStepOnWithEachChange() {
+    var other = UUID.randomUUID();
+    when(vmManager.vms())
+        .thenReturn(
+            List.of(
+                new ProvisionedVm(UUID.randomUUID(), workspace, "cx23", "PROVISIONING", "BOOTING"),
+                vm(other, "PROVISIONING")));
+    doAnswer(
+            i -> {
+              var listener = (Consumer<ProvisionedVm>) i.getArgument(0);
+              listener.accept(
+                  new ProvisionedVm(
+                      UUID.randomUUID(), workspace, "cx23", "PROVISIONING", "HARNESS_INSTALL"));
+              return null;
+            })
+        .when(vmManager)
+        .watch(any());
+    var heard = new ArrayList<WorkspaceRuntime.StartupStatus>();
+
+    runtime.watchStartup((id, change) -> heard.add(change));
+
+    assertThat(runtime.startupSteps(List.of(workspace, other)))
+        .containsExactly(java.util.Map.entry(workspace, "BOOTING"));
+    assertThat(heard)
+        .containsExactly(
+            new WorkspaceRuntime.StartupStatus(WorkspaceStatus.INITIALIZING, "HARNESS_INSTALL"));
+  }
+
+  @Test
   void reachesTheHarnessThroughTheAgentHubsTunnelAskingForTheVmOnce() {
     var vm = UUID.randomUUID();
     when(vmManager.vmIdFor(workspace)).thenReturn(Optional.of(vm));

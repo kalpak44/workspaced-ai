@@ -102,4 +102,20 @@ public interface WorkspaceRuntime {
    * listener has to tolerate duplicates.
    */
   void watch(BiConsumer<UUID, WorkspaceStatus> listener);
+
+  /**
+   * How far each starting workspace has got, for the loading page; an id with no known step is left
+   * out.
+   */
+  default Map<UUID, String> startupSteps(Collection<UUID> workspaceIds) {
+    return Map.of();
+  }
+
+  /** As {@link #watch}, with the startup step each change carries; null when none is known. */
+  default void watchStartup(BiConsumer<UUID, StartupStatus> listener) {
+    watch((id, status) -> listener.accept(id, new StartupStatus(status, null)));
+  }
+
+  /** A workspace status, and the startup step it is at while it initializes. */
+  record StartupStatus(WorkspaceStatus status, String startupStep) {}
 }

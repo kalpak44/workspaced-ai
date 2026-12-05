@@ -38,4 +38,10 @@ public record VmDto(
         String hostname,
     @Schema(description = "When it was requested") Instant createdAt,
     @Schema(description = "When it last reported ready or a heartbeat; null before it has")
-        Instant lastSeenAt) {}
+        Instant lastSeenAt,
+    @Schema(
+            description =
+                "How far it has got while it is not ready; null when unknown. Meaningless once"
+                    + " it is READY",
+            example = "HARNESS_INSTALL")
+        String startupStep) {}

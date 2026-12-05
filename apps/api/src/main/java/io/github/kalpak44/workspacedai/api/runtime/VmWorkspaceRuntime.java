@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -205,6 +206,21 @@ public class VmWorkspaceRuntime implements WorkspaceRuntime {
   @Override
   public void watch(BiConsumer<UUID, WorkspaceStatus> listener) {
     vmManager.watch(vm -> listener.accept(vm.workspaceId(), status(vm)));
+  }
+
+  @Override
+  public Map<UUID, String> startupSteps(Collection<UUID> workspaceIds) {
+    var wanted = Set.copyOf(workspaceIds);
+    return vmManager.vms().stream()
+        .filter(vm -> wanted.contains(vm.workspaceId()) && vm.startupStep() != null)
+        .collect(
+            Collectors.toMap(ProvisionedVm::workspaceId, ProvisionedVm::startupStep, (a, _) -> a));
+  }
+
+  @Override
+  public void watchStartup(BiConsumer<UUID, StartupStatus> listener) {
+    vmManager.watch(
+        vm -> listener.accept(vm.workspaceId(), new StartupStatus(status(vm), vm.startupStep())));
   }
 
   private static WorkspaceStatus status(ProvisionedVm vm) {

@@ -29,7 +29,8 @@ public class VmDtoMapper {
         vm.ipv6(),
         dns.hostname(vm.id()).orElse(null),
         vm.createdAt(),
-        vm.lastSeenAt());
+        vm.lastSeenAt(),
+        vm.startupStep() == null ? null : vm.startupStep().name());
   }
 
   public VmMetricsDto toDto(VmMetrics metrics) {

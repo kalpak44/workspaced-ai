@@ -425,7 +425,8 @@ public class HttpVmManager implements VmManager {
         UUID.fromString(vm.path("id").asString()),
         UUID.fromString(vm.path("workspaceId").asString()),
         vm.path(SERVER_TYPE).asString(),
-        vm.path("status").asString());
+        vm.path("status").asString(),
+        vm.path("startupStep").isString() ? vm.path("startupStep").asString() : null);
   }
 
   private HttpRequest.Builder get(String path) {

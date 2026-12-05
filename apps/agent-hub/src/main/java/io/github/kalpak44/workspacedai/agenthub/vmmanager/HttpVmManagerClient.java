@@ -106,6 +106,11 @@ public class HttpVmManagerClient implements VmManagerClient {
         json.writeValueAsString(Map.of("revision", revision, "result", result)));
   }
 
+  @Override
+  public void progress(UUID vmId, String step) {
+    send(vmId, "POST", "progress", json.writeValueAsString(Map.of("step", step)));
+  }
+
   // Only the status goes into a failure: the harness body carries the VM's secret values.
   private byte[] send(UUID vmId, String method, String route, String body) {
     var base = withoutTrailingSlashes(properties.vmManagerUrl().toString());

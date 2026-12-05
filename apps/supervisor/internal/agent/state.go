@@ -99,6 +99,7 @@ func (s *Supervisor) applyDesiredLocked(ctx context.Context, c *Client, document
 		return s.resumeDesired(ctx, document, log)
 	}
 	// Pull even for a firewall-only revision, before any mutation to the old harness.
+	s.step(stepHarnessInstall)
 	if err := s.Docker.Pull(ctx, document.Harness.Image); err != nil {
 		return fmt.Errorf("pull desired harness: %w", err)
 	}
@@ -138,6 +139,7 @@ func (s *Supervisor) restoreDesiredCredentials(cur *docker.Container) {
 }
 
 func (s *Supervisor) verifyDesired(ctx context.Context, document control.DesiredState, log *slog.Logger) error {
+	s.step(stepHarnessPrepare)
 	if !s.waitHealthy(ctx) {
 		return errors.New("desired harness health check failed")
 	}
