@@ -66,6 +66,13 @@ class HttpVmManagerClientTest {
   }
 
   @Test
+  void forwardsTheStartupStepAsJson() {
+    client(fake.url()).progress(vm, "HARNESS_INSTALL");
+    assertThat(fake.reports).containsExactly("progress " + vm);
+    assertThat(fake.bodies).containsExactly("{\"step\":\"HARNESS_INSTALL\"}");
+  }
+
+  @Test
   void forwardsVersionedReadinessWithoutUsingTheLegacyRoute() {
     client(fake.url()).ready(vm, 42L);
     assertThat(fake.reports).containsExactly("ready-binding " + vm);

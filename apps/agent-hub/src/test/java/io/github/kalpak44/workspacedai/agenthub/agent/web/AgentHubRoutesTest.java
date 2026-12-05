@@ -149,6 +149,19 @@ class AgentHubRoutesTest {
   }
 
   @Test
+  void passesASignedStartupStepOnToTheVmManager() throws Exception {
+    var vm = UUID.randomUUID();
+    var agent = enrolled(vm);
+    var body = "{\"step\":\"HARNESS_INSTALL\"}";
+
+    var progress = signed(vm, agent, "/agent/progress", now(), body);
+
+    assertThat(progress.statusCode()).isEqualTo(204);
+    assertThat(VM_MANAGER.reports).contains("progress " + vm);
+    assertThat(VM_MANAGER.bodies).contains(body);
+  }
+
+  @Test
   void handsAProvenVmItsHarnessUnchangedAndUncached() throws Exception {
     var vm = UUID.randomUUID();
     var agent = enrolled(vm);
@@ -303,11 +316,17 @@ class AgentHubRoutesTest {
 
   private HttpResponse<String> signed(UUID vm, TestAgent agent, String route, long timestamp)
       throws Exception {
-    var signature = agent.sign("POST", "/api/v1" + route, timestamp, new byte[0]);
+    return signed(vm, agent, route, timestamp, null);
+  }
+
+  private HttpResponse<String> signed(
+      UUID vm, TestAgent agent, String route, long timestamp, String body) throws Exception {
+    var signedBody = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+    var signature = agent.sign("POST", "/api/v1" + route, timestamp, signedBody);
     return send(
         "POST",
         route,
-        null,
+        body,
         Map.of(
             "X-Agent-Vm", vm.toString(),
             "X-Agent-Timestamp", Long.toString(timestamp),
