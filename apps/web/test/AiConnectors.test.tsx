@@ -275,18 +275,15 @@ it("handles missing connectors without showing another connector's usage", async
   expect(screen.getByRole("link", { name: "All AI connectors" })).toHaveAttribute("href", "/settings/ai-connectors");
 });
 
-it("shows ChatGPT connection details and removes it from its detail page", async () => {
+it("keeps workspace ChatGPT connections out of general settings", async () => {
   api.connectors.push({ id: "chatgpt", name: "My ChatGPT", provider: "openai", authType: "chatgpt", workspaceId: api.rows[0].id });
+  const { unmount } = render(<GeneralSettingsPage section="ai-connectors" />);
+  await screen.findByRole("heading", { name: "Your AI connectors" });
+  await waitFor(() => expect(screen.queryByText(/Loading AI connectors/)).not.toBeInTheDocument());
+  expect(screen.queryByText("My ChatGPT")).not.toBeInTheDocument();
+  unmount();
   render(<GeneralSettingsPage section="ai-connectors" connectorId="chatgpt" />);
-  await screen.findByRole("heading", { name: "My ChatGPT" });
-  expect(screen.getByText("ChatGPT sign-in")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Manage workspace connection" })).toHaveAttribute("href", `/workspaces/${api.rows[0].id}/settings/profile`);
-  expect(screen.queryByRole("region", { name: "Usage for My ChatGPT" })).not.toBeInTheDocument();
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Delete My ChatGPT" }));
-  await user.click(screen.getByRole("button", { name: "Remove connector" }));
-  await waitFor(() => expect(api.connectors).toHaveLength(0));
-  expect(location.pathname).toBe("/settings/ai-connectors");
+  expect(await screen.findByRole("heading", { name: "Connector not found" })).toBeVisible();
 });
 
 it("opens creation on demand and clears unsaved credentials when dismissed", async () => {
