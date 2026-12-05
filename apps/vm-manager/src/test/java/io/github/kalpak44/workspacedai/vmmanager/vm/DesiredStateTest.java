@@ -212,6 +212,28 @@ class DesiredStateTest {
   }
 
   @Test
+  void aBindingResentWhileItsHarnessStartsDoesNotRestartItAgain() {
+    service.observe(vm.id(), 0, true, true);
+    service.applied(vm.id(), 1, "ok");
+    bindings.request(vm.id(), 1, "openai-chatgpt", "managed-chatgpt");
+    assertThat(bindings.needsRestart(vm.id(), 1)).isTrue();
+    service.restart(vm.id());
+    var restarted = store.current(vm.id()).orElseThrow();
+
+    // The API re-sends the same binding until it reports ready.
+    bindings.request(vm.id(), 1, "openai-chatgpt", "managed-chatgpt");
+    assertThat(bindings.needsRestart(vm.id(), 1)).isFalse();
+    assertThat(store.current(vm.id()).orElseThrow()).isEqualTo(restarted);
+
+    service.applied(vm.id(), restarted.revision(), "ok");
+    assertThat(bindings.receipt(vm.id())).isEqualTo(new ProviderBindingServiceReceipt(1L, 1L));
+    assertThat(bindings.needsRestart(vm.id(), 1)).isFalse();
+    // A new revision does need one.
+    bindings.request(vm.id(), 2, "openrouter", "key");
+    assertThat(bindings.needsRestart(vm.id(), 2)).isTrue();
+  }
+
+  @Test
   void aFailedPushLeavesTheDocumentDurableForReconnect() {
     service.observe(vm.id(), 0, true, true);
     doThrow(new IllegalStateException("offline")).when(hub).desiredState(any(), any());

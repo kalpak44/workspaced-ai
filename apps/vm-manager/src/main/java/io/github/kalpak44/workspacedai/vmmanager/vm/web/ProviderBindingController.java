@@ -4,7 +4,6 @@ import io.github.kalpak44.workspacedai.vmmanager.vm.*;
 import io.github.kalpak44.workspacedai.vmmanager.vm.ProviderBindingServiceReceipt;
 import io.github.kalpak44.workspacedai.vmmanager.vm.Vm;
 import jakarta.validation.Valid;
-import java.util.Objects;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,7 +33,7 @@ public class ProviderBindingController {
     if (vms.get(id).status() == VmStatus.STOPPED)
       throw new ResponseStatusException(HttpStatus.CONFLICT, "The VM is stopped");
     bindings.request(id, body.revision(), body.provider(), body.key());
-    if (!Objects.equals(bindings.receipt(id).readyRevision(), body.revision())) vms.restart(id);
+    if (bindings.needsRestart(id, body.revision())) vms.restart(id);
     return ResponseEntity.accepted().build();
   }
 

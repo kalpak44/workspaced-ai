@@ -135,6 +135,7 @@ public class VmController implements VmApi {
   @Override
   public ResponseEntity<HeartbeatAnswerDto> heartbeat(UUID id, HeartbeatDto body) {
     var vm = service.heartbeat(id);
+    service.supervisorSeen(id, false);
     if (body != null) {
       supervisorFleet.report(id, body.supervisor());
       firewalls.report(id, body.firewallReport());
@@ -173,6 +174,7 @@ public class VmController implements VmApi {
   @Override
   public ResponseEntity<HarnessDto> harness(UUID id) {
     var harness = harnesses.get(id);
+    service.supervisorSeen(id, true);
     return ResponseEntity.ok(
         new HarnessDto(
             harness.image(), harness.environment(), harness.revision(), supervisor.forVm(id)));

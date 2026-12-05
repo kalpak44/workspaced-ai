@@ -65,6 +65,18 @@ public class ProviderBindingService {
         });
   }
 
+  /**
+   * Whether the binding at {@code revision} still needs its harness restarted. The API re-sends a
+   * binding until it is ready, and restarting again on each copy would recreate a harness that is
+   * still starting, so it would never become ready.
+   */
+  public boolean needsRestart(UUID id, long revision) {
+    var data = store.read(id, SecretStore.Entry.PROVIDER);
+    return Objects.equals(number(data.get(REVISION)), revision)
+        && !Objects.equals(number(data.get(READY)), revision)
+        && data.get(RESTARTED_BY) == null;
+  }
+
   public boolean ready(UUID id, Long revision) {
     requireVm(id);
     var updated =

@@ -399,6 +399,25 @@ class VmServiceTest {
   }
 
   @Test
+  void aSupervisorThatReportsNoStepsStillEndsTheBootAndTakesUpARestart() {
+    var vm = service.create(workspace, user, null, KEY, ENV).vm();
+    service.supervisorSeen(vm.id(), false);
+    assertThat(service.get(vm.id()).startupStep()).isEqualTo(VmStartupStep.SUPERVISOR_CHECK);
+    // Contact never moves a step the supervisor reported back to the start.
+    service.progress(vm.id(), VmStartupStep.HARNESS_INSTALL);
+    service.supervisorSeen(vm.id(), true);
+    assertThat(service.get(vm.id()).startupStep()).isEqualTo(VmStartupStep.HARNESS_INSTALL);
+
+    service.ready(vm.id());
+    service.restart(vm.id());
+    // A heartbeat is no sign of the restart: the supervisor kept running through it.
+    service.supervisorSeen(vm.id(), false);
+    assertThat(service.get(vm.id()).startupStep()).isEqualTo(VmStartupStep.RESTARTING);
+    service.supervisorSeen(vm.id(), true);
+    assertThat(service.get(vm.id()).startupStep()).isEqualTo(VmStartupStep.SUPERVISOR_CHECK);
+  }
+
+  @Test
   void stopsTheServerKeepingTheVmUntilItIsStartedAgain() {
     var vm = service.create(workspace, user, null, KEY, ENV).vm();
     service.ready(vm.id());

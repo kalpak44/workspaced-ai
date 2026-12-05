@@ -118,6 +118,14 @@ class VmControllerTest {
                     "{\"revision\":1,\"provider\":\"openai\",\"key\":\"inert-openai\"}")
                 .statusCode())
         .isEqualTo(202);
+    // A re-sent binding is accepted again without touching the restart already under way.
+    assertThat(
+            send(
+                    "PUT",
+                    "/" + id + "/provider-binding",
+                    "{\"revision\":1,\"provider\":\"openai\",\"key\":\"inert-openai\"}")
+                .statusCode())
+        .isEqualTo(202);
     var harness = JSON.readValue(send("GET", "/" + id + "/harness", null).body(), HarnessDto.class);
     assertThat(harness.revision()).isEqualTo(1L);
     assertThat(harness.environment())

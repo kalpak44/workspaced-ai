@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -264,7 +266,10 @@ public class VmService {
     return states == null ? vm : states.status(vm);
   }
 
-  /** A stopped VM has nothing to reboot, so it stays stopped. */
+  /**
+   * A stopped VM has nothing to reboot, so it stays stopped; one already restarting keeps the step
+   * its supervisor has reached.
+   */
   public Vm restart(UUID id) {
     var current = get(id);
     if (current.status() != VmStatus.STOPPED && states != null && states.negotiated(id)) {
@@ -277,7 +282,7 @@ public class VmService {
     return change(
         id,
         vm ->
-            vm.status() == VmStatus.STOPPED
+            vm.status() == VmStatus.STOPPED || vm.status() == VmStatus.RESTARTING
                 ? vm
                 : vm.withStatus(VmStatus.RESTARTING).withStartupStep(VmStartupStep.RESTARTING));
   }
@@ -327,17 +332,40 @@ public class VmService {
    * start.
    */
   public void progress(UUID id, VmStartupStep step) {
+    progress(id, step, _ -> true);
+  }
+
+  /**
+   * The supervisor got in touch, which a supervisor too old to report its steps does as well: a
+   * heartbeat ends the boot, and fetching the harness config means it has taken up a restart.
+   */
+  public void supervisorSeen(UUID id, boolean fetchingHarness) {
+    progress(
+        id,
+        VmStartupStep.SUPERVISOR_CHECK,
+        current ->
+            current == VmStartupStep.BOOTING
+                || (fetchingHarness && current == VmStartupStep.RESTARTING));
+  }
+
+  private void progress(UUID id, VmStartupStep step, Predicate<VmStartupStep> from) {
+    var moved = new AtomicBoolean();
     var changed =
         vms.update(
                 id,
                 vm -> {
                   var visible = status(vm).status();
-                  return visible == VmStatus.READY || visible == VmStatus.STOPPED
-                      ? vm
-                      : vm.withStartupStep(step);
+                  if (visible == VmStatus.READY
+                      || visible == VmStatus.STOPPED
+                      || vm.startupStep() == step
+                      || !from.test(vm.startupStep())) {
+                    return vm;
+                  }
+                  moved.set(true);
+                  return vm.withStartupStep(step);
                 })
             .orElseThrow(() -> new VmNotFoundException(id));
-    if (changed.startupStep() == step) {
+    if (moved.get()) {
       events.publishEvent(new VmEvent.Changed(status(changed)));
     }
   }
