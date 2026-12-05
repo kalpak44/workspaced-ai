@@ -305,7 +305,7 @@ export function useWorkspaces() {
     setWorkspaces((current) => current.map((w) => (w.id === id ? { ...w, ...changes } : w)));
 
   const shown = useMemo(
-    () => applying.size === 0 ? workspaces : workspaces.map((w) => applying.has(w.id) && w.status === "READY" ? { ...w, status: "INITIALIZING" as const } : w),
+    () => applying.size === 0 ? workspaces : workspaces.map((w) => applying.has(w.id) && w.status === "READY" ? { ...w, status: "INITIALIZING" as const, startupStep: "PROFILE_CHECK" as const } : w),
     [workspaces, applying],
   );
 

@@ -16,6 +16,12 @@ const LABELS: Record<Step, string> = {
   PROFILE_CHECK: "Checking the AI connector profile",
 };
 
+const ROW = {
+  done: "border-zinc-200 bg-white text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400",
+  active: "border-amber-300 bg-amber-50 font-medium text-zinc-900 shadow-sm dark:border-amber-700 dark:bg-amber-950/40 dark:text-zinc-100",
+  pending: "border-dashed border-zinc-200 text-zinc-400 dark:border-zinc-800 dark:text-zinc-500",
+} as const;
+
 const AFTER_BOOT: readonly Step[] = ["SUPERVISOR_CHECK", "SUPERVISOR_UPDATE", "HARNESS_INSTALL", "HARNESS_PREPARE", "PROFILE_CHECK"];
 const START: readonly Step[] = ["PREPARING", "BOOTING", ...AFTER_BOOT];
 const RESTART: readonly Step[] = ["RESTARTING", ...AFTER_BOOT];
@@ -36,7 +42,7 @@ export function StartupProgress({ step, restarting }: { readonly step?: StartupS
   }
 
   return (
-    <div className="w-full max-w-xs space-y-3">
+    <div className="w-full max-w-sm space-y-3">
       <div
         role="progressbar"
         aria-label="Startup progress"
@@ -47,17 +53,17 @@ export function StartupProgress({ step, restarting }: { readonly step?: StartupS
       >
         <div className="h-full rounded-full bg-amber-400 transition-[width] duration-500 dark:bg-amber-500" style={{ width: `${((current + 0.5) / steps.length) * 100}%` }} />
       </div>
-      <ol aria-label="Startup steps" className="space-y-2 text-left text-sm">
+      <ol aria-label="Startup steps" className="space-y-1.5 text-left text-sm">
         {steps.map((s, i) => {
           const state = i < current ? "done" : i === current ? "active" : "pending";
           return (
-            <li key={s} aria-current={state === "active" ? "step" : undefined} className="flex items-center gap-2.5">
+            <li key={s} aria-current={state === "active" ? "step" : undefined} className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors ${ROW[state]}`}>
               {state === "done" && <Check aria-hidden className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />}
               {state === "active" && <LoaderCircle aria-hidden className="size-4 shrink-0 text-amber-600 motion-safe:animate-spin dark:text-amber-400" />}
               {state === "pending" && <Circle aria-hidden className="size-4 shrink-0 text-zinc-300 dark:text-zinc-600" />}
-              <span className={state === "active" ? "font-medium text-zinc-900 dark:text-zinc-100" : state === "done" ? "text-zinc-500 dark:text-zinc-400" : "text-zinc-400 dark:text-zinc-500"}>
-                {LABELS[s]}
-                <span className="sr-only">{state === "done" ? " (done)" : state === "active" ? " (in progress)" : ""}</span>
+              <span className="min-w-0 flex-1">{LABELS[s]}</span>
+              <span className={`shrink-0 text-xs ${state === "active" ? "font-medium text-amber-700 dark:text-amber-400" : "text-zinc-400 dark:text-zinc-500"}`}>
+                {state === "done" ? "Done" : state === "active" ? "In progress" : ""}
               </span>
             </li>
           );

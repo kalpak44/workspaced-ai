@@ -29,7 +29,7 @@ describe("workspace startup progress", () => {
 
     rerender(view("HARNESS_INSTALL"));
     expect(active()).toContain("Installing the assistant");
-    expect(screen.getByText(/Booting the VM/).textContent).toContain("(done)");
+    expect(screen.getByText("Booting the VM").closest("li")?.textContent).toContain("Done");
 
     // A supervisor that updated itself reports its first step again.
     rerender(view("SUPERVISOR_CHECK"));
@@ -43,6 +43,6 @@ describe("workspace startup progress", () => {
     rerender(view("PROFILE_CHECK"));
     expect(screen.getByRole("heading", { name: "Restarting your workspace" })).toBeTruthy();
     expect(active()).toContain("Checking the AI connector profile");
-    expect(screen.queryByText(/Booting the VM/)).toBeNull();
+    expect(screen.queryByText("Booting the VM")).toBeNull();
   });
 });

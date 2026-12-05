@@ -4,6 +4,7 @@ import io.github.kalpak44.workspacedai.vmmanager.vm.Vm;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmDnsService;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmMetrics;
 import io.github.kalpak44.workspacedai.vmmanager.vm.VmOption;
+import io.github.kalpak44.workspacedai.vmmanager.vm.VmStatus;
 import org.springframework.stereotype.Component;
 
 /** The one place the domain model turns into what the API answers. */
@@ -30,7 +31,13 @@ public class VmDtoMapper {
         dns.hostname(vm.id()).orElse(null),
         vm.createdAt(),
         vm.lastSeenAt(),
-        vm.startupStep() == null ? null : vm.startupStep().name());
+        startupStep(vm));
+  }
+
+  // A step left from a start that has since finished would read as a start still going on.
+  private static String startupStep(Vm vm) {
+    var starting = vm.status() == VmStatus.PROVISIONING || vm.status() == VmStatus.RESTARTING;
+    return starting && vm.startupStep() != null ? vm.startupStep().name() : null;
   }
 
   public VmMetricsDto toDto(VmMetrics metrics) {
